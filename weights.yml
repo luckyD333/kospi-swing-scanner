@@ -69,12 +69,12 @@ strategy_weights:
   strategy_one_1h_v2_r2: 1.3
   strategy_two_cross_sectional_momentum: 0.8
   strategy_two_1h: 0.8
-  strategy_six_channel_grid: 1.0   # 2026-09-18 신규. 백테스트 전 중립값
-  strategy_six_channel_grid_w: 1.0
-  # strategy_seven: WF OOS 실측(2026-09-19, 버퍼 350일) — 455건/승률 42.2%/총 +16.15%/
-  # 평균 +0.036%/샤프 0.052. 손익분기 근처 플러스라 중립값 유지. 단 WF 경로는 entry gate
-  # 미적용이고 로컬 캐시가 얕아 대상 종목이 1360개 중 189개뿐이다. 서버 이력으로 재측정 필요.
-  strategy_seven_cfi: 1.0
+  # S6·S7: 2026-09-20 서버 WF 재측정(게이트 ON, 2024-09-20~2026-09-18, 137 종목, 21 윈도우).
+  # S6 sharpe -0.38/95건 → S2·S4(-0.30) 바로 아래 6위 → S2 등급 0.8.
+  # S7 sharpe -0.53/343건 → 7위 최하 → 그 아래 0.7. 국면 행이 있으면 국면 행이 우선한다.
+  strategy_six_channel_grid: 0.8
+  strategy_six_channel_grid_w: 0.8
+  strategy_seven_cfi: 0.7
 
 # Phase 3 (2026-05-19): Regime-Conditional Parameter Optimization
 # 매칭 우선순위:
@@ -100,7 +100,7 @@ strategy_weights_by_regime:
     strategy_five_bull_flag: 1.4
     strategy_six_channel_grid: 1.0
     strategy_six_channel_grid_w: 1.0
-    strategy_seven_cfi: 1.0
+    strategy_seven_cfi: 0.8
   NEUTRAL:
     # 30 <= score < 70 — 평형. 정적 strategy_weights 와 유사 + 추세 약간 약화
     strategy_one_d_v2: 1.1
@@ -112,7 +112,7 @@ strategy_weights_by_regime:
     strategy_five_bull_flag: 0.8
     strategy_six_channel_grid: 0.9
     strategy_six_channel_grid_w: 0.9
-    strategy_seven_cfi: 0.9
+    strategy_seven_cfi: 0.7
   BEAR:
     # score < 30 — 약세. 모두 약화, bull flag 차단
     strategy_one_d_v2: 0.7
@@ -124,7 +124,7 @@ strategy_weights_by_regime:
     strategy_five_bull_flag: 0.0
     strategy_six_channel_grid: 0.4
     strategy_six_channel_grid_w: 0.4
-    strategy_seven_cfi: 0.4
+    strategy_seven_cfi: 0.3
 
   # ----- 7-label (per-ticker, 향후 확장용) -----
   UPTREND_STRONG:
@@ -135,7 +135,7 @@ strategy_weights_by_regime:
     strategy_five_bull_flag: 1.5
     strategy_six_channel_grid: 1.0
     strategy_six_channel_grid_w: 1.0
-    strategy_seven_cfi: 1.0
+    strategy_seven_cfi: 0.8
   UPTREND_WEAK:
     strategy_one_d_v2: 0.8
     strategy_two_cross_sectional_momentum: 1.3
@@ -144,7 +144,7 @@ strategy_weights_by_regime:
     strategy_five_bull_flag: 1.2
     strategy_six_channel_grid: 1.0
     strategy_six_channel_grid_w: 1.0
-    strategy_seven_cfi: 1.0
+    strategy_seven_cfi: 0.8
   RANGE:
     strategy_one_d_v2: 1.2
     strategy_two_cross_sectional_momentum: 0.7
@@ -153,7 +153,7 @@ strategy_weights_by_regime:
     strategy_five_bull_flag: 0.5
     strategy_six_channel_grid: 0.4
     strategy_six_channel_grid_w: 0.4
-    strategy_seven_cfi: 0.4
+    strategy_seven_cfi: 0.3
   RANGE_TIGHT:
     strategy_one_d_v2: 1.3
     strategy_two_cross_sectional_momentum: 0.5
@@ -162,7 +162,7 @@ strategy_weights_by_regime:
     strategy_five_bull_flag: 0.4
     strategy_six_channel_grid: 0.4
     strategy_six_channel_grid_w: 0.4
-    strategy_seven_cfi: 0.4
+    strategy_seven_cfi: 0.3
   DOWNTREND_WEAK:
     strategy_one_d_v2: 0.8
     strategy_two_cross_sectional_momentum: 0.3
@@ -171,7 +171,7 @@ strategy_weights_by_regime:
     strategy_five_bull_flag: 0.0
     strategy_six_channel_grid: 0.4
     strategy_six_channel_grid_w: 0.4
-    strategy_seven_cfi: 0.4
+    strategy_seven_cfi: 0.3
   DOWNTREND_STRONG:
     strategy_one_d_v2: 0.0
     strategy_two_cross_sectional_momentum: 0.0
@@ -189,4 +189,4 @@ strategy_weights_by_regime:
     strategy_five_bull_flag: 0.5
     strategy_six_channel_grid: 0.6
     strategy_six_channel_grid_w: 0.6
-    strategy_seven_cfi: 0.6
+    strategy_seven_cfi: 0.5

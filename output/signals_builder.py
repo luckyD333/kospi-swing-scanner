@@ -114,9 +114,9 @@ def _build_market_configs() -> dict[str, MarketRankingConfig]:
                 "strategy_three": 1.03,
                 "strategy_four":  0.56,
                 "strategy_five":  0.30,
-                "strategy_six":   0.56,  # 2026-09-19 미검증 → 추세 계열 실측 중앙값. WF 후 재조정
-                "strategy_seven": 0.56,  # 2026-09-19 WF OOS 455건 손익분기 근처(+0.036%/건).
-                # 이 표는 scripts/compute_weights 산출식이라 WF 수치를 직접 대입하지 않고 중앙값 유지
+                "strategy_six":   0.56,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.38 → S4(-0.30) 바로 아래 등급. S4 값 유지
+                "strategy_seven": 0.46,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.53 최하위 → 기존 최하 등급(S2) 값
+                # 이 표는 랭킹 설정 OOS 최적화(8a27f7d) 산출값이라 WF 수치를 직접 대입하지 않고 등급만 옮긴다
             },
             factor_label_weights={
                 "bull_reward": 22.0, "max_drawdown": 13.0,
@@ -135,9 +135,9 @@ def _build_market_configs() -> dict[str, MarketRankingConfig]:
                 "strategy_three": 1.36,
                 "strategy_four":  0.99,
                 "strategy_five":  0.27,
-                "strategy_six":   0.99,  # 2026-09-19 미검증 → 추세 계열 실측 중앙값. WF 후 재조정
-                "strategy_seven": 0.99,  # 2026-09-19 WF OOS 455건 손익분기 근처(+0.036%/건).
-                # 이 표는 scripts/compute_weights 산출식이라 WF 수치를 직접 대입하지 않고 중앙값 유지
+                "strategy_six":   0.99,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.38 → S4(-0.30) 바로 아래 등급. S4 값 유지
+                "strategy_seven": 0.18,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.53 최하위 → 기존 최하 등급(S2) 값
+                # 이 표는 랭킹 설정 OOS 최적화(8a27f7d) 산출값이라 WF 수치를 직접 대입하지 않고 등급만 옮긴다
             },
             factor_label_weights={
                 "bull_reward":  4.0, "max_drawdown": 61.0,
