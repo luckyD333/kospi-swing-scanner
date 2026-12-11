@@ -243,7 +243,7 @@ sudo systemctl reload nginx
 
 ### 5-3. signal-api CORS 갱신
 
-`deploy/signal-api.service`의 `SIGNAL_API_CORS_ORIGINS`가 `https://sigbora.com`으로 이미 설정되어 있어요. VM에 반영:
+`deploy/signal-api.service`의 `SIGNAL_API_CORS_ORIGINS`가 `https://sigbora.com,https://www.sigbora.com`으로 이미 설정되어 있어요. VM에 반영:
 
 ```bash
 export APP_DIR="/opt/apps/kospi-scanner"
