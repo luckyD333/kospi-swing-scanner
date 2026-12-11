@@ -13,7 +13,7 @@ KOSPI/KOSDAQ 일봉 기반 1~7일 보유 단기 스윙 매수 후보 자동 스�
 - `core/` — DataClient, OhlcvCache, universe, indicators, runner, dates
 - `core/decision/` — 의사결정 엔진 (운영 신호 경로 순):
   - 기반: product_type(상품분류)·donchian(채널)·aggregator·ensemble(regime-aware)
-  - 시장 국면: market_regime(HMM)·market_axes·market_breadth·per_ticker_regime·atr_volatility·fear_greed(Job A 수집)
+  - 시장 국면: market_regime(HMM)·market_axes·market_breadth·per_ticker_regime·atr_volatility·fear_greed(Job A 수집)·market_phase(KOSPI 장세 화면 표시용, 가중치 미반영)
   - 전략 공통: entry_gate(전략별 진입 게이트)·setup_quality(셋업 점수)·multi_timeframe·confirmation_strength(S1 한정)
   - runner 후처리: tradability_filter(거래가능 hard filter)·max_filter(급등 가드 EXCLUDE/PENALTY)
   - 출력/랭킹: regret_scorer·order_type_classifier(주문타입)·signal_status·factors/(momentum_3m·liquidity·signal_freshness)

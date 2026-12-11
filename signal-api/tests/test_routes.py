@@ -313,6 +313,31 @@ async def test_signals_overlays_vkospi_separately(
     assert r.json()["v_kospi"] == base["v_kospi"]
 
 
+async def test_signals_includes_market_phase_as_separate_field(
+    signals_file, market_file, tmp_path, monkeypatch,
+):
+    """KOSPI 장세는 market_snapshot.json 의 market_phase 를 그대로 전달한다."""
+    import json as _json
+    base = _json.loads(market_file.read_text(encoding="utf-8"))
+    base["market_phase"] = {
+        "asof": "2026-12-11",
+        "cycle": {"label": "하락", "days": 107, "progress": "후반"},
+        "stage": {"label": "지속하락장", "days": 9, "progress": "초입"},
+        "signals": [],
+        "status": "informational",
+    }
+    mf = tmp_path / "market_with_phase.json"
+    mf.write_text(_json.dumps(base), encoding="utf-8")
+    monkeypatch.setattr(signals_module, "_loader", SignalLoader(signals_file))
+    monkeypatch.setattr(signals_module, "_market_loader", MarketLoader(mf))
+
+    async with _make_client() as c:
+        r = await c.get("/api/signals")
+
+    assert r.status_code == 200
+    assert r.json()["market_phase"] == base["market_phase"]
+
+
 async def test_signals_no_strategy_query_returns_all_entries(
     signals_with_all_file, monkeypatch, with_no_market,
 ):

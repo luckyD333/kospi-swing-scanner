@@ -25,6 +25,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
       marketAxes={context.market_axes}
       fearGreed={context.fear_greed ?? null}
       vKospi={context.v_kospi ?? null}
+      marketPhase={context.market_phase ?? null}
     />
   );
 }

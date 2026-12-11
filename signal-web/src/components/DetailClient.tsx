@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import type { DetailProps, MatchProps } from '@/lib/adapt';
 import { HOLDING_GUIDE_ENABLED } from '@/lib/adapt';
-import type { MarketIndex, RegimeScore, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot } from '@/types/signal';
+import type { MarketIndex, RegimeScore, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
 import { ts } from '@/lib/typography';
 import { tradingViewUrl } from '@/lib/external-links';
 import { confirmationColor, confirmationBg, signalStatusBadge } from '@/lib/signal-colors';
@@ -22,6 +22,7 @@ interface Props {
   marketAxes?: Record<string, AxesScore> | null;
   fearGreed?: FearGreedSnapshot | null;
   vKospi?: VKospiSnapshot | null;
+  marketPhase?: MarketPhaseSnapshot | null;
 }
 
 function ExternalPill({ href, label }: { href: string; label: string }) {
@@ -144,7 +145,7 @@ function gradeForeign(p: number | null) {
 }
 
 
-export default function DetailClient({ detail, marketIndices, targetDateDisplay, marketRegime, marketBreadth, marketAxes, fearGreed, vKospi }: Props) {
+export default function DetailClient({ detail, marketIndices, targetDateDisplay, marketRegime, marketBreadth, marketAxes, fearGreed, vKospi, marketPhase }: Props) {
   const router = useRouter();
   const [aboutOpen, setAboutOpen] = useState(false);
   const onCloseAbout = useCallback(() => setAboutOpen(false), []);
@@ -206,7 +207,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
         marketIndices={marketIndices}
         generatedAtDisplay={generatedAtDisplay}
         targetDateDisplay={targetDateDisplay}
-        marketRegime={marketRegime}
+        marketPhase={marketPhase}
         marketBreadth={marketBreadth}
         marketAxes={marketAxes}
         fearGreed={fearGreed}

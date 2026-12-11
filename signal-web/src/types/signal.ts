@@ -225,6 +225,39 @@ export interface VKospiSnapshot {
   status: 'informational';
 }
 
+export interface MarketPhaseRun {
+  label: string;
+  start: string;
+  days: number;
+  history_count: number;
+  history_median_days: number | null;
+  percentile: number | null;
+  progress: '초입' | '중간' | '후반' | null;
+}
+
+export interface MarketPhaseSignal {
+  code: 'cycle_turning' | 'uptrend_slowing' | 'rebound_attempt';
+  label: string;
+  detail: string;
+}
+
+// KOSPI 장세 — 큰 흐름(상승/하락 국면) + 세부 장세 5단계. 정보용, 매수 판단 미반영.
+export interface MarketPhaseSnapshot {
+  asof: string;
+  cycle: MarketPhaseRun;
+  stage: MarketPhaseRun;
+  signals: MarketPhaseSignal[];
+  metrics: {
+    close: number;
+    return_20d_pct: number;
+    drawdown_1y_pct: number;
+    ma20: number;
+    ma60: number;
+  };
+  history_from: string;
+  status: 'informational';
+}
+
 export interface SignalsResponse {
   schema_version: string;
   generated_at: string;
@@ -238,6 +271,7 @@ export interface SignalsResponse {
   market_axes?: Record<string, AxesScore> | null;
   fear_greed?: FearGreedSnapshot | null;
   v_kospi?: VKospiSnapshot | null;
+  market_phase?: MarketPhaseSnapshot | null;
   filters: Filters;
   signals: Signal[];
   stats: Stats;

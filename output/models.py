@@ -54,6 +54,9 @@ class MarketSnapshot(BaseModel):
     fear_greed: Optional[dict] = None
     # 옵션시장이 예상하는 향후 변동성. F&G와 합치지 않는 정보용 지표.
     v_kospi: Optional[dict] = None
+    # KOSPI 장세 (큰 흐름 + 세부 장세 + 진행도 + 전환 조건). 화면 표시용 정보 지표.
+    # 형식은 core/decision/market_phase.build_market_phase 반환값.
+    market_phase: Optional[dict] = None
 
 
 class TradePlanDerived(BaseModel):

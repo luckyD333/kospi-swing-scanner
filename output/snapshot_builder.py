@@ -23,6 +23,7 @@ def build_market_snapshot(
     market_axes: dict | None = None,
     fear_greed: dict | None = None,
     v_kospi: dict | None = None,
+    market_phase: dict | None = None,
     signal_tickers: list[str] | None = None,
     cache_root: str | Path | None = None,
 ) -> MarketSnapshot:
@@ -145,4 +146,5 @@ def build_market_snapshot(
         market_axes=market_axes,
         fear_greed=fear_greed,
         v_kospi=v_kospi,
+        market_phase=market_phase,
     )

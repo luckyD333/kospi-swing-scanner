@@ -77,6 +77,8 @@ async def get_signals(strategy: str | None = None):
         body["fear_greed"] = market.fear_greed
     if market and market.v_kospi:
         body["v_kospi"] = market.v_kospi
+    if market and market.market_phase:
+        body["market_phase"] = market.market_phase
     if strategy:
         target = strategy.lower()
         body = {

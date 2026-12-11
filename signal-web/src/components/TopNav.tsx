@@ -1,16 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import type { MarketIndex, RegimeScore, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot } from '@/types/signal';
+import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
 import { ts } from '@/lib/typography';
 import FearGreedGauge from './FearGreedGauge';
+import MarketPhaseIndicator from './MarketPhaseIndicator';
 import VKospiIndicator from './VKospiIndicator';
 
 interface Props {
   marketIndices: Record<string, MarketIndex>;
   generatedAtDisplay: string;
   targetDateDisplay?: string;
-  marketRegime?: Record<string, RegimeScore> | null;
+  marketPhase?: MarketPhaseSnapshot | null;
   marketBreadth?: Record<string, BreadthScore> | null;
   marketAxes?: Record<string, AxesScore> | null;
   fearGreed?: FearGreedSnapshot | null;
@@ -61,26 +62,16 @@ function AboutBtn({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-const REGIME_ORDER = ['1d', '1h'] as const;
-
-const regimeColor = (regime: string): string =>
-  regime === 'BULL' ? 'var(--gain)'
-  : regime === 'BEAR' ? 'var(--loss)'
-  : 'var(--flat)';
-
 // 변동성 축 배지 — LOW/MID 는 노이즈 방지를 위해 비표시
 const VOL_BADGE: Record<string, { label: string; color: string } | undefined> = {
   HIGH: { label: '변동성 높음', color: 'var(--warning)' },
   CRISIS: { label: '이벤트 장세 — 갭 리스크 주의', color: 'var(--loss)' },
 };
 
-export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDisplay, marketRegime, marketBreadth, marketAxes, fearGreed, vKospi, onHome, onOpenAbout }: Props) {
+export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, onHome, onOpenAbout }: Props) {
   const entries = Object.entries(marketIndices);
-  const sortedRegimes = marketRegime
-    ? REGIME_ORDER.filter((tf) => marketRegime[tf]).map((tf) => [tf, marketRegime[tf]] as const)
-    : [];
   const hasFearGreed = fearGreed != null;
-  const hasRegime = hasFearGreed || vKospi != null || sortedRegimes.length > 0;
+  const hasRegime = hasFearGreed || vKospi != null || marketPhase != null;
   const volBadge = VOL_BADGE[marketAxes?.['1d']?.volatility_regime ?? ''];
 
   // 시장 지표 아이템 — borderless=true 이면 구분선·패딩 없이 gap만 사용 (서브열용)
@@ -93,6 +84,9 @@ export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDi
 
     return (
       <>
+        {/* 장세는 좁은 화면에서도 잘리지 않도록 맨 앞에 둔다 */}
+        {marketPhase && <MarketPhaseIndicator data={marketPhase} showBorder={!borderless} />}
+
         {entries.map(([key, item], i) => {
           const isLastIndex = i === entries.length - 1;
           const showBorder = !isLastIndex || hasRegime;
@@ -125,31 +119,6 @@ export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDi
 
         {hasFearGreed && <FearGreedGauge data={fearGreed!} />}
 
-        {sortedRegimes.map(([tf, r], i) => {
-          const isLast = i === sortedRegimes.length - 1;
-          return (
-            <div key={tf} style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              flexShrink: 0,
-              ...itemStyle(!isLast),
-            }}>
-              <span style={ts('caption-sm', 'var(--muted)')}>
-                {tf.toUpperCase()}
-              </span>
-              <span style={{
-                ...ts('caption', regimeColor(r.regime)),
-                letterSpacing: '0.5px',
-              }}>
-                {r.regime}
-              </span>
-              <span style={ts('caption-sm', 'var(--muted-soft)')}>
-                {r.score}
-              </span>
-            </div>
-          );
-        })}
 
         {vKospi && <VKospiIndicator data={vKospi} />}
 

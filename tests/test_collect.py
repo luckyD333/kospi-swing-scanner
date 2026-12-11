@@ -19,6 +19,7 @@ import pytest
 def _prevent_vkospi_network_call(monkeypatch):
     """run_collect 단위 테스트는 Stockplus 실제 네트워크를 호출하지 않는다."""
     monkeypatch.setattr("scripts.collect._fetch_v_kospi", lambda _target_date: None)
+    monkeypatch.setattr("scripts.collect._fetch_market_phase", lambda _target_date: None)
 
 
 def _make_mock_client(tickers=("005930", "000660"), with_fundamentals=True):
@@ -708,3 +709,34 @@ def test_realized_volatility_pct_는_최근_120봉_창으로_고정된다():
     )
 
     assert _realized_volatility_pct(df) < 0.5
+
+
+def test_collect_writes_market_phase_as_separate_snapshot_field(tmp_path, monkeypatch):
+    """KOSPI 장세 페이로드는 market_snapshot.json 의 별도 필드로 저장한다."""
+    from scripts.collect import CollectConfig, run_collect
+
+    monkeypatch.chdir(tmp_path)
+    payload = {
+        "asof": "2026-04-30",
+        "cycle": {"label": "하락", "days": 30, "progress": "중간"},
+        "stage": {"label": "지속하락장", "days": 9, "progress": "초입"},
+        "signals": [],
+        "status": "informational",
+    }
+    cfg = CollectConfig(
+        cache_root=tmp_path / ".cache",
+        max_universe_size=10,
+        base_tfs=["1D"],
+        include_etf=False,
+        min_market_cap_bil=0.0,
+        max_market_cap_bil=999999.0,
+    )
+    with patch("scripts.collect.DataClient", return_value=_make_mock_client()), patch(
+        "scripts.collect._fetch_market_indices", return_value={}
+    ), patch("scripts.collect._fetch_vix_history", return_value=None), patch(
+        "scripts.collect._fetch_market_phase", return_value=payload
+    ):
+        run_collect(cfg, target_date="20260430")
+
+    snapshot = json.loads((tmp_path / "data" / "market_snapshot.json").read_text())
+    assert snapshot["market_phase"] == payload

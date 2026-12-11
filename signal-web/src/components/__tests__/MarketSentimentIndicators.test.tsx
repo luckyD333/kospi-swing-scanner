@@ -4,8 +4,27 @@ import { describe, expect, it } from 'vitest';
 
 import FearGreedGauge from '@/components/FearGreedGauge';
 import TopNav from '@/components/TopNav';
+import MarketPhaseIndicator from '@/components/MarketPhaseIndicator';
 import VKospiIndicator from '@/components/VKospiIndicator';
-import type { FearGreedSnapshot, VKospiSnapshot } from '@/types/signal';
+import type { FearGreedSnapshot, MarketPhaseSnapshot, VKospiSnapshot } from '@/types/signal';
+
+const PHASE: MarketPhaseSnapshot = {
+  asof: '2026-12-11',
+  cycle: {
+    label: '하락', start: '2026-07-08', days: 107,
+    history_count: 31, history_median_days: 67, percentile: 74.2, progress: '후반',
+  },
+  stage: {
+    label: '지속하락장', start: '2026-12-01', days: 9,
+    history_count: 56, history_median_days: 30, percentile: 16.1, progress: '초입',
+  },
+  signals: [
+    { code: 'rebound_attempt', label: '반등 시도 신호', detail: '종가가 20일선 위이고 20일 수익률 +4.0%' },
+  ],
+  metrics: { close: 5064.32, return_20d_pct: -4.28, drawdown_1y_pct: -44.44, ma20: 5101.32, ma60: 5758.57 },
+  history_from: '2000-01-04',
+  status: 'informational',
+};
 
 describe('정보용 시장 심리 지표', () => {
   it('F&G가 매수 판단에 반영되지 않는 정보용 지표임을 표시한다', () => {
@@ -42,7 +61,7 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).toContain('매수 판단 미반영');
   });
 
-  it('F&G 미니 차트와 1D/1H 시장 국면을 항상 함께 표시한다', () => {
+  it('상단에 1D/1H HMM 국면 대신 KOSPI 장세를 F&G와 함께 표시한다', () => {
     const fearGreed: FearGreedSnapshot = {
       score: 42,
       label: 'Fear',
@@ -58,18 +77,39 @@ describe('정보용 시장 심리 지표', () => {
       marketIndices: {},
       generatedAtDisplay: '',
       fearGreed,
-      marketRegime: {
-        '1d': { score: 67, regime: 'NEUTRAL' },
-        '1h': { score: 26.6, regime: 'BEAR' },
-      },
+      marketPhase: PHASE,
     }));
 
     expect(html).toContain('<svg');
-    expect(html).toContain('1D');
-    expect(html).toContain('NEUTRAL');
-    expect(html).toContain('67');
-    expect(html).toContain('1H');
-    expect(html).toContain('BEAR');
-    expect(html).toContain('26.6');
+    expect(html).toContain('하락 국면');
+    expect(html).toContain('지속하락장');
+    expect(html).not.toContain('NEUTRAL');
+  });
+
+  it('KOSPI 장세의 큰 흐름, 세부 장세, 진행도와 전환 신호를 표시한다', () => {
+    const html = renderToStaticMarkup(createElement(MarketPhaseIndicator, { data: PHASE }));
+
+    expect(html).toContain('하락 국면');
+    expect(html).toContain('107일');
+    expect(html).toContain('후반');
+    expect(html).toContain('지속하락장');
+    expect(html).toContain('9일');
+    expect(html).toContain('초입');
+    expect(html).toContain('반등 시도 신호');
+    expect(html).toContain('매수 판단 미반영');
+  });
+
+  it('진행도를 판정할 이력이 없으면 진행도 표시를 생략한다', () => {
+    const data: MarketPhaseSnapshot = {
+      ...PHASE,
+      cycle: { ...PHASE.cycle, progress: null, percentile: null },
+      signals: [],
+    };
+
+    const html = renderToStaticMarkup(createElement(MarketPhaseIndicator, { data }));
+
+    expect(html).toContain('107일');
+    expect(html).not.toContain('후반');
+    expect(html).not.toContain('반등 시도 신호');
   });
 });

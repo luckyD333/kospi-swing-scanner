@@ -12,7 +12,7 @@ export default async function Page() {
       marketIndices={data.market_indices}
       generatedAtDisplay={data.generated_at_display}
       targetDateDisplay={data.target_date_display}
-      marketRegime={data.market_regime}
+      marketPhase={data.market_phase ?? null}
       marketBreadth={data.market_breadth}
       marketAxes={data.market_axes}
       fearGreed={data.fear_greed ?? null}

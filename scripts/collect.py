@@ -62,6 +62,9 @@ _VKOSPI_CANDLES_URL = (
     "KOREA-O2901P/day_candles.json"
 )
 
+# 시장 장세 진행도는 과거 같은 국면들의 지속 기간과 비교하므로 긴 이력이 필요하다.
+_MARKET_PHASE_HISTORY_START = "20000101"
+
 # F&G 90일 percentile + 20일 rolling 준비 구간을 거래일 기준으로 확보한다.
 # 주봉 전략 S6(strategy_six_channel_grid_w)가 80주 필요. 2년 + 버퍼.
 _DAILY_HISTORY_FLOOR_DAYS = 760
@@ -438,6 +441,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
         ohlcv_latest = _extract_ohlcv_latest(str(cfg.cache_root), tickers_meta)
         market_indices = _fetch_market_indices(target_date)
         v_kospi_payload = _fetch_v_kospi(target_date)
+        market_phase_payload = _fetch_market_phase(target_date)
         market_indices_collected_at = datetime.now().isoformat()
 
         # VIX 90일 close history → market axes CRISIS 판정 입력
@@ -524,6 +528,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
             market_axes=axes_payload,
             fear_greed=fear_greed_payload,
             v_kospi=v_kospi_payload,
+            market_phase=market_phase_payload,
             signal_tickers=signal_tickers,
             cache_root=str(cfg.cache_root),
         )
@@ -856,6 +861,22 @@ def _fetch_v_kospi(target_date: str) -> dict | None:
         }
     except Exception as e:
         logger.warning(f"V-KOSPI 수집 실패 (skip): {e}")
+        return None
+
+
+def _fetch_market_phase(target_date: str) -> dict | None:
+    """네이버 siseJson KOSPI 지수 일봉 → 장세 페이로드. 실패 시 None."""
+    try:
+        from core.data_sources.naver import NaverSource
+        from core.decision.market_phase import build_market_phase
+
+        df = NaverSource().get_ohlcv("KOSPI", _MARKET_PHASE_HISTORY_START, target_date)
+        if df.empty:
+            logger.warning("KOSPI 지수 일봉이 비어 있어 장세 계산 생략")
+            return None
+        return build_market_phase(df["close"])
+    except Exception as e:
+        logger.warning(f"시장 장세 계산 실패 (skip): {e}")
         return None
 
 

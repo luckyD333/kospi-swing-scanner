@@ -20,6 +20,7 @@ class LoadedMarket:
     axes: dict[str, Any] | None    # timeframe → {trend_score, volatility_regime}
     fear_greed: dict[str, Any] | None  # {score, label, components, history}
     v_kospi: dict[str, Any] | None  # 정보용 V-KOSPI snapshot
+    market_phase: dict[str, Any] | None  # KOSPI 장세 (큰 흐름 + 세부 장세, 정보용)
 
 
 class MarketLoader:
@@ -60,6 +61,7 @@ class MarketLoader:
                 axes=data.get("market_axes"),
                 fear_greed=data.get("fear_greed"),
                 v_kospi=data.get("v_kospi"),
+                market_phase=data.get("market_phase"),
             )
             self._cache_set_at = now
             return self._cache
