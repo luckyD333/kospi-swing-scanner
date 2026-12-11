@@ -6,6 +6,7 @@ import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSna
 import type { CardProps } from '@/lib/adapt';
 import { ASSET_GROUPS, DEFAULT_ASSET_GROUP, filterCardsByAssetGroup, type AssetGroup } from '@/lib/asset-filter';
 import TopNav from './TopNav';
+import { WeeklyRestBanner } from './MarketPhaseIndicator';
 import FilterBar from './FilterBar';
 import TickerCard from './TickerCard';
 import Footer from './Footer';
@@ -243,6 +244,8 @@ export default function CatalogClient({ cards, marketIndices, generatedAtDisplay
         onTimeframe={setTimeframe}
         onSort={setSortBy}
       />
+
+      <WeeklyRestBanner data={marketPhase} />
 
       {/* 투명성 라벨 */}
       {hidden.length > 0 && (

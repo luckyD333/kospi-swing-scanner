@@ -203,3 +203,25 @@ def test_주간_통계는_이번_주를_예측_대상에_넣지_않는다():
 def test_페이로드에_주간_전망이_포함된다():
     payload = build_market_phase(_series(_cycle_history()))
     assert payload["weekly"]["label"] in {"급등장", "상승장", "횡보", "지속하락장", "급락장"}
+
+
+def test_지난주가_지속하락장이면_이번_주_신규_매수를_쉰다():
+    # 마지막 주만 소폭 반등해도 판단 근거는 지난주 장세다
+    w_path = _path((300, 0.002), (150, -0.003), (3, 0.001))
+    out = build_weekly_outlook(_series(w_path))
+    assert out["prev_label"] == "지속하락장"
+    assert out["action"] == {"rest": True, "label": "신규 매수 쉬기", "basis": "지난주 지속하락장"}
+
+
+def test_상승장이면_매수_가능이고_다음_주도_이번_주_장세로_판단한다():
+    out = build_weekly_outlook(_series(_path((400, 0.002))))
+    assert out["label"] == "상승장"
+    assert out["action"]["rest"] is False
+    assert out["action"]["label"] == "매수 가능"
+    assert out["next_week"]["action"] == {"rest": False, "label": "매수 가능", "basis": "이번 주 상승장"}
+
+
+def test_급락장_다음_주는_반등이_잦아_쉬지_않는다():
+    out = build_weekly_outlook(_series(_path((400, 0.002), (12, -0.012))))
+    assert out["label"] == "급락장"
+    assert out["next_week"]["action"]["rest"] is False

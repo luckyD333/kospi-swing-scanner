@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import FearGreedGauge from '@/components/FearGreedGauge';
 import TopNav from '@/components/TopNav';
-import MarketPhaseIndicator from '@/components/MarketPhaseIndicator';
+import MarketPhaseIndicator, { WeeklyRestBanner } from '@/components/MarketPhaseIndicator';
 import VKospiIndicator from '@/components/VKospiIndicator';
 import type { FearGreedSnapshot, MarketPhaseSnapshot, VKospiSnapshot } from '@/types/signal';
 
@@ -19,8 +19,9 @@ const PHASE: MarketPhaseSnapshot = {
     history_count: 56, history_median_days: 30, percentile: 16.1, progress: '초입',
   },
   weekly: {
-    label: '지속하락장', week_start: '2026-12-07', asof: '2026-12-11', weeks: 2,
-    next_week: { up_ratio: 48.0, mean_return_pct: -0.29, samples: 400, base_up_ratio: 55.8, bias: '하락 우위' },
+    label: '지속하락장', prev_label: '지속하락장', week_start: '2026-12-07', asof: '2026-12-11', weeks: 2,
+    action: { rest: true, label: '신규 매수 쉬기', basis: '지난주 지속하락장' },
+    next_week: { action: { rest: true, label: '신규 매수 쉬기', basis: '이번 주 지속하락장' }, up_ratio: 48.0, mean_return_pct: -0.29, samples: 400, base_up_ratio: 55.8, bias: '하락 우위' },
   },
   signals: [
     { code: 'rebound_attempt', label: '반등 시도 신호', detail: '종가가 20일선 위이고 20일 수익률 +4.0%' },
@@ -100,7 +101,7 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).toContain('9일');
     expect(html).toContain('초입');
     expect(html).toContain('반등 시도 신호');
-    expect(html).toContain('매수 판단 미반영');
+    expect(html).toContain('종목 신호 점수에는 반영하지 않음');
   });
 
   it('이번 주 주봉 장세와 다음 주 과거 통계를 표시한다', () => {
@@ -111,6 +112,46 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).toContain('하락 우위');
     expect(html).toContain('상승 48%');
     expect(html).toContain('과거 같은 장세 400주 중 다음 주 상승 48%');
+  });
+
+  it('지난주 주봉으로 이번 주 매수 판단을, 이번 주 주봉으로 다음 주 예상을 표시한다', () => {
+    const html = renderToStaticMarkup(createElement(MarketPhaseIndicator, { data: PHASE }));
+
+    expect(html).toContain('신규 매수 쉬기');
+    expect(html).toContain('주봉 지속하락장');
+    expect(html).toContain('쉬기 예상');
+    expect(html).toContain('이번 주 신규 매수 쉬기 (지난주 지속하락장)');
+  });
+
+  it('쉬는 주에는 신호 목록 위에 안내를 표시하고 매수 가능한 주에는 숨긴다', () => {
+    const rest = renderToStaticMarkup(createElement(WeeklyRestBanner, { data: PHASE }));
+    expect(rest).toContain('이번 주는 신규 매수를 쉬는 주예요');
+
+    const data: MarketPhaseSnapshot = {
+      ...PHASE,
+      weekly: { ...PHASE.weekly!, action: { rest: false, label: '매수 가능', basis: '지난주 상승장' } },
+    };
+    expect(renderToStaticMarkup(createElement(WeeklyRestBanner, { data }))).toBe('');
+    expect(renderToStaticMarkup(createElement(WeeklyRestBanner, { data: null }))).toBe('');
+  });
+
+  it('주봉이 상승장이면 매수 가능으로 표시한다', () => {
+    const buy = { rest: false, label: '매수 가능' as const, basis: '지난주 상승장' };
+    const data: MarketPhaseSnapshot = {
+      ...PHASE,
+      weekly: {
+        ...PHASE.weekly!,
+        label: '상승장',
+        action: buy,
+        next_week: { ...PHASE.weekly!.next_week, action: { ...buy, basis: '이번 주 상승장' } },
+      },
+    };
+
+    const html = renderToStaticMarkup(createElement(MarketPhaseIndicator, { data }));
+
+    expect(html).toContain('매수 가능');
+    expect(html).toContain('매수 가능 예상');
+    expect(html).not.toContain('신규 매수 쉬기');
   });
 
   it('주간 표본이 부족해 판정이 없으면 다음 주 표시를 생략한다', () => {

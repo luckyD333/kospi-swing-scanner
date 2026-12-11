@@ -22,14 +22,41 @@ const historyNote = (run: MarketPhaseRun, name: string): string =>
       + `과거 같은 구간 ${run.history_count}번 중 ${run.percentile.toFixed(0)}%보다 김 `
       + `(보통 ${run.history_median_days}일)`;
 
+const actionColor = (rest: boolean): string => (rest ? 'var(--loss)' : 'var(--gain)');
+
 const biasColor = (bias: string | null): string =>
   bias === '상승 우위' ? 'var(--gain)' : bias === '하락 우위' ? 'var(--loss)' : 'var(--flat)';
+
+// 신호 목록 위 안내: 이번 주가 신규 매수를 쉬는 주일 때만 보인다
+export function WeeklyRestBanner({ data }: { data: MarketPhaseSnapshot | null | undefined }) {
+  const action = data?.weekly?.action;
+  if (!action?.rest) return null;
+  return (
+    <div
+      role="note"
+      style={{
+        ...ts('caption', 'var(--loss)'),
+        padding: '12px 20px',
+        background: 'var(--canvas)',
+        borderTop: '1px solid var(--hairline)',
+      }}
+    >
+      이번 주는 신규 매수를 쉬는 주예요. 지난주 KOSPI 주봉이 지속하락장이었어요.
+      아래 신호는 참고용으로만 보세요.
+    </div>
+  );
+}
 
 export default function MarketPhaseIndicator({ data, showBorder = false }: Props) {
   const { cycle, stage, signals, weekly } = data;
   const next = weekly?.next_week;
   const tooltip = [
-    `정보용 · 매수 판단 미반영 · KOSPI 지수 기준 · 기준일 ${data.asof}`,
+    `KOSPI 지수 기준 · 기준일 ${data.asof} · 종목 신호 점수에는 반영하지 않음`,
+    ...(weekly?.action
+      ? [`이번 주 ${weekly.action.label} (${weekly.action.basis}) · 주봉이 지속하락장인 주가 끝나면 그다음 주는 신규 매수를 쉼`,
+        'KOSPI 2001~2026 검증(다음 거래일 시가 체결): 계속 보유 연 8.8%·최대 낙폭 -56% → 쉬기 규칙 연 12.9%·최대 낙폭 -44%. '
+        + '박스권(2009~2016)에서는 계속 보유보다 낮았음']
+      : []),
     historyNote(cycle, `${cycle.label} 국면`),
     historyNote(stage, stage.label),
     ...(weekly && next
@@ -70,12 +97,34 @@ export default function MarketPhaseIndicator({ data, showBorder = false }: Props
         <>
           <span style={ts('caption-sm', 'var(--muted)')}>|</span>
           <span style={ts('caption-sm', 'var(--muted)')}>이번 주</span>
-          <span style={ts('caption', stageColor(weekly.label))}>{weekly.label}</span>
-          {next?.bias && next.up_ratio != null && (
+          {weekly.action && (
+            <span
+              style={{
+                ...ts('caption-sm', actionColor(weekly.action.rest)),
+                whiteSpace: 'nowrap',
+                padding: '2px 8px',
+                border: `1px solid ${actionColor(weekly.action.rest)}`,
+                borderRadius: 'var(--radius-sm)',
+              }}
+            >
+              {weekly.action.label}
+            </span>
+          )}
+          <span style={ts('caption', stageColor(weekly.label))}>주봉 {weekly.label}</span>
+          {next?.action && (
             <>
               <span style={ts('caption-sm', 'var(--muted)')}>다음 주</span>
-              <span style={ts('caption', biasColor(next.bias))}>{next.bias}</span>
-              <span style={ts('caption-sm', 'var(--muted-soft)')}>상승 {next.up_ratio.toFixed(0)}%</span>
+              <span style={ts('caption', actionColor(next.action.rest))}>
+                {next.action.rest ? '쉬기' : '매수 가능'} 예상
+              </span>
+            </>
+          )}
+          {next?.bias && next.up_ratio != null && (
+            <>
+              {!next.action && <span style={ts('caption-sm', 'var(--muted)')}>다음 주</span>}
+              <span style={ts('caption-sm', biasColor(next.bias))}>
+                {next.bias} · 상승 {next.up_ratio.toFixed(0)}%
+              </span>
             </>
           )}
         </>

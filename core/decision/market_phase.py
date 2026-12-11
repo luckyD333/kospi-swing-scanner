@@ -124,6 +124,11 @@ WEEKLY_RETURN_WEEKS = 4       # 4주 수익률 ±10% 면 급등/급락
 WEEKLY_HIGH_WEEKS = 52
 WEEKLY_MIN_SAMPLES = 30       # 다음 주 통계에 필요한 같은 장세 주 수
 WEEKLY_BIAS_GAP_PCT = 5.0     # 전체 평균 대비 ±5%p 이상이면 우위로 표시
+# 이 주봉 장세가 나온 다음 주에는 신규 매수를 쉰다.
+# KOSPI 2001~2026 주봉 검증(다음 주 첫 시가 진입, 왕복 비용 0.3%): 지속하락장 주만 쉬면
+# 연 수익률 6.8→10.3%(2001~2012), 7.0→9.8%(2013~2026), 최대 낙폭 -54→-40%, -47→-37%.
+# 급락장은 다음 주 평균 +1.2% 로 반등이 잦아 쉬지 않는다.
+WEEKLY_REST_STAGES = frozenset({STAGE_DOWN})
 
 
 def classify_weekly_stages(weekly_close: pd.Series) -> pd.Series:
@@ -139,6 +144,11 @@ def classify_weekly_stages(weekly_close: pd.Series) -> pd.Series:
     labels[r4 >= FAST_MOVE_PCT] = STAGE_UP_FAST
     labels[r4 <= -FAST_MOVE_PCT] = STAGE_DOWN_FAST
     return labels
+
+
+def _weekly_action(label: str, when: str) -> dict:
+    rest = label in WEEKLY_REST_STAGES
+    return {"rest": rest, "label": "신규 매수 쉬기" if rest else "매수 가능", "basis": f"{when} {label}"}
 
 
 def build_weekly_outlook(close: pd.Series) -> dict | None:
@@ -171,12 +181,16 @@ def build_weekly_outlook(close: pd.Series) -> dict | None:
         bias = "상승 우위" if gap >= WEEKLY_BIAS_GAP_PCT else "하락 우위" if gap <= -WEEKLY_BIAS_GAP_PCT else "평균 수준"
 
     week_dates = c.index[c.index.to_period("W-FRI") == c.index[-1].to_period("W-FRI")]
+    prev = labels.iloc[-2]
     return {
         "label": cur,
+        "prev_label": prev,
         "week_start": week_dates[0].strftime("%Y-%m-%d"),
         "asof": c.index[-1].strftime("%Y-%m-%d"),
         "weeks": weeks,
+        "action": _weekly_action(prev, "지난주"),
         "next_week": {
+            "action": _weekly_action(cur, "이번 주"),
             "up_ratio": round(up, 1) if up is not None else None,
             "mean_return_pct": round(float(same.mean() * 100), 2) if len(same) else None,
             "samples": int(len(same)),

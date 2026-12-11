@@ -242,12 +242,21 @@ export interface MarketPhaseSignal {
 }
 
 // 이번 주 주봉 장세 + 과거 같은 장세였던 주의 다음 주 성적 (예측이 아닌 과거 통계)
+export interface MarketPhaseWeeklyAction {
+  rest: boolean;
+  label: '신규 매수 쉬기' | '매수 가능';
+  basis: string;
+}
+
 export interface MarketPhaseWeekly {
   label: string;
+  prev_label?: string;
+  action?: MarketPhaseWeeklyAction;
   week_start: string;
   asof: string;
   weeks: number;
   next_week: {
+    action?: MarketPhaseWeeklyAction;
     up_ratio: number | null;
     mean_return_pct: number | null;
     samples: number;
