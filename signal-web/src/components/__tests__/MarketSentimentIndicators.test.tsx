@@ -18,6 +18,10 @@ const PHASE: MarketPhaseSnapshot = {
     label: '지속하락장', start: '2026-12-01', days: 9,
     history_count: 56, history_median_days: 30, percentile: 16.1, progress: '초입',
   },
+  weekly: {
+    label: '지속하락장', week_start: '2026-12-07', asof: '2026-12-11', weeks: 2,
+    next_week: { up_ratio: 48.0, mean_return_pct: -0.29, samples: 400, base_up_ratio: 55.8, bias: '하락 우위' },
+  },
   signals: [
     { code: 'rebound_attempt', label: '반등 시도 신호', detail: '종가가 20일선 위이고 20일 수익률 +4.0%' },
   ],
@@ -97,6 +101,28 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).toContain('초입');
     expect(html).toContain('반등 시도 신호');
     expect(html).toContain('매수 판단 미반영');
+  });
+
+  it('이번 주 주봉 장세와 다음 주 과거 통계를 표시한다', () => {
+    const html = renderToStaticMarkup(createElement(MarketPhaseIndicator, { data: PHASE }));
+
+    expect(html).toContain('이번 주');
+    expect(html).toContain('다음 주');
+    expect(html).toContain('하락 우위');
+    expect(html).toContain('상승 48%');
+    expect(html).toContain('과거 같은 장세 400주 중 다음 주 상승 48%');
+  });
+
+  it('주간 표본이 부족해 판정이 없으면 다음 주 표시를 생략한다', () => {
+    const data: MarketPhaseSnapshot = {
+      ...PHASE,
+      weekly: { ...PHASE.weekly!, next_week: { ...PHASE.weekly!.next_week, bias: null } },
+    };
+
+    const html = renderToStaticMarkup(createElement(MarketPhaseIndicator, { data }));
+
+    expect(html).toContain('이번 주');
+    expect(html).not.toContain('하락 우위');
   });
 
   it('진행도를 판정할 이력이 없으면 진행도 표시를 생략한다', () => {

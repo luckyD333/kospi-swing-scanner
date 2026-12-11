@@ -118,6 +118,74 @@ def _progress(runs: list[Run], index: pd.Index) -> dict:
     return out
 
 
+WEEKLY_MA = 13                # 13주선 (일봉 60일선에 해당)
+WEEKLY_SLOPE_WEEKS = 4
+WEEKLY_RETURN_WEEKS = 4       # 4주 수익률 ±10% 면 급등/급락
+WEEKLY_HIGH_WEEKS = 52
+WEEKLY_MIN_SAMPLES = 30       # 다음 주 통계에 필요한 같은 장세 주 수
+WEEKLY_BIAS_GAP_PCT = 5.0     # 전체 평균 대비 ±5%p 이상이면 우위로 표시
+
+
+def classify_weekly_stages(weekly_close: pd.Series) -> pd.Series:
+    """주봉 종가 → 주별 세부 장세. 일봉 기준을 주 단위로 옮긴 것이다."""
+    w = weekly_close.astype(float)
+    r4 = w / w.shift(WEEKLY_RETURN_WEEKS) - 1
+    ma = w.rolling(WEEKLY_MA).mean()
+    drawdown = w / w.rolling(WEEKLY_HIGH_WEEKS, min_periods=WEEKLY_MA).max() - 1
+
+    labels = pd.Series(STAGE_SIDEWAYS, index=w.index)
+    labels[(w > ma) & (ma > ma.shift(WEEKLY_SLOPE_WEEKS))] = STAGE_UP
+    labels[((w < ma) & (ma < ma.shift(WEEKLY_SLOPE_WEEKS))) | (drawdown <= DRAWDOWN_BEAR_PCT)] = STAGE_DOWN
+    labels[r4 >= FAST_MOVE_PCT] = STAGE_UP_FAST
+    labels[r4 <= -FAST_MOVE_PCT] = STAGE_DOWN_FAST
+    return labels
+
+
+def build_weekly_outlook(close: pd.Series) -> dict | None:
+    """이번 주 주봉 장세 + 과거 같은 장세였던 주의 다음 주 성적.
+
+    예측이 아니라 과거 통계다. 이번 주가 진행 중이면 지금까지의 종가로 판정한다.
+    통계에는 다음 주 수익률이 확정된 주만 쓴다 (이번 주와 지난주는 제외).
+    """
+    c = close.dropna().astype(float).sort_index()
+    weekly = c.resample("W-FRI").last().dropna()
+    if len(weekly) < WEEKLY_HIGH_WEEKS + 2:
+        return None
+    labels = classify_weekly_stages(weekly).iloc[WEEKLY_MA:]
+    next_ret = (weekly.shift(-1) / weekly - 1).reindex(labels.index)
+
+    hist = pd.DataFrame({"label": labels, "next": next_ret}).iloc[:-2].dropna()
+    cur = labels.iloc[-1]
+    weeks = 0
+    for v in reversed(labels.tolist()):
+        if v != cur:
+            break
+        weeks += 1
+
+    same = hist[hist["label"] == cur]["next"]
+    base_up = float((hist["next"] > 0).mean() * 100)
+    up = float((same > 0).mean() * 100) if len(same) else None
+    bias = None
+    if up is not None and len(same) >= WEEKLY_MIN_SAMPLES:
+        gap = up - base_up
+        bias = "상승 우위" if gap >= WEEKLY_BIAS_GAP_PCT else "하락 우위" if gap <= -WEEKLY_BIAS_GAP_PCT else "평균 수준"
+
+    week_dates = c.index[c.index.to_period("W-FRI") == c.index[-1].to_period("W-FRI")]
+    return {
+        "label": cur,
+        "week_start": week_dates[0].strftime("%Y-%m-%d"),
+        "asof": c.index[-1].strftime("%Y-%m-%d"),
+        "weeks": weeks,
+        "next_week": {
+            "up_ratio": round(up, 1) if up is not None else None,
+            "mean_return_pct": round(float(same.mean() * 100), 2) if len(same) else None,
+            "samples": int(len(same)),
+            "base_up_ratio": round(base_up, 1),
+            "bias": bias,
+        },
+    }
+
+
 def build_market_phase(close: pd.Series) -> dict | None:
     """KOSPI 일봉 종가 → 화면 표시용 장세 페이로드. 이력이 짧으면 None."""
     c = close.dropna().astype(float).sort_index()
@@ -164,6 +232,7 @@ def build_market_phase(close: pd.Series) -> dict | None:
         "asof": c.index[-1].strftime("%Y-%m-%d"),
         "cycle": cycle,
         "stage": stage,
+        "weekly": build_weekly_outlook(c),
         "signals": signals,
         "metrics": {
             "close": round(float(c.iloc[-1]), 2),

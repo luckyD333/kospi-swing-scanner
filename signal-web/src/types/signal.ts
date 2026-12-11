@@ -241,11 +241,27 @@ export interface MarketPhaseSignal {
   detail: string;
 }
 
+// 이번 주 주봉 장세 + 과거 같은 장세였던 주의 다음 주 성적 (예측이 아닌 과거 통계)
+export interface MarketPhaseWeekly {
+  label: string;
+  week_start: string;
+  asof: string;
+  weeks: number;
+  next_week: {
+    up_ratio: number | null;
+    mean_return_pct: number | null;
+    samples: number;
+    base_up_ratio: number;
+    bias: '상승 우위' | '하락 우위' | '평균 수준' | null;
+  };
+}
+
 // KOSPI 장세 — 큰 흐름(상승/하락 국면) + 세부 장세 5단계. 정보용, 매수 판단 미반영.
 export interface MarketPhaseSnapshot {
   asof: string;
   cycle: MarketPhaseRun;
   stage: MarketPhaseRun;
+  weekly?: MarketPhaseWeekly | null;
   signals: MarketPhaseSignal[];
   metrics: {
     close: number;

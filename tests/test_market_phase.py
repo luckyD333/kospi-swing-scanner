@@ -154,3 +154,52 @@ def test_결측치가_있어도_동작한다():
     s = _series(values)
     s.iloc[100] = np.nan
     assert build_market_phase(s) is not None
+
+
+# ---------------------------------------------------------------- 주봉 장세
+
+
+from core.decision.market_phase import build_weekly_outlook, classify_weekly_stages  # noqa: E402
+
+
+def _weekly(values: list[float]) -> pd.Series:
+    return pd.Series(values, index=pd.date_range("2015-01-02", periods=len(values), freq="W-FRI"))
+
+
+def test_주봉_완만한_하락은_지속하락장():
+    w = _weekly(_path((40, 0.005), (30, -0.004)))
+    assert classify_weekly_stages(w).iloc[-1] == "지속하락장"
+
+
+def test_주봉_4주_10퍼센트_급락은_급락장():
+    w = _weekly(_path((40, 0.003), (4, -0.04)))
+    assert classify_weekly_stages(w).iloc[-1] == "급락장"
+
+
+def test_주간_전망은_이번_주_장세와_과거_다음_주_통계를_준다():
+    close = _series(_cycle_history())
+    out = build_weekly_outlook(close)
+    assert out is not None
+    assert out["label"] in {"급등장", "상승장", "횡보", "지속하락장", "급락장"}
+    assert out["weeks"] >= 1
+    nxt = out["next_week"]
+    assert nxt["samples"] > 0
+    assert 0 <= nxt["up_ratio"] <= 100
+    assert nxt["bias"] in {"상승 우위", "하락 우위", "평균 수준", None}
+
+
+def test_주간_통계는_이번_주를_예측_대상에_넣지_않는다():
+    close = _series(_cycle_history())
+    full = build_weekly_outlook(close)
+    # 마지막 주 가격만 크게 바꿔도 과거 통계는 그대로여야 한다
+    bumped = close.copy()
+    last_week = bumped.index[-1].to_period("W-FRI")
+    mask = bumped.index.to_period("W-FRI") == last_week
+    bumped[mask] = bumped[mask] * 1.5
+    out = build_weekly_outlook(bumped)
+    assert out["next_week"]["base_up_ratio"] == full["next_week"]["base_up_ratio"]
+
+
+def test_페이로드에_주간_전망이_포함된다():
+    payload = build_market_phase(_series(_cycle_history()))
+    assert payload["weekly"]["label"] in {"급등장", "상승장", "횡보", "지속하락장", "급락장"}
