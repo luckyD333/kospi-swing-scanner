@@ -27,22 +27,26 @@ const actionColor = (rest: boolean): string => (rest ? 'var(--loss)' : 'var(--ga
 const biasColor = (bias: string | null): string =>
   bias === '상승 우위' ? 'var(--gain)' : bias === '하락 우위' ? 'var(--loss)' : 'var(--flat)';
 
-// 신호 목록 위 안내: 이번 주가 신규 매수를 쉬는 주일 때만 보인다
-export function WeeklyRestBanner({ data }: { data: MarketPhaseSnapshot | null | undefined }) {
+// 신호 목록 위 이번 주 매매 안내. 근거: 2016~2025 10년 백테스트(966종목, 하루 상위 5개, 5일 보유,
+// 비용 0.3%)에서 7개 전략 모두 같은 날 시장 평균을 넘지 못했고, 지수에 주봉 쉬기 규칙을 붙인 쪽이 나았다.
+export function WeeklyActionBanner({ data }: { data: MarketPhaseSnapshot | null | undefined }) {
   const action = data?.weekly?.action;
-  if (!action?.rest) return null;
+  if (!action) return null;
   return (
     <div
       role="note"
       style={{
-        ...ts('caption', 'var(--loss)'),
+        ...ts('caption', action.rest ? 'var(--loss)' : 'var(--body)'),
         padding: '12px 20px',
         background: 'var(--canvas)',
         borderTop: '1px solid var(--hairline)',
       }}
     >
-      이번 주는 신규 매수를 쉬는 주예요. 지난주 KOSPI 주봉이 지속하락장이었어요.
-      아래 신호는 참고용으로만 보세요.
+      {action.rest
+        ? '이번 주는 신규 매수를 쉬는 주예요. 지난주 KOSPI 주봉이 지속하락장이었어요. '
+          + 'KOSPI 지수 ETF도 현금으로 두는 주예요. 아래 신호는 참고용으로만 보세요.'
+        : '이번 주는 매수 가능한 주예요. 2016~2025년 10년 검증에서 개별 종목 신호 7개는 모두 '
+          + '같은 날 시장 평균을 넘지 못했고, KOSPI 지수 ETF를 들고 있는 쪽이 나았어요.'}
     </div>
   );
 }

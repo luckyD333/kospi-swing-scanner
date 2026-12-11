@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import FearGreedGauge from '@/components/FearGreedGauge';
 import TopNav from '@/components/TopNav';
-import MarketPhaseIndicator, { WeeklyRestBanner } from '@/components/MarketPhaseIndicator';
+import MarketPhaseIndicator, { WeeklyActionBanner } from '@/components/MarketPhaseIndicator';
 import VKospiIndicator from '@/components/VKospiIndicator';
 import type { FearGreedSnapshot, MarketPhaseSnapshot, VKospiSnapshot } from '@/types/signal';
 
@@ -123,16 +123,21 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).toContain('이번 주 신규 매수 쉬기 (지난주 지속하락장)');
   });
 
-  it('쉬는 주에는 신호 목록 위에 안내를 표시하고 매수 가능한 주에는 숨긴다', () => {
-    const rest = renderToStaticMarkup(createElement(WeeklyRestBanner, { data: PHASE }));
+  it('신호 목록 위에 쉬는 주와 매수 가능한 주의 안내를 구분해 표시한다', () => {
+    const rest = renderToStaticMarkup(createElement(WeeklyActionBanner, { data: PHASE }));
     expect(rest).toContain('이번 주는 신규 매수를 쉬는 주예요');
+    expect(rest).toContain('지수 ETF도 현금으로');
 
     const data: MarketPhaseSnapshot = {
       ...PHASE,
       weekly: { ...PHASE.weekly!, action: { rest: false, label: '매수 가능', basis: '지난주 상승장' } },
     };
-    expect(renderToStaticMarkup(createElement(WeeklyRestBanner, { data }))).toBe('');
-    expect(renderToStaticMarkup(createElement(WeeklyRestBanner, { data: null }))).toBe('');
+    const buy = renderToStaticMarkup(createElement(WeeklyActionBanner, { data }));
+    expect(buy).toContain('이번 주는 매수 가능한 주예요');
+    expect(buy).toContain('지수 ETF를 들고 있는 쪽이 나았어요');
+    expect(buy).not.toContain('쉬는 주');
+
+    expect(renderToStaticMarkup(createElement(WeeklyActionBanner, { data: null }))).toBe('');
   });
 
   it('주봉이 상승장이면 매수 가능으로 표시한다', () => {
