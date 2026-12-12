@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
 import { ts } from '@/lib/typography';
 import FearGreedGauge from './FearGreedGauge';
-import MarketPhaseIndicator from './MarketPhaseIndicator';
+import MarketPhaseIndicator, { MarketBrief } from './MarketPhaseIndicator';
 import VKospiIndicator from './VKospiIndicator';
 
 interface Props {
@@ -71,7 +71,7 @@ const VOL_BADGE: Record<string, { label: string; color: string } | undefined> = 
 export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, onHome, onOpenAbout }: Props) {
   const entries = Object.entries(marketIndices);
   const hasFearGreed = fearGreed != null;
-  const hasRegime = hasFearGreed || vKospi != null || marketPhase != null;
+  const hasRegime = hasFearGreed || vKospi != null;
   const volBadge = VOL_BADGE[marketAxes?.['1d']?.volatility_regime ?? ''];
 
   // 시장 지표 아이템 — borderless=true 이면 구분선·패딩 없이 gap만 사용 (서브열용)
@@ -84,9 +84,6 @@ export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDi
 
     return (
       <>
-        {/* 장세는 좁은 화면에서도 잘리지 않도록 맨 앞에 둔다 */}
-        {marketPhase && <MarketPhaseIndicator data={marketPhase} showBorder={!borderless} />}
-
         {entries.map(([key, item], i) => {
           const isLastIndex = i === entries.length - 1;
           const showBorder = !isLastIndex || hasRegime;
@@ -141,64 +138,74 @@ export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDi
   }
 
   return (
-    <nav className="topnav" style={{
-      position: 'sticky', top: 0, zIndex: 100,
-      background: 'rgba(0,0,0,0.95)',
-      backdropFilter: 'blur(8px)',
-      borderBottom: '1px solid var(--hairline)',
-    }}>
-      {/* 워드마크 + 시장현황(데스크탑) + generated_at — 44px 행 */}
-      <div
-        className="topnav-main-row"
-        style={{
-          height: '44px',
-          display: 'flex', alignItems: 'center',
-          gap: '0',
-          overflow: 'hidden',
-        }}
-      >
-        {/* SIGNAL 워드마크 */}
-        <button
-          onClick={onHome}
+    <>
+      <nav className="topnav" style={{
+        position: 'sticky', top: 0, zIndex: 100,
+        background: 'rgba(0,0,0,0.95)',
+        backdropFilter: 'blur(8px)',
+        borderBottom: '1px solid var(--hairline)',
+      }}>
+        {/* 워드마크 + 시장현황(데스크탑) + generated_at — 44px 행 */}
+        <div
+          className="topnav-main-row"
           style={{
-            ...ts('wordmark'),
-            background: 'none', border: 'none',
-            cursor: 'pointer',
-            flexShrink: 0,
-            paddingRight: '24px',
-            marginRight: '24px',
-            borderRight: '1px solid var(--hairline)',
-            height: '100%',
+            height: '44px',
             display: 'flex', alignItems: 'center',
+            gap: '0',
+            overflow: 'hidden',
           }}
         >
-          SIG-BORA
-        </button>
+          {/* SIGNAL 워드마크 */}
+          <button
+            onClick={onHome}
+            style={{
+              ...ts('wordmark'),
+              background: 'none', border: 'none',
+              cursor: 'pointer',
+              flexShrink: 0,
+              paddingRight: '24px',
+              marginRight: '24px',
+              borderRight: '1px solid var(--hairline)',
+              height: '100%',
+              display: 'flex', alignItems: 'center',
+            }}
+          >
+            SIG-BORA
+          </button>
 
-        {/* 시장 현황 — 데스크탑에서만 인라인 노출 */}
-        <div className="topnav-market-inline">
-          <MarketItems />
+          {/* 시장 현황 — 데스크탑에서만 인라인 노출 */}
+          <div className="topnav-market-inline">
+            <MarketItems />
+          </div>
+
+          {/* 업데이트 시각 */}
+          <span style={{
+            ...ts('caption-sm', 'var(--warning)'),
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
+            paddingLeft: '12px',
+            borderLeft: '1px solid var(--hairline)',
+          }}>
+            갱신 {generatedAtDisplay}
+          </span>
+
+          {/* ABOUT / 가이드 버튼 */}
+          {onOpenAbout && <AboutBtn onOpen={onOpenAbout} />}
         </div>
 
-        {/* 업데이트 시각 */}
-        <span style={{
-          ...ts('caption-sm', 'var(--warning)'),
-          flexShrink: 0,
-          whiteSpace: 'nowrap',
-          paddingLeft: '12px',
-          borderLeft: '1px solid var(--hairline)',
-        }}>
-          갱신 {generatedAtDisplay}
-        </span>
+        {/* 모바일 서브열 — 639px 이하에서만 노출 */}
+        <div className="topnav-market-sub">
+          <MarketItems borderless />
+        </div>
+      </nav>
 
-        {/* ABOUT / 가이드 버튼 */}
-        {onOpenAbout && <AboutBtn onOpen={onOpenAbout} />}
-      </div>
-
-      {/* 모바일 서브열 — 639px 이하에서만 노출 */}
-      <div className="topnav-market-sub">
-        <MarketItems borderless />
-      </div>
-    </nav>
+      {/* KOSPI 장세와 시황 설명 — 시장 지표 줄 아래 별도 줄. 스크롤하면 함께 올라가도록 sticky 바깥에 둔다 */}
+      {marketPhase && (
+        <section className="topnav-phase" aria-label="KOSPI 장세와 시황">
+          <MarketPhaseIndicator data={marketPhase} />
+          <MarketBrief data={marketPhase} />
+        </section>
+      )}
+    </>
   );
 }

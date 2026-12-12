@@ -125,6 +125,18 @@ body {
 .topnav-market-inline { display: flex; flex: 1; align-items: center; overflow: hidden; height: 100%; }
 .topnav-market-sub { display: none; }
 
+.topnav-phase {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 40px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+@media (max-width: 639px) {
+  .topnav-phase { padding: 10px 16px 12px; }
+}
+
 @container (max-width: 1200px) {
   .topnav-market-inline { display: none; }
   .topnav-market-sub {
