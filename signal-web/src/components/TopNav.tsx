@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
 import { ts } from '@/lib/typography';
 import FearGreedGauge from './FearGreedGauge';
-import MarketPhaseIndicator, { MarketBrief } from './MarketPhaseIndicator';
+import MarketPhaseIndicator from './MarketPhaseIndicator';
 import VKospiIndicator from './VKospiIndicator';
 
 interface Props {
@@ -70,23 +70,22 @@ const VOL_BADGE: Record<string, { label: string; color: string } | undefined> = 
 
 export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, onHome, onOpenAbout }: Props) {
   const entries = Object.entries(marketIndices);
-  const hasFearGreed = fearGreed != null;
-  const hasRegime = hasFearGreed || vKospi != null;
   const volBadge = VOL_BADGE[marketAxes?.['1d']?.volatility_regime ?? ''];
+  const hasSentiment = fearGreed != null || vKospi != null || volBadge != null;
 
-  // 시장 지표 아이템 — borderless=true 이면 구분선·패딩 없이 gap만 사용 (서브열용)
+  // 가격 지표 아이템 — borderless=true 이면 구분선·패딩 없이 gap만 사용 (서브열용).
+  // 1440px 폭에서 6개가 한 줄에 들어가도록 간격을 12px 로 둔다 (globals.css 의 1439px 기준과 짝)
   function MarketItems({ borderless }: { borderless?: boolean }) {
-    const itemStyle = (showBorder: boolean): React.CSSProperties => borderless ? {} : {
-      paddingRight: '20px',
-      marginRight: '20px',
-      borderRight: showBorder ? '1px solid var(--hairline)' : 'none',
+    const itemStyle = (showBorder: boolean): React.CSSProperties => borderless || !showBorder ? {} : {
+      paddingRight: '12px',
+      marginRight: '12px',
+      borderRight: '1px solid var(--hairline)',
     };
 
     return (
       <>
         {entries.map(([key, item], i) => {
-          const isLastIndex = i === entries.length - 1;
-          const showBorder = !isLastIndex || hasRegime;
+          const showBorder = i < entries.length - 1;
           return (
             <div key={key} style={{
               display: 'flex',
@@ -114,25 +113,6 @@ export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDi
           );
         })}
 
-        {hasFearGreed && <FearGreedGauge data={fearGreed!} />}
-
-
-        {vKospi && <VKospiIndicator data={vKospi} />}
-
-        {volBadge && (
-          <span style={{
-            ...ts('caption-sm', volBadge.color),
-            flexShrink: 0,
-            whiteSpace: 'nowrap',
-            padding: '2px 8px',
-            marginLeft: borderless ? 0 : '12px',
-            border: `1px solid ${volBadge.color}`,
-            borderRadius: 'var(--radius-sm)',
-            letterSpacing: '0.05em',
-          }}>
-            {volBadge.label}
-          </span>
-        )}
       </>
     );
   }
@@ -199,11 +179,25 @@ export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDi
         </div>
       </nav>
 
-      {/* KOSPI 장세와 시황 설명 — 시장 지표 줄 아래 별도 줄. 스크롤하면 함께 올라가도록 sticky 바깥에 둔다 */}
-      {marketPhase && (
-        <section className="topnav-phase" aria-label="KOSPI 장세와 시황">
-          <MarketPhaseIndicator data={marketPhase} />
-          <MarketBrief data={marketPhase} />
+      {/* KOSPI 장세와 시장 심리 지표 — 가격 지표 줄 아래 별도 줄. 스크롤하면 함께 올라가도록 sticky 바깥에 둔다 */}
+      {(marketPhase || hasSentiment) && (
+        <section className="topnav-phase" aria-label="KOSPI 장세와 시장 심리">
+          {marketPhase && <MarketPhaseIndicator data={marketPhase} showBorder={hasSentiment} />}
+          {fearGreed && <FearGreedGauge data={fearGreed} showBorder={vKospi != null} />}
+          {vKospi && <VKospiIndicator data={vKospi} />}
+          {volBadge && (
+            <span style={{
+              ...ts('caption-sm', volBadge.color),
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
+              padding: '2px 8px',
+              border: `1px solid ${volBadge.color}`,
+              borderRadius: 'var(--radius-sm)',
+              letterSpacing: '0.05em',
+            }}>
+              {volBadge.label}
+            </span>
+          )}
         </section>
       )}
     </>

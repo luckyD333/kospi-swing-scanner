@@ -127,17 +127,19 @@ body {
 
 .topnav-phase {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 40px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 8px;
+  padding: 10px 40px;
   border-bottom: 1px solid var(--hairline);
 }
 
 @media (max-width: 639px) {
-  .topnav-phase { padding: 10px 16px 12px; }
+  .topnav-phase { padding: 10px 16px; }
 }
 
-@container (max-width: 1200px) {
+/* 가격 지표 6개가 한 줄에 다 들어가지 않는 폭에서는 아래 줄로 내려 줄바꿈한다 (잘림 방지) */
+@container (max-width: 1439px) {
   .topnav-market-inline { display: none; }
   .topnav-market-sub {
     display: flex;
