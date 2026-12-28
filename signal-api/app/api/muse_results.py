@@ -8,7 +8,7 @@ import tempfile
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +17,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
-from ..models.muse import MuseResultsFile, MuseResultsPayload
+from ..models.muse import KST, MuseResultsFile, MuseResultsPayload
 
-_KST = timezone(timedelta(hours=9))
 _MAX_HISTORY = 50
 _MAX_BODY_BYTES = 256 * 1024
 _NO_CACHE = {"Cache-Control": "no-cache"}
@@ -98,7 +97,7 @@ router = APIRouter(route_class=_MuseRoute)
 
 
 def _results_path() -> Path:
-    return Path(os.getenv("SIGNAL_API_DATA_DIR", "data")) / "muse_results.json"
+    return Path(os.getenv("MUSE_DATA_DIR") or os.getenv("SIGNAL_API_DATA_DIR", "data")) / "muse_results.json"
 
 
 def _load_history(path: Path) -> list[dict[str, Any]]:
@@ -159,7 +158,9 @@ def _malformed_response() -> JSONResponse:
 # 파일 I/O 와 잠금 대기가 event loop 를 막지 않도록 sync 함수로 두어 threadpool 에서 실행한다.
 @router.post("/muse-results", status_code=201)
 def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
-    """Muse 최종 추천 리스트를 검증해 이력 맨 앞에 저장한다."""
+    """Muse 최종 추천 리스트를 검증해 생성 시각순으로 저장한다."""
+    if datetime.fromisoformat(payload.generated_at) > datetime.now(KST) + timedelta(minutes=5):
+        return JSONResponse(status_code=422, content={"error": "generated_at_in_future"})
     path = _results_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with _exclusive_write(path.parent):
@@ -167,8 +168,10 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
             history = _load_history(path)
         except MuseResultsMalformedError:
             return _malformed_response()
-        received_at = datetime.now(_KST).isoformat()
-        history = [{**payload.model_dump(), "received_at": received_at}, *history][:_MAX_HISTORY]
+        received_at = datetime.now(KST).isoformat()
+        history.insert(0, {**payload.model_dump(), "received_at": received_at})
+        history.sort(key=lambda entry: datetime.fromisoformat(entry["generated_at"]), reverse=True)
+        del history[_MAX_HISTORY:]
         _write_atomic(path, {"history": history})
 
     return JSONResponse(

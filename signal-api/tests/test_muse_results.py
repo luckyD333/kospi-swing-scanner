@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -61,7 +62,14 @@ def _payload(**overrides: Any) -> dict[str, Any]:
 @pytest.fixture(autouse=True)
 def results_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # 디렉터리가 없는 상태에서 시작해 자동 생성까지 확인한다.
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat("2026-12-28T16:00:00+09:00").astimezone(tz)
+
+    monkeypatch.setattr("app.api.muse_results.datetime", FixedClock)
     data_dir = tmp_path / "data"
+    monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(data_dir))
     monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
     return data_dir / "muse_results.json"
@@ -110,6 +118,7 @@ async def test_token_is_checked_before_body():
         pytest.param(_payload(picks=[]), id="picks-0개"),
         pytest.param(_payload(picks=[_pick(r) for r in range(1, 12)]), id="picks-11개"),
         pytest.param(_payload(picks=[_pick(1), _pick(1, code="000002")]), id="rank-중복"),
+        pytest.param(_payload(picks=[_pick(1), _pick(2, code="000001")]), id="code-중복"),
         pytest.param(_payload(picks=[_pick(0)]), id="rank-0"),
         pytest.param(_payload(picks=[_pick(code="12345")]), id="code-5자리"),
         pytest.param(_payload(picks=[_pick(code="00593!")]), id="code-특수문자"),
@@ -279,6 +288,31 @@ async def test_post_applies_defaults_for_minimal_payload():
     assert latest["picks"][0]["core_matches"] == []
     assert latest["picks"][0]["counter"] == ""
     assert latest["picks"][0]["judges24"] is None
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="기본 ISO 형식 파싱은 Python 3.11부터 지원")
+async def test_compact_timestamp_is_normalized_for_browser():
+    async with _client() as client:
+        stored = await client.post(URL, json=_payload(generated_at="20261228T154000+09"), headers=HEADERS)
+        assert stored.status_code == 201
+        latest = (await client.get(URL)).json()["latest"]
+    assert latest["generated_at"] == "2026-12-28T15:40:00+09:00"
+
+
+async def test_delayed_delivery_keeps_newest_pick(tmp_path, monkeypatch, results_path):
+    directory = tmp_path / "muse"
+    monkeypatch.setenv("MUSE_DATA_DIR", str(directory))
+    async with _client() as client:
+        for time in ["2026-12-28T15:40:00", "2026-12-28T06:30:00Z"]:
+            stored = await client.post(URL, json=_payload(generated_at=time), headers=HEADERS)
+            assert stored.status_code == 201
+        future = await client.post(URL, json=_payload(generated_at="2099-01-01T00:00:00Z"), headers=HEADERS)
+        assert future.status_code == 422
+        body = (await client.get(URL)).json()
+    assert body["latest"]["generated_at"] == "2026-12-28T15:40:00+09:00"
+    assert body["history"][1]["generated_at"] == "2026-12-28T15:30:00+09:00"
+    assert (directory / results_path.name).exists()
+    assert not results_path.exists()
 
 
 async def test_history_is_capped_at_50(results_path):

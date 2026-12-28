@@ -49,10 +49,11 @@ describe('최종 추천', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('순위대로 근거, 필터, 투표, 가격을 표시한다', () => {
-    const second = { ...pick, name: '두번째', rank: 2, pct_change: -1, filter_passed: false };
+    const second = { ...pick, name: '두번째', code: '000660', rank: 2, pct_change: -1, filter_passed: false };
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, latest: { ...latest, picks: [second, pick] },
     }} />);
+    expect(html).toContain('최종 추천 2종목');
     expect(html.indexOf('삼성전자')).toBeLessThan(html.indexOf('두번째'));
     for (const text of [
       '삼성전자', '코스피 강보합', '거래량을 동반한 돌파', '단기 과열', '추세+수급',

@@ -15,26 +15,20 @@ POST는 서버 간 호출 전용이다. CORS는 GET만 허용하므로 브라우
 |---|---|---|
 | `MUSE_INGEST_TOKEN` | 없음 | 공유 토큰. 없거나 비어 있으면 POST는 503 |
 | `SIGNAL_API_DATA_DIR` | `data` | 저장 디렉터리 |
+| `MUSE_DATA_DIR` | `SIGNAL_API_DATA_DIR` | Muse 전용 저장 디렉터리 |
 
-토큰은 `openssl rand -hex 32` 등으로 만들고 저장소에 커밋하지 않는다. 운영에서는 systemd override에 넣는다.
+운영에서는 토큰을 root 전용 파일에 넣고 Muse 전용 디렉터리에만 쓰기를 허용한다. 기존 설치라면 먼저 기존 이력을 새 경로에 복사하고 소유자를 www-data로 지정한다.
 
 ```bash
-sudo systemctl edit signal-api
-# 편집기에 아래 두 줄 입력
+# root로 최초 1회 실행
+install -d -o www-data -g www-data -m 0700 /var/lib/signal-api-muse
+(umask 077; set -C; echo "MUSE_INGEST_TOKEN=$(openssl rand -hex 32)" > /etc/signal-api-muse.env)
+systemctl edit signal-api
 # [Service]
-# Environment="MUSE_INGEST_TOKEN=<YOUR_TOKEN>"
-sudo systemctl restart signal-api
+# EnvironmentFile=/etc/signal-api-muse.env
+# Environment=MUSE_DATA_DIR=/var/lib/signal-api-muse
+systemctl restart signal-api
 ```
-
-### 데이터 디렉터리 쓰기 권한
-
-signal-api는 `www-data`로 실행된다. `docs/deploy.md`의 기본 권한(`chmod -R o+rX`)은 읽기만 허용하므로, 첫 전송 전에 디렉터리 쓰기 권한이 필요하다. 권한이 없으면 POST가 500으로 실패한다.
-
-```bash
-sudo chown www-data /opt/apps/kospi-scanner/data
-```
-
-디렉터리 소유자만 바꾼다. cron을 root가 아닌 계정으로 실행한다면 그 계정의 쓰기 권한이 사라지지 않도록 그룹 권한이나 ACL을 대신 사용한다.
 
 ## POST /api/muse-results
 
@@ -46,8 +40,8 @@ sudo chown www-data /opt/apps/kospi-scanner/data
 
 | 필드 | 타입 | 기본값 | 제약 |
 |---|---|---|---|
-| `generated_at` | string | 필수 | ISO 8601 datetime. 시각 필수(`2026-12-28`, `2026-12-28Z`는 거부), offset 포함 권장 |
-| `picks` | array | 필수 | 1~10개, `rank` 중복 불가 |
+| `generated_at` | string | 필수 | ISO 8601 datetime. 시각 필수(`2026-12-28`, `2026-12-28Z`는 거부), offset 생략 시 KST. KST ISO 형식으로 반환하며 서버보다 5분 넘게 미래이면 422 |
+| `picks` | array | 필수 | 1~10개, `rank` 및 종목 코드(대소문자 무시) 중복 불가 |
 | `market_summary` | string | `""` | 최대 2,000자 |
 | `schema_version` | string | `"1.0"` | |
 | `source` | string | `"muse"` | |
@@ -126,14 +120,14 @@ curl https://sigbora.com/api/muse-results
 | 필드 | 설명 |
 |---|---|
 | `status` | `ok` 또는 `empty` |
-| `latest` | 가장 최근에 받은 리스트 전체(`received_at` 포함). 없으면 `null` |
+| `latest` | 생성 시각이 가장 최근인 리스트 전체(`received_at` 포함). 없으면 `null` |
 | `history` | 최신순 요약(최신본 포함). `generated_at`, `received_at`, `market_summary`, `picks[].rank/code/name/price` |
 
 저장된 리스트가 없으면 `200 {"status":"empty","latest":null,"history":[]}`. 503을 포함한 모든 GET 응답에 `Cache-Control: no-cache`가 붙는다.
 
 ## 저장 파일
 
-`<SIGNAL_API_DATA_DIR>/muse_results.json`
+`<MUSE_DATA_DIR>/muse_results.json`
 
 ```json
 {
@@ -152,7 +146,7 @@ curl https://sigbora.com/api/muse-results
 
 (`picks` 내용은 생략)
 
-- 수신 시각 기준 최신순, 최대 50건. 초과분은 오래된 것부터 삭제한다.
+- 생성 시각 기준 최신순(동일하면 나중에 수신한 건 우선), 최대 50건. 초과분은 오래된 것부터 삭제한다.
 - `received_at`은 서버 수신 시각(KST)이다.
 - 임시 파일에 쓴 뒤 교체하므로 조회 중에 반쯤 쓰인 파일이 보이지 않는다. 교체에 실패하면 기존 파일은 그대로 남는다.
 - 읽을 때마다 모든 이력을 POST와 같은 스키마(`received_at` 추가 필수)로 검증한다. 한 건이라도 어긋나거나 `NaN`/`Infinity`가 있으면 손상으로 보고 GET과 POST 모두 503을 반환하며, 파일은 수정하지 않는다.
@@ -164,6 +158,7 @@ curl https://sigbora.com/api/muse-results
 |---|---|---|
 | 401 | `{"error":"unauthorized"}` | 헤더 없음 또는 토큰 불일치 |
 | 413 | `{"error":"payload_too_large"}` | 본문이 256KB 초과 |
+| 422 | `{"error":"generated_at_in_future"}` | 생성 시각이 서버보다 5분 넘게 미래 |
 | 422 | `{"detail":[...]}` | JSON 오류 또는 스키마 위반(길이·개수 상한 포함). `detail[].loc`에서 위치 확인 |
 | 500 | | 저장 실패. 디렉터리 쓰기 권한과 디스크 용량 확인 |
 | 503 | `{"error":"muse_ingest_not_configured"}` | 서버에 `MUSE_INGEST_TOKEN` 없음 |

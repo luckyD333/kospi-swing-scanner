@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from pydantic import (
@@ -15,8 +15,11 @@ from pydantic import (
 )
 
 
+KST = timezone(timedelta(hours=9))
+
+
 def _check_iso_datetime(value: str) -> str:
-    # 원문을 그대로 저장하기 위해 문자열로 두고 형식만 확인한다.
+    # 브라우저에서도 읽도록 KST ISO 문자열로 통일한다.
     # fromisoformat 은 날짜 뒤 구분자로 아무 문자나 받아 "2026-12-28+09:00" 을 09:00 시각으로
     # 읽으므로, 시각이 있는지를 먼저 따로 확인한다.
     if not re.match(r"[^T ]+[T ][0-9]{2}", value):
@@ -24,10 +27,12 @@ def _check_iso_datetime(value: str) -> str:
     # Python 3.10 의 fromisoformat 은 "Z" 를 모르므로 offset 으로 바꿔 검사한다.
     normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
     try:
-        datetime.fromisoformat(normalized)
-    except ValueError as exc:
+        parsed = datetime.fromisoformat(normalized)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=KST)
+        return parsed.astimezone(KST).isoformat()
+    except (ValueError, OverflowError) as exc:
         raise ValueError("ISO 8601 datetime 이어야 합니다") from exc
-    return value
 
 
 IsoDateTimeStr = Annotated[str, AfterValidator(_check_iso_datetime)]
@@ -97,9 +102,11 @@ class MuseResultsPayload(_StrictModel):
 
     @field_validator("picks")
     @classmethod
-    def _check_unique_rank(cls, value: list[MusePick]) -> list[MusePick]:
+    def _check_unique_picks(cls, value: list[MusePick]) -> list[MusePick]:
         if len({pick.rank for pick in value}) != len(value):
             raise ValueError("picks 의 rank 는 중복될 수 없습니다")
+        if len({pick.code.upper() for pick in value}) != len(value):
+            raise ValueError("picks 의 code 는 중복될 수 없습니다")
         return value
 
 
