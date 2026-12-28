@@ -10,7 +10,7 @@ def test_percentile_rank_uniform_distribution():
     from core.decision.fear_greed import percentile_rank
 
     history = np.arange(100, dtype=float)  # 0..99
-    assert percentile_rank(history, target=50.0) == pytest.approx(51.0)
+    assert percentile_rank(history, target=50.0) == pytest.approx(50.5)
     assert percentile_rank(history, target=100.0) == 100.0
     assert percentile_rank(history, target=-1.0) == 0.0
 
@@ -54,8 +54,8 @@ def test_compute_components_volatility_inverted():
     assert comps["volatility"] <= 5
 
 
-def test_compute_components_constant_breadth_returns_top():
-    """breadth 가 동일값으로 평탄 → percentile rank 100 (≤ 비율 = 1.0)."""
+def test_compute_components_constant_inputs_are_neutral():
+    """세 입력 모두 변동이 없으면 각 백분위는 50이다."""
     from core.decision.fear_greed import compute_components
 
     idx = pd.date_range("2026-01-01", periods=90, freq="B")
@@ -64,9 +64,19 @@ def test_compute_components_constant_breadth_returns_top():
     volatility = pd.Series(np.full(90, 0.02), index=idx)
 
     comps = compute_components(momentum, breadth, volatility, lookback=89)
-    assert comps["momentum"] == 100.0
-    assert comps["breadth"] == 100.0
-    assert comps["volatility"] == 0.0  # invert
+    assert comps == {"momentum": 50.0, "breadth": 50.0, "volatility": 50.0}
+
+
+def test_history_uses_only_full_windows_of_common_valid_dates():
+    from core.decision.fear_greed import compute_with_history
+
+    idx = pd.date_range("2026-01-01", periods=4)
+    momentum = pd.Series([1, 2, 99, 3], index=idx)
+    breadth = pd.Series([1, 2, np.nan, 3], index=idx)
+    volatility = pd.Series([3, 2, 0, 1], index=idx)
+    snap = compute_with_history(momentum, breadth, volatility, lookback=2)
+
+    assert snap.history == [{"date": "2026-01-04", "score": 100.0}]
 
 
 def test_compute_with_history_returns_window_size():
@@ -220,6 +230,7 @@ def test_build_fear_greed_payload_no_vix_needed(tmp_path):
         cache_root,
         tickers,
         volatility_series=volatility,
+        target_date=idx[-1].strftime("%Y%m%d"),
         lookback=30,
         history_window=10,
     )
@@ -228,6 +239,10 @@ def test_build_fear_greed_payload_no_vix_needed(tmp_path):
     assert 0 <= payload["score"] <= 100
     assert set(payload["components"]) == {"momentum", "breadth", "volatility"}
     assert payload["status"] == "informational"
+    assert build_fear_greed_payload(
+        cache_root, tickers, volatility_series=volatility.iloc[:-1],
+        target_date=idx[-1].strftime("%Y%m%d"), lookback=30,
+    ) is None
 
 
 def test_build_fear_greed_payload_waits_for_full_lookback(tmp_path):

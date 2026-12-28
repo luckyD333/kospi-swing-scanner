@@ -1,11 +1,11 @@
 'use client';
 
+import { useId } from 'react';
 import type { FearGreedSnapshot } from '@/types/signal';
 import { ts } from '@/lib/typography';
 
 interface Props {
   data: FearGreedSnapshot;
-  showBorder?: boolean;
 }
 
 const labelColor = (label: string): string => {
@@ -58,35 +58,29 @@ function Sparkline({ points, color }: { points: number[]; color: string }) {
   );
 }
 
-export default function FearGreedGauge({ data, showBorder = false }: Props) {
+export default function FearGreedGauge({ data }: Props) {
+  const id = useId();
   const color = labelColor(data.label);
   const points = data.history.map((h) => h.score);
-  const tooltip =
-    `정보용 · 매수 판단 미반영 · Momentum ${data.components.momentum.toFixed(1)} · ` +
-    `Breadth ${data.components.breadth.toFixed(1)} · ` +
-    `Volatility ${data.components.volatility.toFixed(1)}`;
+  const asof = data.history.at(-1)?.date;
+  const explanation = [
+    asof && `기준일 ${asof}`,
+    '직전 90거래일과 비교한 세 점수의 평균 · 매수 판단 미반영',
+    `시장 국면 ${data.components.momentum.toFixed(1)} · 시장 폭 ${data.components.breadth.toFixed(1)} · 변동성 역순위 ${data.components.volatility.toFixed(1)}`,
+    '하락장에서도 종목 흐름이 개선되거나 변동성이 줄면 점수가 오를 수 있습니다.',
+  ].filter(Boolean).join('\n');
   return (
-    <div
-      title={tooltip}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        paddingRight: '20px',
-        marginRight: '20px',
-        borderRight: showBorder ? '1px solid var(--hairline)' : 'none',
-        flexShrink: 0,
-      }}
-    >
-      <span style={ts('caption-sm', 'var(--muted)')}>F&amp;G</span>
-      <span style={ts('caption-sm', 'var(--muted)')}>정보용</span>
-      <span style={{ ...ts('caption', color), letterSpacing: '0.5px' }}>
-        {data.label}
-      </span>
-      <span style={{ ...ts('caption', 'var(--body-strong)'), letterSpacing: '0.5px' }}>
-        {Math.round(data.score)}
-      </span>
-      <Sparkline points={points} color={color} />
-    </div>
+    <>
+      <button popoverTarget={id} style={ts('caption')}>
+        F&amp;G <strong style={{ color }}>{data.score}</strong>
+        <span className="topnav-greed" style={{ color }}>{data.label}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
+      <div id={id} popover="auto" className="market-info">
+        <strong>{data.label} · 90거래일 상대 심리 · 정보용</strong>
+        <Sparkline points={points} color={color} />
+        <p style={{ whiteSpace: 'pre-line' }}>{explanation}</p>
+      </div>
+    </>
   );
 }

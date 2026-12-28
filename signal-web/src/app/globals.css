@@ -119,39 +119,75 @@ body {
   }
 }
 
-/* TopNav 서브열 — 컨테이너 폭 기준 (viewport 크기 무관) */
-.topnav { container-type: inline-size; }
-.topnav-main-row { padding: 0 40px; }
-.topnav-market-inline { display: flex; flex: 1; align-items: center; overflow: hidden; height: 100%; }
-.topnav-market-sub { display: none; }
-
-.topnav-phase {
+.topnav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  row-gap: 8px;
-  padding: 10px 40px;
+  height: 44px;
+  padding: 0 20px;
+  background: var(--canvas);
   border-bottom: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+.topnav button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  height: 100%;
+}
+.topnav-strip {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 100%;
+  overflow-x: auto;
+  margin-left: 16px;
+}
+.topnav-strip > :is(span, button) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border-left: 1px solid var(--hairline);
+  flex: none;
+}
+.topnav-strip button:hover { background: var(--hairline); }
+.topnav-strip button:focus-visible { outline-offset: -2px; }
+.market-info {
+  inset: 48px auto auto 12px;
+  width: min(370px, 100% - 24px);
+  max-height: calc(100dvh - 60px);
+  padding: 16px;
+  background: #151515;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  color: var(--body);
+  font: var(--ts-caption);
+  line-height: 1.7;
+  white-space: normal;
+  word-break: keep-all;
+}
+.market-info > * + * { margin-top: 6px; }
+.market-info strong { color: var(--ink); }
+@media (max-width: 1450px) {
+  .topnav-guide { display: none; }
+  .topnav-strip > :is(span, button) { padding: 0 5px; }
+}
+@media (max-width: 1380px) {
+  .topnav { padding: 0 10px; --ts-caption: var(--ts-caption-sm); }
+  .topnav-strip > :is(span, button) { gap: 3px; padding: 0 4px; }
+}
+@media (max-width: 640px) {
+  .topnav { padding: 0 8px; }
+  .topnav-strip { margin-left: 8px; }
+  .topnav-strip > :is(span, button) { gap: 4px; padding: 0 6px; }
+  .topnav-greed { display: none; }
 }
 
-@media (max-width: 639px) {
-  .topnav-phase { padding: 10px 16px; }
-}
-
-/* 가격 지표 6개가 한 줄에 다 들어가지 않는 폭에서는 아래 줄로 내려 줄바꿈한다 (잘림 방지) */
-@container (max-width: 1439px) {
-  .topnav-market-inline { display: none; }
-  .topnav-market-sub {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 16px;
-    padding: 8px 40px 10px;
-    border-top: 1px solid var(--hairline);
-  }
-}
-
-@container (max-width: 639px) {
-  .topnav-main-row { padding: 0 16px; }
-  .topnav-market-sub { padding-left: 16px; padding-right: 16px; }
+@media (max-width: 370px) {
+  .topnav { --ts-wordmark: 600 11px/1 var(--f-display-stack); --ts-caption: var(--ts-caption-sm); }
+  .topnav-strip > button { gap: 2px; padding: 0 3px; }
+  .topnav-strip button [aria-hidden] { display: none; }
 }

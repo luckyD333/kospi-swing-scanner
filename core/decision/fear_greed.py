@@ -22,7 +22,7 @@ _MIN_CONSTITUENTS = 10
 
 
 def percentile_rank(history: Iterable[float], target: float | None) -> float:
-    """target 이 history 분포에서 차지하는 백분위 (0-100, ≤ 비율).
+    """target 이 history 분포에서 차지하는 백분위 (0-100, 동점은 절반 반영).
 
     history 가 비어있거나 target 이 None/NaN 이면 50 (중립).
     """
@@ -34,8 +34,8 @@ def percentile_rank(history: Iterable[float], target: float | None) -> float:
     )
     if arr.size == 0:
         return 50.0
-    rank = float((arr <= target).sum()) / arr.size * 100.0
-    return min(100.0, max(0.0, rank))
+    rank = ((arr < target).sum() + 0.5 * (arr == target).sum()) / arr.size * 100.0
+    return float(rank)
 
 
 def score_to_label(score: float) -> str:
@@ -122,12 +122,12 @@ def compute_with_history(
     각 시점의 score 는 그 시점까지의 시계열 슬라이스로 동일 알고리즘 재계산
     (backfill = realtime 알고리즘).
     """
-    common = momentum_series.index
-    common = common.intersection(breadth_series.index)
-    common = common.intersection(volatility_series.index)
-    common = common.sort_values()
+    aligned = pd.concat(
+        {"momentum": momentum_series, "breadth": breadth_series, "volatility": volatility_series},
+        axis=1, join="inner",
+    ).dropna().sort_index()
 
-    if len(common) == 0:
+    if len(aligned) <= lookback:
         return FearGreedSnapshot(
             score=50.0,
             label="Neutral",
@@ -135,15 +135,15 @@ def compute_with_history(
             history=[],
         )
 
-    target_dates = common[-history_window:]
+    target_dates = aligned.index[lookback:][-history_window:]
     history: list[dict[str, float | str]] = []
     last_components: dict[str, float] = {}
 
     for d in target_dates:
         comps = compute_components(
-            momentum_series.loc[:d],
-            breadth_series.loc[:d],
-            volatility_series.loc[:d],
+            aligned.loc[:d, "momentum"],
+            aligned.loc[:d, "breadth"],
+            aligned.loc[:d, "volatility"],
             lookback=lookback,
         )
         score_d = composite(comps)
@@ -232,13 +232,14 @@ def build_fear_greed_payload(
     tickers: list[str],
     *,
     volatility_series: pd.Series,
+    target_date: str | None = None,
     lookback: int = 90,
     history_window: int = 30,
 ) -> dict | None:
     """주식 universe와 공유 시장 변동성으로 F&G snapshot을 생성한다.
 
     regime_analysis.json, 1D close, volatility_series 중 하나라도 부족하거나
-    세 시계열의 공통 이력이 lookback+1 미만이면 None을 반환한다.
+    수집 대상일을 포함한 공통 이력이 lookback+1 미만이면 None을 반환한다.
     """
     cache_root = Path(cache_root)
     momentum = _load_momentum_history(cache_root)
@@ -250,26 +251,21 @@ def build_fear_greed_payload(
         return None
     breadth = _compute_breadth_from_closes(close_df)
     volatility = volatility_series
-
-    if momentum.empty or breadth.empty or volatility.empty:
-        logger.info(
-            f"[fear_greed] 입력 부족: momentum={len(momentum)} "
-            f"breadth={len(breadth)} volatility={len(volatility)}"
-        )
-        return None
-
-    common = momentum.dropna().index.intersection(breadth.dropna().index)
-    common = common.intersection(volatility.dropna().index)
-    if len(common) < lookback + 1:
-        logger.info(
-            f"[fear_greed] 공통 이력 부족: {len(common)} < {lookback + 1}"
-        )
-        return None
+    target = pd.Timestamp(target_date) if target_date is not None else None
+    if target is not None:
+        momentum = momentum.loc[:target]
+        breadth = breadth.loc[:target]
+        volatility = volatility.loc[:target]
 
     snap = compute_with_history(
         momentum, breadth, volatility,
         lookback=lookback, history_window=history_window,
     )
+    if not snap.history or (
+        target is not None and snap.history[-1]["date"] != target.strftime("%Y-%m-%d")
+    ):
+        logger.info(f"[fear_greed] 대상일 또는 공통 이력 부족: {target_date=}")
+        return None
     return {
         "score": snap.score,
         "label": snap.label,

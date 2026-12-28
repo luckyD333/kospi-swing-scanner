@@ -515,6 +515,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
                     cfg.cache_root,
                     market_state_ticker_list,
                     volatility_series=proxy_1d["rolling_std"],
+                    target_date=target_date,
                 )
         except Exception as e:
             logger.warning(f"fear/greed 계산 실패 (skip): {e}")
