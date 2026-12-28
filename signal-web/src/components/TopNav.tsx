@@ -81,11 +81,6 @@ export default function TopNav({ marketIndices = {}, generatedAtDisplay, targetD
       } : undefined} style={{ ...ts('wordmark'), textDecoration: 'none', padding: '15px 0' }}>
         SIG-BORA
       </a>
-      <a href="/judge" style={{
-        ...ts('nav-link', 'var(--link)'), textDecoration: 'none',
-        marginLeft: '10px', paddingLeft: '10px',
-        borderLeft: '1px solid var(--hairline)',
-      }}>최종 추천</a>
       <div className="topnav-strip">
         {marketPhase && <MarketPhaseIndicator data={marketPhase} />}
         {fearGreed && <FearGreedGauge data={fearGreed} />}

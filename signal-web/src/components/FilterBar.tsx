@@ -1,5 +1,6 @@
 'use client';
 
+import MenuRow from './MenuRow';
 import { useState } from 'react';
 import type { AssetGroup } from '@/lib/asset-filter';
 import { ts } from '@/lib/typography';
@@ -64,14 +65,7 @@ export default function FilterBar({
   onStrategy, onTimeframe, onSort,
 }: Props) {
   return (
-    <div className="scroll-x-hidden" style={{
-      borderTop: '1px solid var(--hairline)',
-      borderBottom: '1px solid var(--hairline)',
-      padding: '0 40px',
-      display: 'flex',
-      alignItems: 'center',
-      flexWrap: 'nowrap',
-    }}>
+    <MenuRow>
       <div style={{ display: 'flex', flexShrink: 0 }}>
         {assetGroups.map(s => (
           <FilterTab key={s} label={s} active={activeAssetGroup === s} onClick={() => onAssetGroup(s)} />
@@ -95,6 +89,6 @@ export default function FilterBar({
           <FilterTab key={val} label={label} active={sortBy === val} onClick={() => onSort(val)} small />
         ))}
       </div>
-    </div>
+    </MenuRow>
   );
 }

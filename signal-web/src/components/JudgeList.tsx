@@ -106,7 +106,7 @@ export default function JudgeList({ data, now }: { data: MuseResultsResponse | n
     }}>
       <header style={{ marginBottom: 24 }}>
         <div style={row}>
-          <h1 style={ts('display-md')}>최종 추천{latest?.picks.length ? ` ${latest.picks.length}종목` : ''}</h1>
+          <h1 style={ts('display-md')}>AI 추천{latest?.picks.length ? ` ${latest.picks.length}종목` : ''}</h1>
           {latest && <span style={muted}>생성 {formatKST(latest.generated_at)}</span>}
           {latest && isStale(latest.generated_at, now) && (
             <span style={{ ...chip, color: 'var(--quality-warn)' }}>오래된 추천 · 생성 후 2시간 초과</span>

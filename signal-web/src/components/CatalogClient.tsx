@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
 import type { CardProps } from '@/lib/adapt';
 import { ASSET_GROUPS, DEFAULT_ASSET_GROUP, filterCardsByAssetGroup, type AssetGroup } from '@/lib/asset-filter';
+import MenuRow from '@/components/MenuRow';
 import TopNav from './TopNav';
 import FilterBar from './FilterBar';
 import TickerCard from './TickerCard';
@@ -179,6 +180,7 @@ export default function CatalogClient({ cards, marketIndices, generatedAtDisplay
           onHome={() => router.push('/')}
           onOpenAbout={() => setAboutOpen(true)}
         />
+        <MenuRow />
 
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', padding: '40px 20px', textAlign: 'center' }}>
           <h1 style={{ fontSize: '32px', fontWeight: '600', marginBottom: '20px', color: 'var(--ink)' }}>

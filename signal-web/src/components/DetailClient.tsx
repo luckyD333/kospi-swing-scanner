@@ -8,6 +8,7 @@ import type { MarketIndex, RegimeScore, BreadthScore, AxesScore, FearGreedSnapsh
 import { ts } from '@/lib/typography';
 import { tradingViewUrl } from '@/lib/external-links';
 import { confirmationColor, confirmationBg, signalStatusBadge } from '@/lib/signal-colors';
+import MenuRow from '@/components/MenuRow';
 import TopNav from './TopNav';
 import PriceScramble from './PriceScramble';
 import Footer from './Footer';
@@ -217,7 +218,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
       />
 
       {/* 뒤로가기 */}
-      <div style={{ padding: '24px 40px 0' }}>
+      <MenuRow>
         <button
           onClick={() => router.back()}
           style={{
@@ -228,7 +229,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
         >
           ← BACK TO CATALOG
         </button>
-      </div>
+      </MenuRow>
 
       {/* Hero 밴드 */}
       <div style={{
