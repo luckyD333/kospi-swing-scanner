@@ -1,0 +1,75 @@
+export interface Algorithm {
+  id: string;
+  kind: 'core' | 'strategy' | 'condition';
+  name: string;
+  desc: string;
+  tag: string;
+  group: string;
+  computable: boolean;
+  evidence: string | null;
+  exit: string | null;
+  matched_count: number;
+  unknown_count: number;
+}
+
+export interface Votes {
+  buy: number;
+  neutral: number;
+  sell: number;
+  hold: number;
+}
+
+type Level = { price: number; strength: number };
+
+export interface ScreenStock {
+  code: string;
+  name: string;
+  market: 'KOSPI' | 'KOSDAQ';
+  price: number;
+  pct_change: number | null;
+  volume_rank: number;
+  market_cap_rank: number;
+  score: number | null;
+  verdict: string;
+  stage: number;
+  stage_name: string;
+  stage_sub: string;
+  matched: string[];
+  unknown: string[];
+  votes24: Votes;
+  masters: Votes & { representative: string };
+  plan: { entry: number; stop: number; target: number; rr: number; target_estimated: boolean } | null;
+  checklist: { label: string; ok: boolean | null }[];
+  supports: Level[];
+  resistances: Level[];
+  exclusions: string[];
+  judges: {
+    no: number; name: string; group: string; verdict: string;
+    confidence: number | null; reason: string;
+  }[];
+  base_date: string;
+  intraday_excluded: boolean;
+  bars_source: 'cache' | 'chart';
+  missing_inputs: string[];
+}
+
+export interface ScreenData {
+  status: 'ok';
+  schema_version: string;
+  generated_at: string;
+  universe: {
+    definition: string;
+    count: number;
+    intersection_count: number;
+    excluded_count: number;
+    excluded: Record<'etf' | 'preferred' | 'spac' | 'low_price', number>;
+    partial: boolean;
+  };
+  algorithms: Algorithm[];
+  stocks: ScreenStock[];
+  failed: { code: string; name: string; reason: string }[];
+}
+
+export type JudgeScreenResponse = ScreenData | {
+  status: 'empty'; generated_at: null; universe: null; algorithms: []; stocks: []; failed: [];
+};

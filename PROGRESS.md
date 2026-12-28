@@ -10,3 +10,5 @@
 - 2026-12-28: K1 수신 API 완료(커밋 6446ccd). Claude Code 작성, Codex 검토 지적 4건 재현 후 수정. signal-api pytest 116개 통과(기존 56+신규 60).
 - 2026-12-28: K2 /judge 페이지 완료(커밋 55002bc). Codex 작성, Claude Code 검토 지적 5건 수정. vitest 75개·tsc·next build 통과, 로컬 API+웹 스모크(POST 401/201, GET /judge 200, 추천 렌더) 확인.
 - 다음: PR 생성(부모, GitHub 커넥터), 병합·배포·서버 env(MUSE_INGEST_TOKEN, data/ 쓰기 권한)는 사용자. M3/M4 주기 작업 등록과 첫 전송은 배포 후.
+- 2026-12-29: TASK v4 규칙 알고리즘 전체 이식 완료(브랜치 feat/judge-engine). U1 지표+조건50(809e7b0, 대조 160개), U2 조건식23·핵심4·개별조건50·점수·단계·계획·판정단24 규칙투표(6d66eb3, 대조 포함 952개), U3 수집·build_judge 배치·GET /api/judge-screen(73537ac, 검토 H1·M1~M4·L1·L2 수정, 판정 테스트 1059개·signal-api 133개), U4 /screen 스크리너(cbc7770, vitest 95개·tsc·build). 각 단위 Claude Code/Codex 작성·상호 검토, 테스트 직접 재실행.
+- 다음: 부모가 push·PR·병합·배포. 서버 cron에 build_judge 등록(deploy/crontab.example 예시 추가됨), 실데이터 배치 1회 실행으로 /screen 표시 확인 필요(실호출 스모크 미실행).

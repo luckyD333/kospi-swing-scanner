@@ -1,3 +1,4 @@
+import type { JudgeScreenResponse } from '@/types/judge-screen';
 import type { MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import type { StrategyPerformanceResponse } from '@/types/performance';
@@ -34,4 +35,10 @@ export async function fetchMuseResults(): Promise<MuseResultsResponse> {
   const res = await fetch(`${API_BASE_URL}/api/muse-results`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`API ${res.status}: /api/muse-results`);
   return res.json() as Promise<MuseResultsResponse>;
+}
+
+export async function fetchJudgeScreen(): Promise<JudgeScreenResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/judge-screen`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`API ${res.status}: /api/judge-screen`);
+  return res.json() as Promise<JudgeScreenResponse>;
 }

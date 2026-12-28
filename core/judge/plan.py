@@ -1,0 +1,224 @@
+"""시그널 5단계와 매매 계획(진입·손절·목표).
+
+조건값(Tri)을 참/거짓으로 바로 쓰는 곳은 원본처럼 확인 불가(None)를 미충족으로 본다.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from .context import JudgeContext
+from .indicators import avg, js_round
+from .jsfmt import fmt_pct, to_fixed
+from .types import Levels, Tri
+
+SUB_DOWNTREND = "1-A 하락"
+SUB_UPTREND = "1-B 추세 진행"
+SUB_NEUTRAL = "1-C 방향 없음"
+
+
+@dataclass(frozen=True, slots=True)
+class Signal:
+    """stage 1 대기 / 2 매집 / 3 수렴 / 4 돌파 / 5 과열. sub 는 1단계에서만 채운다."""
+
+    stage: int
+    name: str
+    sub: str
+    action: str
+    reasons: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class PlanSplit:
+    label: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    """가격은 모두 호가 단위로 내림한 값. estimatedTarget 은 저항이 없어 R 배수로 추정한 목표."""
+
+    type: str
+    entryLow: int
+    entryHigh: int
+    entry: int
+    stop: int
+    target1: int
+    target2: int
+    rr: float
+    rrLabel: str
+    estimatedTarget: bool
+    note: str
+    maxQty: int | None
+    splits: list[PlanSplit]
+
+
+def tick_size(price: float) -> int:
+    for limit, tick in ((2000, 1), (5000, 5), (20000, 10), (50000, 50), (200000, 100), (500000, 500)):
+        if price < limit:
+            return tick
+    return 1000
+
+
+def floor_tick(price: float) -> int:
+    tick = tick_size(price)
+    return math.floor(price / tick) * tick
+
+
+def _recent_volume_breakout(ctx: JudgeContext) -> bool:
+    """최근 3봉 안에 거래량을 실은 20일 고가 돌파가 있고 지금도 돌파선 위인지.
+
+    C29 를 재사용하지 않는다. C29 는 평균 거래량이 0 이면 확인 불가지만,
+    원본의 과거 시점 판정은 `거래량 >= 평균 * 1.5` 를 직접 비교해 평균 0 에서도 참이 된다.
+    """
+    if ctx.breakout is None or ctx.close < ctx.breakout.line:
+        return False
+    bars = ctx.bars
+    for i in range(ctx.n - 1, max(ctx.n - 4, 19), -1):
+        prior = bars[i - 20 : i]
+        if bars[i].c > max(b.h for b in prior) and bars[i].v >= avg([b.v for b in prior]) * 1.5:
+            return True
+    return False
+
+
+def _signal_reasons(ctx: JudgeContext) -> list[str]:
+    rsi, pct_b = ctx.at(ctx.series.rsi), ctx.at(ctx.series.pctB)
+    ma_gap = ctx.ma5 / ctx.ma20 - 1 if ctx.ma5 and ctx.ma20 else None
+    volume = "확인 불가" if ctx.vol_ratio is None else f"20일 평균의 {to_fixed(ctx.vol_ratio, 2)}배"
+    reasons = [
+        f"RSI14 {'확인 불가' if rsi is None else to_fixed(rsi, 1)}",
+        f"20일선 이격 {fmt_pct(ctx.gap20)}",
+        f"%B {'확인 불가' if pct_b is None else to_fixed(pct_b, 2)}",
+        f"MA5/MA20 이격 {fmt_pct(ma_gap)}",
+        f"거래량 {volume}",
+    ]
+    if ctx.ma60 is None:
+        reasons.append("이력 부족으로 MA60 판정 불가")
+    return reasons
+
+
+def _classify_stage(ctx: JudgeContext, cond: Mapping[str, Tri]) -> tuple[int, str, str, str]:
+    """(단계, 이름, 세부, 행동). 위에서부터 먼저 맞는 단계를 쓴다."""
+    close, gap20, ma60 = ctx.close, ctx.gap20, ctx.ma60
+    rsi, ma60_prev = ctx.at(ctx.series.rsi), ctx.ma_at(60, 10)
+    ret5 = close / ctx.closes[-6] - 1 if ctx.n >= 6 else None
+    if (
+        (rsi is not None and rsi >= 70)
+        or (gap20 is not None and gap20 >= 0.10)
+        or (ret5 is not None and ret5 >= 0.20)
+    ):
+        return 5, "과열", "", "신규 매수 금지. 보유자는 절반 익절, 나머지는 종가가 MA5를 이탈하면 정리"
+    if _recent_volume_breakout(ctx):
+        return (
+            4, "돌파", "",
+            "돌파선 부근에서 1차 진입. 돌파선 +5% 초과 시 추격 금지, 종가가 돌파선 아래면 신호 무효",
+        )
+    if cond["C11"] and (cond["C15"] or cond["C16"]) and ma60 is not None and close >= ma60 * 0.97:
+        return 3, "수렴", "", "계획 물량의 1/3까지 선진입 가능. 20일 고가 돌파 알림 설정"
+    if (
+        gap20 is not None
+        and -0.05 <= gap20 <= 0.05
+        and cond["C31"]
+        and (cond["C33"] or cond["C45"] or cond["C46"])
+    ):
+        return 2, "매집", "", "관심종목 등록. 수렴 또는 돌파 전까지 대기"
+    if ma60 is not None and ma60_prev is not None and close < ma60 < ma60_prev:
+        return 1, "대기", SUB_DOWNTREND, "매수 금지. MA60 회복 여부만 확인"
+    if cond["C02"]:
+        return 1, "대기", SUB_UPTREND, "추격하지 않고 20일선 눌림 대기"
+    return 1, "대기", SUB_NEUTRAL, "관망"
+
+
+def build_signal(ctx: JudgeContext, cond: Mapping[str, Tri]) -> Signal:
+    stage, name, sub, action = _classify_stage(ctx, cond)
+    return Signal(stage, name, sub, action, _signal_reasons(ctx))
+
+
+def _entry_zone(ctx: JudgeContext, signal: Signal) -> tuple[str, float, float, float, str] | None:
+    """(유형, 구간 하단, 구간 상단, 진입가, 비고). 진입 자리가 없으면 None."""
+    close, ma20 = ctx.close, ctx.ma20
+    if signal.stage == 4 and ctx.breakout is not None:
+        line = ctx.breakout.line
+        note = ""
+        if close > line * 1.05:
+            note = "돌파선 +5% 초과, 되돌림 대기"
+        elif close > line * 1.02:
+            note = "진입 구간 상단 초과, 물량 축소"
+        return "돌파형", line, line * 1.02, close if close <= line * 1.05 else line * 1.01, note
+    if not ma20:
+        return None
+    low, high = ma20 * 0.99, ma20 * 1.02
+    if signal.stage == 3:
+        return "수렴형", low, high, min(close, high), ""
+    if signal.stage == 2 or signal.sub == SUB_UPTREND:
+        if close < low:
+            return None
+        return "눌림형", low, high, close if close <= high else ma20 * 1.01, ""
+    return None
+
+
+def build_plan(ctx: JudgeContext, signal: Signal, levels: Levels) -> Plan | None:
+    zone = _entry_zone(ctx, signal)
+    if zone is None:
+        return None
+    kind, low, high, raw_entry, note = zone
+
+    # 손절: 구조적 손절과 2ATR 중 높은 쪽을 쓰되 진입가 -8% ~ -3% 안으로 제한
+    if kind == "돌파형":
+        structural = low * 0.97
+    else:
+        ll5 = ctx.ll(5)
+        structural = (raw_entry * 0.95 if ll5 is None else ll5) * 0.99
+    atr = ctx.at(ctx.series.atr)
+    raw_stop = max(structural, structural if atr is None else raw_entry - 2 * atr)
+    raw_stop = min(max(raw_stop, raw_entry * 0.92), raw_entry * 0.97)
+    entry, stop = floor_tick(raw_entry), floor_tick(raw_stop)
+    risk = entry - stop
+    if risk <= 0:
+        return None
+
+    # 목표: 진입가 +3% 이상 떨어진 저항. 없으면 위험(R)의 배수로 추정
+    highs = [ctx.hh(days) for days in (20, 60, 120, 250)]
+    candidates = sorted(
+        x for x in [*highs, *(r.price for r in levels.resistances)] if x is not None and x >= entry * 1.03
+    )
+    estimated = not candidates
+    raw_t1 = entry + 2 * risk if estimated else candidates[0]
+    raw_t2 = next((x for x in candidates if x >= raw_t1 * 1.03), max(entry + 3 * risk, raw_t1 + risk))
+    target1, target2 = floor_tick(raw_t1), floor_tick(raw_t2)
+
+    # 라벨은 반올림 전 손익비로 정한다
+    rr = (target1 - entry) / risk
+    if rr >= 2:
+        rr_label = "우수"
+    elif rr >= 1.5:
+        rr_label = "가능"
+    elif rr >= 1:
+        rr_label = "부족, 물량 축소 또는 대기"
+    else:
+        rr_label = "진입 금지"
+    seed = ctx.extra.seed
+    return Plan(
+        type=kind,
+        entryLow=floor_tick(low),
+        entryHigh=floor_tick(high),
+        entry=entry,
+        stop=stop,
+        target1=target1,
+        target2=target2,
+        rr=js_round(rr * 100) / 100,
+        rrLabel=rr_label,
+        estimatedTarget=estimated,
+        note=note,
+        # 손실 한도 시드 1%, 종목 비중 시드 20% 중 작은 쪽
+        maxQty=math.floor(min((seed * 0.01) / risk, (seed * 0.20) / entry)) if seed else None,
+        splits=[
+            PlanSplit("1차 매수 40%", f"진입가 {entry:,}원 도달 시"),
+            PlanSplit("2차 매수 30%", "MA20 부근 눌림에서 양봉 마감, 종가 > 손절가"),
+            PlanSplit("3차 매수 30%", "20일 고가 돌파 + 거래량 동반 시"),
+            PlanSplit("1차 매도 50%", f"1차 목표 {target1:,}원 도달, 잔량 손절을 평균 매수가로 상향"),
+            PlanSplit("2차 매도 잔량", f"2차 목표 {target2:,}원 도달 또는 종가 MA20 이탈"),
+            PlanSplit("시간 손절 전량", "10거래일 안에 진입가 대비 +3% 미도달 시"),
+        ],
+    )

@@ -1,0 +1,156 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { useSearchParams } from 'next/navigation';
+import JudgeScreen from '@/app/screen/JudgeScreen';
+import { StockRow } from '@/app/screen/Results';
+import { compareStocks, isBatchStale, matches, parseSelection, serializeSelection } from '@/lib/judge-screen';
+import type { Algorithm, ScreenData } from '@/types/judge-screen';
+import example from './fixtures/judge-screen.json';
+
+vi.mock('next/navigation', () => ({ useSearchParams: vi.fn(() => new URLSearchParams()) }));
+
+const data = example as ScreenData;
+const stock = data.stocks[0];
+const algorithms: Algorithm[] = [
+  ...data.algorithms,
+  { ...data.algorithms[0], id: 'K17', kind: 'condition' },
+];
+const initial = { ids: [], mode: 'and' as const };
+
+describe('스크리너 선택', () => {
+  it('확인 불가는 AND와 OR 모두에서 충족으로 세지 않는다', () => {
+    const ids = ['K17', 'K25'];
+    expect(matches(stock, { ids, mode: 'and' })).toBe(false);
+    expect(matches(stock, { ids, mode: 'or' })).toBe(true);
+    expect(matches(stock, { ids: ['K25'], mode: 'or' })).toBe(false);
+    expect(matches(stock, { ids: stock.matched, mode: 'and' })).toBe(true);
+    expect(matches(stock, { ids: [], mode: 'or' })).toBe(true);
+  });
+
+  it('타점 경곗값과 점수 누락을 구분한다', () => {
+    for (const score of [null, 59, 60]) {
+      expect(matches({ ...stock, score }, { ...initial, preset: 'score' })).toBe(score === 60);
+    }
+  });
+
+  it.each(['masters', 'votes24'] as const)('%s 매수 우세는 유보를 제외하고 동률을 거른다', preset => {
+    const votes = { ...stock[preset], buy: 3, neutral: 2, sell: 1, hold: 6 };
+    expect(matches({ ...stock, [preset]: votes }, { ...initial, preset })).toBe(false);
+    expect(matches({ ...stock, [preset]: { ...votes, buy: 4 } }, { ...initial, preset })).toBe(true);
+  });
+
+  it('공유 URL에서 유효한 선택을 중복 없이 복원한다', () => {
+    const value = parseSelection('?a=R1,K17,K17,X&mode=or&preset=masters', algorithms);
+    expect(serializeSelection(value)).toBe('a=R1,K17&mode=or&preset=masters');
+    expect(parseSelection(serializeSelection(value), algorithms)).toEqual(value);
+    expect(serializeSelection(parseSelection('?mode=x&preset=bad', algorithms))).toBe('');
+  });
+
+  it('양방향 정렬에서 null은 마지막이다', () => {
+    const missing = { ...stock, score: null };
+    const rows = [missing, { ...stock, score: 30 }, { ...stock, score: 90 }];
+    expect([...rows].sort(compareStocks('score', true)).map(s => s.score)).toEqual([90, 30, null]);
+    expect([...rows].sort(compareStocks('score', false)).map(s => s.score)).toEqual([30, 90, null]);
+  });
+});
+
+describe('스크리너 화면', () => {
+  it('배치 미실행과 API 오류를 구분한다', () => {
+    expect(renderToStaticMarkup(<JudgeScreen now={0} data={{
+      status: 'empty', universe: null, generated_at: null, stocks: [], algorithms: [], failed: [],
+    }} />)).toContain('아직 배치');
+    expect(renderToStaticMarkup(<JudgeScreen now={0} data={null} />)).toContain('불러오지 못했습니다');
+  });
+
+  it('칩 배지와 신선도, 부분 수집 경고를 표시한다', () => {
+    const html = renderToStaticMarkup(<JudgeScreen now={Date.parse('2026-12-29T17:40:00+09:00')}
+      data={{ ...data, universe: { ...data.universe, partial: true },
+        algorithms: [{ ...data.algorithms[0], matched_count: 3, unknown_count: 2 }] }} />);
+    expect(html).toContain('<b>3</b>');
+    expect(html).toContain('확인 불가 2');
+    expect(html).toContain('오래된 데이터');
+    expect(html).toContain('순위 일부');
+    expect(html).not.toContain('시장 분석가');
+  });
+
+  it('펼친 행에는 개별 근거, 확인 불가와 누락 입력이 나온다', () => {
+    const html = renderToStaticMarkup(<table><tbody><StockRow ids={[]} labels={new Map()}
+      expanded toggle={() => {}} stock={{ ...stock, missing_inputs: ['news'],
+        checklist: [{ label: '수급', ok: null }], judges: [{ ...stock.judges[0], reason: '근거 문장' }] }}
+    /></tbody></table>);
+    for (const value of ['시장 분석가', '근거 문장', '확인 불가</span> · 수급', 'K25', '뉴스', '조건 충족도 75', '손익비 2']) {
+      expect(html).toContain(value);
+    }
+  });
+});
+
+describe('평일 배치 기준 (KST)', () => {
+  const friday = Date.parse('2026-12-25T16:40:00+09:00');
+  it.each(['26T12:00', '27T23:50', '28T09:00', '28T17:39'])('금요일 배치는 %s에도 정상이다', time => {
+    expect(isBatchStale(friday, Date.parse('2026-12-' + time + '+09:00'))).toBe(false);
+  });
+
+  it('월요일 17:40부터 당일 16:40 이후 생성분을 요구한다', () => {
+    const deadline = Date.parse('2026-12-28T08:40:00Z');
+    expect(isBatchStale(friday, deadline)).toBe(true);
+    expect(isBatchStale(deadline - 3600001, deadline)).toBe(true);
+    expect(isBatchStale(deadline - 3600000, deadline)).toBe(false);
+    expect(isBatchStale(NaN, deadline)).toBe(true);
+  });
+});
+
+describe('공유 쿼리 화면', () => {
+  const rows = [
+    { ...stock, name: '가종목', matched: ['K17'], score: 70 },
+    { ...stock, name: '나종목', code: '000002', matched: ['R1'], score: 50 },
+    { ...stock, name: '다종목', code: '000003', matched: [], score: 90, unknown: [] },
+  ];
+  function screen(query: string) {
+    vi.mocked(useSearchParams).mockReturnValueOnce(new URLSearchParams(query) as ReturnType<typeof useSearchParams>);
+    return renderToStaticMarkup(<JudgeScreen now={Date.parse(data.generated_at)} data={{
+      ...data, stocks: rows, algorithms: [...algorithms, { ...algorithms[1], id: 'K25' }],
+      failed: [{ code: '000004', name: '라종목', reason: '일봉 없음' }],
+    }} />);
+  }
+
+  it('첫 ID 탭과 OR, 점수 프리셋을 함께 복원한다', () => {
+    const html = screen('a=K17,R1&mode=or&preset=score');
+    expect(html).toContain('aria-pressed="true">개별 조건');
+    const table = html.split('<tbody>')[1];
+    expect(table).toContain('가종목');
+    expect(table).not.toMatch(/나종목|다종목/);
+    expect(html).toContain('라종목 (000004) · 일봉 없음');
+  });
+
+  it('핵심 조합만 선택하면 충족 종목과 근거, 청산 기준을 표시한다', () => {
+    const html = screen('a=R1');
+    expect(html).toContain('aria-pressed="true">R1</button>');
+    expect(html).toContain(data.algorithms[0].evidence!);
+    expect(html).toContain(data.algorithms[0].exit!);
+    expect(html.split('<tbody>')[1]).toContain('나종목');
+    expect(html).toContain('결과 1종목');
+  });
+
+  it('0건일 때 다른 AND 조건을 통과한 확인 불가 종목만 센다', () => {
+    const html = screen('a=K17,K25');
+    expect(html).toContain('결과 0종목');
+    expect(html).toContain('확인 불가로 제외된 종목은 1개');
+    expect(html).not.toContain('<table');
+  });
+
+  it.each(['masters', 'votes24'])('%s 버튼과 설명에 과반 기준을 표시한다', preset => {
+    const html = screen('preset=' + preset);
+    expect(html.match(/title="유보 제외 과반/g)).toHaveLength(2);
+    expect(html).toContain('매수 우세 · 유보 제외 과반 (매수 &gt; 중립 + 매도)');
+  });
+});
+
+it.each([[], ['거래 정지']].map(exclusions => ({ exclusions })))('공시 누락과 제외 사유를 함께 표시한다 $exclusions', ({ exclusions }) => {
+  const html = renderToStaticMarkup(<table><tbody><StockRow ids={[]} expanded toggle={() => {}}
+    labels={new Map([['K17', '수급 조건']])}
+    stock={{ ...stock, exclusions, missing_inputs: ['disclosure'], stage_sub: '1-A 하락' }}
+  /></tbody></table>);
+  expect(html).toContain((exclusions[0] ?? '확인된 사유 없음') + ' · 악재 공시 확인 불가');
+  expect(html).toContain('1-A 하락');
+  expect(html).toContain('충족 알고리즘 · 수급 조건');
+});

@@ -3,10 +3,11 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api.signals import router as signals_router
+from .api.judge_screen import router as judge_screen_router
 from .api.market import router as market_router
-from .api.performance import router as performance_router
 from .api.muse_results import router as muse_results_router
+from .api.performance import router as performance_router
+from .api.signals import router as signals_router
 
 app = FastAPI(title="Signal API", version="1.0.0")
 
@@ -22,3 +23,4 @@ app.include_router(signals_router, prefix="/api")
 app.include_router(market_router, prefix="/api")
 app.include_router(performance_router, prefix="/api")
 app.include_router(muse_results_router, prefix="/api")
+app.include_router(judge_screen_router, prefix="/api")

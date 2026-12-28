@@ -13,6 +13,7 @@
                                                          + data/market_snapshot.json    (KOSPI/KOSDAQ + ETF + 매크로)
 [cron Job B] 16:40 KST   cli.py --format signals_ui    → data/signals.json             ★ 전략 SSOT
               성공 직후 aggregate_strategy_performance.py → data/strategy_performance.json (최근 6개월)
+              이어서 build_judge.py        → data/judge_screen.json        (판정단 스크리너)
              09:01,31~   동일 (intraday 30분 간격, collect → cli 페어링)
 [cron Job C] */2 09-15   scripts/collect_live.py        → data/market_snapshot.json    (현재가 + 시장지수 부분 갱신)
                                           ↓
@@ -37,6 +38,8 @@
 - `data/signals.json` — Job B 산출물. 없으면 `/api/signals` 가 `503 signals_not_generated` 반환.
 - `data/market_snapshot.json` — Job A 산출물. 없으면 fundamentals/flow overlay skip(stale 데이터 노출).
 - `data/strategy_performance.json` — Job B 성공 직후 실행되는 Job E 산출물. 없으면 `/api/strategy-performance`가 `not_ready`를 반환하고 ABOUT에 준비 중 상태 표시. 손상 archive가 있으면 정상 파일 결과와 `partial` 경고를 함께 반환.
+- `data/judge_screen.json` — Job H 산출물. 없으면 `/api/judge-screen` 이 `status: "empty"` 를 반환. 스키마는 [judge-screen-api.md](./judge-screen-api.md).
+- `data/judge_cache/` — Job H 의 종목별 네이버 응답 캐시. 지워도 다음 실행에서 다시 받는다.
 - `weights.yml` (프로젝트 루트) — `--decide` 와 ranking.decision 채움. 없으면 FACTOR BREAKDOWN 미노출.
 - `.cache/regime_analysis.json` — `core.decision.market_regime.save_regime_analysis` 산출물. 없으면 TopNav 국면 뱃지 누락.
 - `data/holding_recommendations.json` — 상황별 최적 보유기간 표. git 미추적. Job F 가 만든다.
@@ -304,8 +307,8 @@ LOCK=/tmp/kospi-scanner.lock
 # Job A: 장 마감 후 OHLCV 수집 (평일 16:10 KST)
 10 16 * * 1-5 cd $APP_DIR && $VENV_PYTHON scripts/collect.py --market KOSPI --cache-root .cache >> $LOG_DIR/collect.log 2>&1
 
-# Job B + E: 일봉 신호 생성 성공 직후 최근 6개월 전략 성과 갱신 (평일 16:40 KST)
-40 16 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals.log 2>&1 && $VENV_PYTHON scripts/aggregate_strategy_performance.py --data-dir data --cache-root .cache --output data/strategy_performance.json >> $LOG_DIR/performance.log 2>&1"
+# Job B + E + H: 일봉 신호 생성 → 최근 6개월 전략 성과 → 판정단 스크리너 (평일 16:40 KST)
+40 16 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals.log 2>&1 && $VENV_PYTHON scripts/aggregate_strategy_performance.py --data-dir data --cache-root .cache --output data/strategy_performance.json >> $LOG_DIR/performance.log 2>&1; $VENV_PYTHON scripts/build_judge.py --data-dir data --cache-root .cache >> $LOG_DIR/judge.log 2>&1"
 
 # Job C30 (장중 1h 신호): 30분 간격 collect(1h) → cli 페어링
 # flock -n: 이미 실행 중이면 skip (Job B14와 충돌 방지)
@@ -329,6 +332,7 @@ LOCK=/tmp/kospi-scanner.lock
 | Job A | 16:10 | `collect.py` — 1D/1W/1h OHLCV 수집 |
 | Job B | 16:40 | `cli.py` — 일봉 기준 signals.json 갱신 |
 | Job E | Job B 성공 직후 | `aggregate_strategy_performance.py` — 최근 6개월 성과 갱신 |
+| Job H | Job B·E 종료 직후 (`;`) | `build_judge.py` — 거래량·시총 상위 500 교집합을 규칙 엔진으로 판정해 `data/judge_screen.json` 갱신. signals.json 을 읽지 않아 Job B·E 가 실패해도 실행한다. Job A 의 `.cache/1D` 를 재사용하므로 Job A 보다 뒤여야 한다 |
 | Job C30 | 1,31분 (09~15시) | collect(1h) → cli 페어링. `flock`으로 Job B14와 직렬화 |
 | Job B14 | 14:00 | 1D 포함 강제 갱신 (`--no-smart-skip`). 오늘 14:00 현재가를 1D close로 반영 |
 | Job C | 2분 주기 (09~15시) | `collect_live.py` — 현재가·시장지수만 부분 갱신 |
@@ -341,7 +345,7 @@ LOCK=/tmp/kospi-scanner.lock
 |------|-----|------|
 | 분 필드 | `1,31` (≠ `*/30`) | bar close 직후 데이터 도착 대기 (`*/30` 은 :00/:30 정시라 너무 빠름) |
 | 시 필드 | `9-15` | 09:01 첫 실행, 15:31 마지막 실행 |
-| `flock -n` | Job B+E·C30·B14 공유 | 겹친 job은 skip — archive와 manifest 동시 읽기/쓰기 방지 |
+| `flock -n` | Job B+E+H·C30·B14 공유 | 겹친 job은 skip — archive와 manifest 동시 읽기/쓰기 방지 |
 | `&&` 체인 | `||` 아님 | 앞 단계 실패 시 후속 단계 skip, stale 결과 위에 덮어쓰기 회피 |
 
 **기존 `*/30 9-15` entry와 병행 운영 금지** — 두 cron이 같은 manifest.json을 동시에 쓰면 충돌해요.

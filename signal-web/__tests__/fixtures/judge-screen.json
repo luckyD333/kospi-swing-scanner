@@ -1,0 +1,43 @@
+{
+  "status": "ok",
+  "schema_version": "1.0",
+  "generated_at": "2026-12-28T16:45:00+09:00",
+  "universe": {
+    "definition": "거래량 상위 500 ∩ 시가총액 상위 500 (KOSPI·KOSDAQ 합산), 우선주·ETF·스팩·1,000원 미만 제외",
+    "count": 2,
+    "intersection_count": 3,
+    "excluded_count": 1,
+    "excluded": {"etf": 0, "preferred": 1, "spac": 0, "low_price": 0},
+    "partial": false
+  },
+  "algorithms": [
+    {
+      "id": "R1", "kind": "core", "name": "R1 저점권 급락 반전 핵심",
+      "desc": "저점권(60일 최저가 +10% 이내) + …", "tag": "핵심", "group": "핵심 조합",
+      "computable": true, "evidence": "백테스트: …", "exit": "청산 기준: 손절 -4% / 목표 +8% / 만기 10거래일",
+      "matched_count": 0, "unknown_count": 0
+    }
+  ],
+  "stocks": [
+    {
+      "code": "000010", "name": "가나", "market": "KOSPI",
+      "price": 10000, "pct_change": -0.35,
+      "volume_rank": 1, "market_cap_rank": 2,
+      "score": 62, "verdict": "분할매수",
+      "stage": 2, "stage_name": "매집", "stage_sub": "",
+      "matched": ["K17", "K49"], "unknown": ["K25", "K26", "K29", "K45", "K50"],
+      "votes24": {"buy": 8, "neutral": 9, "sell": 5, "hold": 2},
+      "masters": {"buy": 4, "neutral": 5, "sell": 3, "hold": 0, "representative": "의견 갈림"},
+      "plan": {"entry": 10000, "stop": 9700, "target": 10600, "rr": 2.0, "target_estimated": true},
+      "checklist": [{"label": "기준 장대양봉 (+10%↑·최근 18거래일)", "ok": false}],
+      "supports": [{"price": 9720, "strength": 22}], "resistances": [],
+      "exclusions": [],
+      "judges": [
+        {"no": 1, "name": "시장 분석가", "group": "기초 분석", "verdict": "매수", "confidence": 75, "reason": "…"}
+      ],
+      "base_date": "2026-12-28", "intraday_excluded": false,
+      "bars_source": "cache", "missing_inputs": []
+    }
+  ],
+  "failed": [{"code": "000020", "name": "다라", "reason": "기본 정보 조회 실패"}]
+}
