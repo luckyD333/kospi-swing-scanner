@@ -8,8 +8,8 @@ import MarketPhaseIndicator from './MarketPhaseIndicator';
 import VKospiIndicator from './VKospiIndicator';
 
 interface Props {
-  marketIndices: Record<string, MarketIndex>;
-  generatedAtDisplay: string;
+  marketIndices?: Record<string, MarketIndex>;
+  generatedAtDisplay?: string;
   targetDateDisplay?: string;
   marketPhase?: MarketPhaseSnapshot | null;
   marketBreadth?: Record<string, BreadthScore> | null;
@@ -68,13 +68,24 @@ const VOL_BADGE: Record<string, { label: string; color: string } | undefined> = 
   CRISIS: { label: '이벤트 장세 — 갭 리스크 주의', color: 'var(--loss)' },
 };
 
-export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, onHome, onOpenAbout }: Props) {
+export default function TopNav({ marketIndices = {}, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, onHome, onOpenAbout }: Props) {
   const entries = Object.entries(marketIndices).filter(([key]) => key.toLowerCase() !== 'kr_treasury_3y');
   const volBadge = VOL_BADGE[marketAxes?.['1d']?.volatility_regime ?? ''];
 
   return (
     <nav className="topnav">
-      <button onClick={onHome} style={ts('wordmark')}>SIG-BORA</button>
+      <a href="/" onClick={onHome ? (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onHome();
+      } : undefined} style={{ ...ts('wordmark'), textDecoration: 'none', padding: '15px 0' }}>
+        SIG-BORA
+      </a>
+      <a href="/judge" style={{
+        ...ts('nav-link', 'var(--link)'), textDecoration: 'none',
+        marginLeft: '10px', paddingLeft: '10px',
+        borderLeft: '1px solid var(--hairline)',
+      }}>최종 추천</a>
       <div className="topnav-strip">
         {marketPhase && <MarketPhaseIndicator data={marketPhase} />}
         {fearGreed && <FearGreedGauge data={fearGreed} />}
@@ -89,9 +100,9 @@ export default function TopNav({ marketIndices, generatedAtDisplay, targetDateDi
         ))}
         {vKospi && <VKospiIndicator data={vKospi} />}
         {volBadge && <span style={ts('caption-sm', volBadge.color)}>{volBadge.label}</span>}
-        <span style={{ ...ts('caption-sm', 'var(--warning)'), marginLeft: 'auto' }}>
+        {generatedAtDisplay && <span style={{ ...ts('caption-sm', 'var(--warning)'), marginLeft: 'auto' }}>
           갱신 {generatedAtDisplay}
-        </span>
+        </span>}
       </div>
       {onOpenAbout && <AboutBtn onOpen={onOpenAbout} />}
     </nav>

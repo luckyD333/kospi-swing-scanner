@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+import fcntl
+import hmac
+import json
+import os
+import tempfile
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+
+from ..models.muse import MuseResultsFile, MuseResultsPayload
+
+_KST = timezone(timedelta(hours=9))
+_MAX_HISTORY = 50
+_MAX_BODY_BYTES = 256 * 1024
+_NO_CACHE = {"Cache-Control": "no-cache"}
+_write_lock = threading.Lock()
+
+
+class MuseResultsMalformedError(Exception):
+    """저장 파일을 읽을 수 없거나 구조가 예상과 다르다."""
+
+
+def _auth_error(request: Request) -> JSONResponse | None:
+    token = os.getenv("MUSE_INGEST_TOKEN", "").strip()
+    if not token:
+        return JSONResponse(status_code=503, content={"error": "muse_ingest_not_configured"})
+    # 비ASCII str 은 compare_digest 가 TypeError 를 내므로 bytes 로 비교한다.
+    # Starlette 은 헤더를 latin-1 로 디코딩하므로 같은 방식으로 원래 bytes 를 복원한다.
+    supplied = request.headers.get("X-Muse-Token", "").encode("latin-1")
+    if not hmac.compare_digest(supplied, token.encode("utf-8")):
+        return JSONResponse(status_code=401, content={"error": "unauthorized"})
+    return None
+
+
+async def _read_limited_body(request: Request) -> bytes | None:
+    """본문을 읽는다. 상한을 넘으면 나머지를 읽지 않고 None 을 반환한다."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > _MAX_BODY_BYTES:
+            return None
+    return bytes(body)
+
+
+def _with_body(request: Request, body: bytes) -> Request:
+    """이미 읽은 본문을 다시 읽을 수 있는 Request 를 만든다."""
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    return Request(request.scope, receive)
+
+
+class _MuseRoute(APIRoute):
+    """POST 본문을 파싱하기 전에 토큰과 본문 크기를 확인하는 route.
+
+    Depends 는 JSON 파싱 뒤에 실행되어, 미인증 요청도 깨진 JSON 이면 422 를 받는다.
+    """
+
+    def get_route_handler(self) -> Callable:
+        original = super().get_route_handler()
+
+        async def handler(request: Request) -> Response:
+            if request.method == "POST":
+                error = _auth_error(request)
+                if error is not None:
+                    return error
+                body = await _read_limited_body(request)
+                if body is None:
+                    return JSONResponse(status_code=413, content={"error": "payload_too_large"})
+                request = _with_body(request, body)
+            try:
+                return await original(request)
+            except RequestValidationError as exc:
+                # 기본 422 는 입력값을 되돌려주는데, NaN/Infinity 는 JSON 직렬화에 실패해
+                # 500 이 된다. 입력값을 빼고 같은 형식으로 넘긴다.
+                raise RequestValidationError(
+                    [
+                        {k: v for k, v in err.items() if k not in ("input", "ctx")}
+                        for err in exc.errors()
+                    ]
+                ) from exc
+
+        return handler
+
+
+router = APIRouter(route_class=_MuseRoute)
+
+
+def _results_path() -> Path:
+    return Path(os.getenv("SIGNAL_API_DATA_DIR", "data")) / "muse_results.json"
+
+
+def _load_history(path: Path) -> list[dict[str, Any]]:
+    """저장된 이력(최신순)을 스키마 전체로 검증해 읽는다. 파일이 없으면 빈 리스트."""
+    try:
+        stored = MuseResultsFile.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return []
+    # ValueError 는 JSONDecodeError, UnicodeDecodeError, pydantic ValidationError 를 포함한다.
+    except (OSError, ValueError, RecursionError) as exc:
+        raise MuseResultsMalformedError from exc
+    return stored.model_dump()["history"]
+
+
+@contextmanager
+def _exclusive_write(directory: Path) -> Iterator[None]:
+    """읽기-수정-쓰기 구간을 보호한다.
+
+    운영은 uvicorn worker 가 2개라 threading.Lock 만으로는 이력이 유실될 수 있어
+    프로세스 간 파일 잠금을 함께 건다.
+    """
+    with _write_lock, open(directory / ".muse_results.lock", "a") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        yield  # 파일을 닫을 때 잠금이 풀린다.
+
+
+def _write_atomic(path: Path, body: dict[str, Any]) -> None:
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".muse_results.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp:
+            json.dump(body, tmp, ensure_ascii=False, indent=2)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def _summarize(entry: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "generated_at": entry["generated_at"],
+        "received_at": entry["received_at"],
+        "market_summary": entry["market_summary"],
+        "picks": [
+            {key: pick[key] for key in ("rank", "code", "name", "price")}
+            for pick in entry["picks"]
+        ],
+    }
+
+
+def _malformed_response() -> JSONResponse:
+    return JSONResponse(
+        status_code=503, content={"error": "muse_results_malformed"}, headers=_NO_CACHE,
+    )
+
+
+# 파일 I/O 와 잠금 대기가 event loop 를 막지 않도록 sync 함수로 두어 threadpool 에서 실행한다.
+@router.post("/muse-results", status_code=201)
+def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
+    """Muse 최종 추천 리스트를 검증해 이력 맨 앞에 저장한다."""
+    path = _results_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _exclusive_write(path.parent):
+        try:
+            history = _load_history(path)
+        except MuseResultsMalformedError:
+            return _malformed_response()
+        received_at = datetime.now(_KST).isoformat()
+        history = [{**payload.model_dump(), "received_at": received_at}, *history][:_MAX_HISTORY]
+        _write_atomic(path, {"history": history})
+
+    return JSONResponse(
+        status_code=201,
+        content={
+            "status": "stored",
+            "generated_at": payload.generated_at,
+            "received_at": received_at,
+            "history_count": len(history),
+        },
+    )
+
+
+@router.get("/muse-results")
+def get_muse_results() -> JSONResponse:
+    """최신 추천 리스트 전체와 지난 리스트 요약을 반환한다."""
+    try:
+        history = _load_history(_results_path())
+    except MuseResultsMalformedError:
+        return _malformed_response()
+    return JSONResponse(
+        content={
+            "status": "ok" if history else "empty",
+            "latest": history[0] if history else None,
+            "history": [_summarize(entry) for entry in history],
+        },
+        headers=_NO_CACHE,
+    )

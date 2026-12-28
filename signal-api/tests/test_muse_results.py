@@ -1,0 +1,365 @@
+from __future__ import annotations
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from app.api.muse_results import post_muse_results
+from app.main import app
+from app.models.muse import MuseResultsPayload
+
+TOKEN = "test-token"
+HEADERS = {"X-Muse-Token": TOKEN}
+JSON_HEADERS = {**HEADERS, "Content-Type": "application/json"}
+URL = "/api/muse-results"
+
+
+def _client() -> AsyncClient:
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+def _pick(rank: int = 1, **overrides: Any) -> dict[str, Any]:
+    return {
+        "rank": rank,
+        "code": f"{rank:06d}",
+        "name": f"종목{rank}",
+        "price": 15050,
+        "pct_change": -1.2,
+        "score": 82.5,
+        "stage": "매수",
+        "core_matches": ["추세+수급"],
+        "filter_passed": True,
+        "win_prob": 57.1,
+        "expert1_votes": 5,
+        "expert2_votes": {"short": 3, "mid": 4, "long": None},
+        "judges24": {"buy": 15, "neutral": 5, "sell": 2, "hold": 2},
+        "entry": 15000,
+        "stop": 14500,
+        "target": 16200,
+        "reason": "거래량을 동반한 돌파",
+        "counter": "단기 과열",
+        **overrides,
+    }
+
+
+def _payload(**overrides: Any) -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "source": "muse",
+        "generated_at": "2026-12-28T15:40:00+09:00",
+        "market_summary": "코스피 강보합",
+        "picks": [_pick(rank) for rank in range(1, 11)],
+        **overrides,
+    }
+
+
+@pytest.fixture(autouse=True)
+def results_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # 디렉터리가 없는 상태에서 시작해 자동 생성까지 확인한다.
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    return data_dir / "muse_results.json"
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+async def test_post_returns_503_when_token_not_configured(monkeypatch, results_path, value):
+    if value is None:
+        monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    else:
+        monkeypatch.setenv("MUSE_INGEST_TOKEN", value)
+
+    async with _client() as client:
+        response = await client.post(URL, json=_payload(), headers={"X-Muse-Token": ""})
+
+    assert response.status_code == 503
+    assert response.json() == {"error": "muse_ingest_not_configured"}
+    assert not results_path.exists()
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"X-Muse-Token": "wrong"}, {"X-Muse-Token": "토큰".encode()}],
+)
+async def test_post_rejects_missing_or_wrong_token(results_path, headers):
+    async with _client() as client:
+        response = await client.post(URL, json=_payload(), headers=headers)
+
+    assert response.status_code == 401
+    assert response.json() == {"error": "unauthorized"}
+    assert not results_path.exists()
+
+
+async def test_token_is_checked_before_body():
+    async with _client() as client:
+        unauthorized = await client.post(URL, content="{broken")
+        authorized = await client.post(URL, content="{broken", headers=HEADERS)
+
+    assert unauthorized.status_code == 401
+    assert authorized.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(_payload(picks=[]), id="picks-0개"),
+        pytest.param(_payload(picks=[_pick(r) for r in range(1, 12)]), id="picks-11개"),
+        pytest.param(_payload(picks=[_pick(1), _pick(1, code="000002")]), id="rank-중복"),
+        pytest.param(_payload(picks=[_pick(0)]), id="rank-0"),
+        pytest.param(_payload(picks=[_pick(code="12345")]), id="code-5자리"),
+        pytest.param(_payload(picks=[_pick(code="00593!")]), id="code-특수문자"),
+        pytest.param(_payload(picks=[_pick(code="005930\n")]), id="code-줄바꿈"),
+        pytest.param(_payload(picks=[_pick(name=" ")]), id="name-공백"),
+        pytest.param(_payload(picks=[_pick(reason="")]), id="reason-빈값"),
+        pytest.param(_payload(picks=[_pick(price=0)]), id="price-0"),
+        pytest.param(_payload(picks=[_pick(score=100.1)]), id="score-초과"),
+        pytest.param(_payload(picks=[_pick(expert1_votes=7)]), id="expert1-초과"),
+        pytest.param(_payload(picks=[_pick(expert1_votes=True)]), id="expert1-bool"),
+        pytest.param(
+            _payload(picks=[_pick(expert2_votes={"short": 5, "mid": 0, "long": 0})]),
+            id="expert2-초과",
+        ),
+        pytest.param(
+            _payload(picks=[_pick(judges24={"buy": 20, "neutral": 5, "sell": 0, "hold": 0})]),
+            id="judges24-합계-초과",
+        ),
+        pytest.param(
+            _payload(picks=[_pick(judges24={"buy": -1, "neutral": 0, "sell": 0, "hold": 0})]),
+            id="judges24-음수",
+        ),
+        pytest.param(_payload(unknown=1), id="extra-최상위"),
+        pytest.param(_payload(picks=[_pick(unknown=1)]), id="extra-pick"),
+        pytest.param(_payload(generated_at="어제"), id="generated_at-형식"),
+        pytest.param(_payload(generated_at="2026-12-28"), id="generated_at-날짜만"),
+        pytest.param(_payload(generated_at="2026-12-28Z"), id="generated_at-날짜만-Z"),
+        pytest.param(_payload(generated_at="2026-12-28+09:00"), id="generated_at-날짜만-offset"),
+        pytest.param({"picks": [_pick()]}, id="generated_at-누락"),
+        pytest.param(_payload(market_summary="가" * 2001), id="market_summary-길이"),
+        pytest.param(_payload(picks=[_pick(reason="가" * 2001)]), id="reason-길이"),
+        pytest.param(_payload(picks=[_pick(counter="가" * 2001)]), id="counter-길이"),
+        pytest.param(_payload(picks=[_pick(name="가" * 101)]), id="name-길이"),
+        pytest.param(_payload(picks=[_pick(core_matches=["가"] * 21)]), id="core_matches-개수"),
+        pytest.param(_payload(picks=[_pick(core_matches=["가" * 101])]), id="core_matches-길이"),
+    ],
+)
+async def test_post_rejects_schema_violation(results_path, payload):
+    async with _client() as client:
+        response = await client.post(URL, json=payload, headers=HEADERS)
+
+    assert response.status_code == 422
+    assert response.json()["detail"]
+    assert not results_path.exists()
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity"])
+async def test_post_rejects_non_finite_number(number):
+    # Python json 은 표준이 아닌 NaN/Infinity 도 파싱하므로 500 이 아닌 422 인지 확인한다.
+    content = json.dumps(_payload(picks=[_pick(price=1234567)])).replace("1234567", number)
+
+    async with _client() as client:
+        response = await client.post(URL, content=content, headers=JSON_HEADERS)
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "picks", 0, "price"]
+
+
+async def test_post_accepts_values_at_limits():
+    pick = {
+        "name": "가" * 100,
+        "reason": "가" * 2000,
+        "counter": "가" * 2000,
+        "core_matches": ["가" * 100] * 20,
+    }
+    payload = _payload(
+        market_summary="가" * 2000, picks=[_pick(rank, **pick) for rank in range(1, 11)],
+    )
+    content = json.dumps(payload, ensure_ascii=False).encode()
+
+    async with _client() as client:
+        stored = await client.post(URL, content=content, headers=JSON_HEADERS)
+        response = await client.get(URL)
+
+    assert stored.status_code == 201
+    assert response.json()["latest"]["picks"] == payload["picks"]
+
+
+async def test_post_limits_body_size(results_path):
+    limit = 256 * 1024
+    at_limit = json.dumps(_payload()).encode().ljust(limit)
+
+    async def chunked():  # Content-Length 없이 전송
+        for _ in range(limit // 1024 + 1):
+            yield b" " * 1024
+
+    async with _client() as client:
+        too_large = await client.post(URL, content=at_limit + b" ", headers=JSON_HEADERS)
+        too_large_chunked = await client.post(URL, content=chunked(), headers=JSON_HEADERS)
+        unauthorized = await client.post(URL, content=at_limit + b" ")
+        assert not results_path.exists()
+        accepted = await client.post(URL, content=at_limit, headers=JSON_HEADERS)
+
+    for response in (too_large, too_large_chunked):
+        assert response.status_code == 413
+        assert response.json() == {"error": "payload_too_large"}
+    assert unauthorized.status_code == 401
+    assert accepted.status_code == 201
+
+
+async def test_failed_replace_keeps_original_and_removes_temp_file(results_path, monkeypatch):
+    def fail(*_args: Any) -> None:
+        raise OSError("replace failed")
+
+    async with _client() as client:
+        assert (await client.post(URL, json=_payload(), headers=HEADERS)).status_code == 201
+        original = results_path.read_bytes()
+        monkeypatch.setattr("app.api.muse_results.os.replace", fail)
+        with pytest.raises(OSError, match="replace failed"):
+            await client.post(URL, json=_payload(market_summary="새 요약"), headers=HEADERS)
+
+    assert results_path.read_bytes() == original
+    assert {p.name for p in results_path.parent.iterdir()} == {
+        "muse_results.json", ".muse_results.lock",
+    }
+
+
+async def test_post_then_get_round_trip(results_path):
+    first = _payload(generated_at="2026-12-28T06:40:00Z", market_summary="이전")
+    second = _payload()
+
+    async with _client() as client:
+        assert (await client.post(URL, json=first, headers=HEADERS)).status_code == 201
+        stored = await client.post(URL, json=second, headers=HEADERS)
+        response = await client.get(URL)
+
+    assert stored.status_code == 201
+    receipt = stored.json()
+    assert datetime.fromisoformat(receipt["received_at"]).utcoffset() is not None
+    assert receipt == {
+        "status": "stored",
+        "generated_at": second["generated_at"],
+        "received_at": receipt["received_at"],
+        "history_count": 2,
+    }
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["latest"] == {**second, "received_at": receipt["received_at"]}
+    assert [entry["market_summary"] for entry in body["history"]] == ["코스피 강보합", "이전"]
+    assert set(body["history"][0]) == {"generated_at", "received_at", "market_summary", "picks"}
+    assert body["history"][0]["picks"][0] == {
+        "rank": 1, "code": "000001", "name": "종목1", "price": 15050,
+    }
+    # 임시 파일이 남지 않아야 한다.
+    assert {p.name for p in results_path.parent.iterdir()} == {
+        "muse_results.json", ".muse_results.lock",
+    }
+
+
+async def test_post_applies_defaults_for_minimal_payload():
+    payload = {
+        "generated_at": "2026-12-28T15:40:00+09:00",
+        "picks": [{"rank": 1, "code": "0126Z0", "name": "종목", "reason": "이유"}],
+    }
+
+    async with _client() as client:
+        stored = await client.post(URL, json=payload, headers=HEADERS)
+        latest = (await client.get(URL)).json()["latest"]
+
+    assert stored.status_code == 201
+    assert (latest["schema_version"], latest["source"], latest["market_summary"]) == (
+        "1.0", "muse", "",
+    )
+    assert latest["picks"][0]["core_matches"] == []
+    assert latest["picks"][0]["counter"] == ""
+    assert latest["picks"][0]["judges24"] is None
+
+
+async def test_history_is_capped_at_50(results_path):
+    async with _client() as client:
+        for i in range(52):
+            response = await client.post(
+                URL, json=_payload(market_summary=str(i), picks=[_pick()]), headers=HEADERS,
+            )
+
+    assert response.json()["history_count"] == 50
+    history = json.loads(results_path.read_text(encoding="utf-8"))["history"]
+    assert [entry["market_summary"] for entry in history] == [str(i) for i in range(51, 1, -1)]
+
+
+def test_concurrent_posts_do_not_lose_entries(results_path):
+    payloads = [
+        MuseResultsPayload(**_payload(market_summary=str(i), picks=[_pick()])) for i in range(20)
+    ]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(post_muse_results, payloads))
+
+    history = json.loads(results_path.read_text(encoding="utf-8"))["history"]
+    assert {entry["market_summary"] for entry in history} == {str(i) for i in range(20)}
+
+
+async def test_get_returns_empty_when_file_missing():
+    async with _client() as client:
+        response = await client.get(URL)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "empty", "latest": None, "history": []}
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def _stored(**overrides: Any) -> bytes:
+    entry = _payload(received_at="2026-12-28T15:40:03.120000+09:00", **overrides)
+    return json.dumps({"history": [entry]}).encode()
+
+
+async def test_get_reads_valid_stored_file(results_path):
+    # 아래 손상 사례가 의도한 이유로 거부되는지 보증하는 대조군.
+    results_path.parent.mkdir(parents=True)
+    results_path.write_bytes(_stored())
+
+    async with _client() as client:
+        response = await client.get(URL)
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"{broken",
+        b"\xff\xfe",
+        b"[]",
+        b"{}",
+        pytest.param(b"[" * 200_000, id="과도한-중첩"),
+        b'{"history": [1]}',
+        b'{"history": [{}]}',
+        b'{"history":[{"picks":[{}]}]}',
+        b'{"history":[{"picks":[{"price":NaN}]}]}',
+        pytest.param(_stored(picks=[_pick(price=float("nan"))]), id="price-NaN"),
+        pytest.param(_stored(picks=[_pick(pct_change=float("inf"))]), id="pct_change-Infinity"),
+        pytest.param(json.dumps({"history": [_payload()]}).encode(), id="received_at-누락"),
+        pytest.param(
+            json.dumps({"history": [_payload(received_at="2026-12-28Z")]}).encode(),
+            id="received_at-날짜만",
+        ),
+    ],
+)
+async def test_malformed_file_returns_503_and_is_preserved(results_path, content):
+    results_path.parent.mkdir(parents=True)
+    results_path.write_bytes(content)
+
+    async with _client() as client:
+        got = await client.get(URL)
+        posted = await client.post(URL, json=_payload(), headers=HEADERS)
+
+    for response in (got, posted):
+        assert response.status_code == 503
+        assert response.json() == {"error": "muse_results_malformed"}
+    assert got.headers["cache-control"] == "no-cache"
+    assert results_path.read_bytes() == content

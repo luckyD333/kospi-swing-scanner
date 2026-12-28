@@ -1,3 +1,4 @@
+import type { MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import type { StrategyPerformanceResponse } from '@/types/performance';
 
@@ -27,4 +28,10 @@ export async function fetchStrategyPerformance(): Promise<StrategyPerformanceRes
   });
   if (!res.ok) throw new Error(`API ${res.status}: /api/strategy-performance`);
   return res.json() as Promise<StrategyPerformanceResponse>;
+}
+
+export async function fetchMuseResults(): Promise<MuseResultsResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/muse-results`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`API ${res.status}: /api/muse-results`);
+  return res.json() as Promise<MuseResultsResponse>;
 }
