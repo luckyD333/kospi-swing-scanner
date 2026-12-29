@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
 import type { CardProps } from '@/lib/adapt';
 import { ASSET_GROUPS, DEFAULT_ASSET_GROUP, filterCardsByAssetGroup, type AssetGroup } from '@/lib/asset-filter';
+import { activeSignalCards, groupSignalCards, isHidden } from '@/lib/catalog';
 import MenuRow from '@/components/MenuRow';
 import TopNav from './TopNav';
 import FilterBar from './FilterBar';
@@ -13,6 +14,8 @@ import Footer from './Footer';
 import AboutOverlay from './AboutOverlay';
 
 interface Props {
+  summary?: React.ReactNode;
+  children?: React.ReactNode;
   cards: CardProps[];
   marketIndices: Record<string, MarketIndex>;
   generatedAtDisplay: string;
@@ -26,7 +29,7 @@ interface Props {
   generatedAt?: string;
 }
 
-export default function CatalogClient({ cards, marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
+export default function CatalogClient({ summary, children, cards, marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
   const router = useRouter();
   const [assetGroup, setAssetGroup] = useState<AssetGroup>(DEFAULT_ASSET_GROUP);
   const [strategy, setStrategy] = useState('ALL');
@@ -44,7 +47,7 @@ export default function CatalogClient({ cards, marketIndices, generatedAtDisplay
 
   // 손절·만료 신호 제외 — 당일 재진입 기회 없음. strategies/timeframes 메뉴도 활성 카드 기준으로 계산해 0건 그룹 미노출.
   const activeCards = useMemo(
-    () => cards.filter(c => c.signalStatus !== 'STOPPED_OUT' && c.signalStatus !== 'STALE'),
+    () => activeSignalCards(cards),
     [cards],
   );
 
@@ -56,7 +59,7 @@ export default function CatalogClient({ cards, marketIndices, generatedAtDisplay
   const strategies = useMemo(() => {
     const labels = new Set<string>();
     for (const c of assetCards) {
-      if (c.strategyId !== 'all') labels.add(c.strategyLabel);
+      labels.add(c.strategyLabel);
     }
     return ['ALL', ...Array.from(labels).sort()];
   }, [assetCards]);
@@ -64,7 +67,7 @@ export default function CatalogClient({ cards, marketIndices, generatedAtDisplay
   const timeframes = useMemo(() => {
     const tfs = new Set<string>();
     for (const c of assetCards) {
-      if (c.strategyId !== 'all') tfs.add(c.timeframe);
+      tfs.add(c.timeframe);
     }
     return ['ALL', ...Array.from(tfs).sort()];
   }, [assetCards]);
@@ -110,52 +113,13 @@ export default function CatalogClient({ cards, marketIndices, generatedAtDisplay
 
     if (strategy === 'ALL') {
       // ticker별 그룹화 — 대표 카드(최고 rank)에 모든 전략+TF 태그 병합
-      const rawCards = assetCards.filter(c => c.strategyId !== 'all');
-      const grouped = new Map<string, CardProps[]>();
-      for (const c of rawCards) {
-        const arr = grouped.get(c.ticker) ?? [];
-        arr.push(c);
-        grouped.set(c.ticker, arr);
-      }
-      return Array.from(grouped.values())
-        .filter(group => timeframe === 'ALL' || group.some(c => c.timeframe === timeframe))
-        .map(group => {
-          const rep = group.reduce((best, c) => {
-            const br = best.rank ?? Infinity;
-            const cr = c.rank ?? Infinity;
-            if (cr < br) return c;
-            if (cr === br) return (c.signalStrength ?? -Infinity) > (best.signalStrength ?? -Infinity) ? c : best;
-            return best;
-          });
-          const tagSet = new Set<string>();
-          const allStrategyTags: Array<{ label: string; timeframe: string }> = [];
-          for (const c of group) {
-            const key = `${c.strategyLabel}|${c.timeframe}`;
-            if (!tagSet.has(key)) {
-              tagSet.add(key);
-              allStrategyTags.push({ label: c.strategyLabel, timeframe: c.timeframe });
-            }
-          }
-          return { ...rep, allStrategyTags };
-        })
-        .sort(sortFn);
+      return groupSignalCards(assetCards, timeframe).sort(sortFn);
     }
     return assetCards
-      .filter(c => c.strategyId !== 'all' && c.strategyLabel === strategy)
+      .filter(c => c.strategyLabel === strategy)
       .filter(c => timeframe === 'ALL' || c.timeframe === timeframe)
       .sort(sortFn);
   }, [assetCards, strategy, timeframe, sortBy]);
-
-  // Hide stale/expired signals: plan_expired 또는 price_drift >= target
-  const isHidden = (card: CardProps): boolean => {
-    const fr = card.signalFreshness;
-    if (!fr) return false;
-    if (fr.plan_expired) return true;
-    const drift = fr.price_drift_pct;
-    const target = card.reward1Pct;
-    if (drift != null && target != null && drift >= target) return true;
-    return false;
-  };
 
   const visible = filtered.filter(c => !isHidden(c));
   const hidden = filtered.filter(isHidden);
@@ -247,6 +211,8 @@ export default function CatalogClient({ cards, marketIndices, generatedAtDisplay
         onSort={setSortBy}
       />
 
+      {summary}
+
       {activeCards.length > 0 && visible.length === 0 && (
         <div role="status" style={{ padding: 32, textAlign: 'center' }}>
           <p>{hidden.length ? '현재 표시할 수 있는 신호가 없습니다' : '조건에 맞는 신호가 없습니다'}</p>
@@ -324,6 +290,7 @@ export default function CatalogClient({ cards, marketIndices, generatedAtDisplay
         })()}
       </div>
 
+      {children}
       <div style={{ height: '30px' }} />
       <Footer />
       <AboutOverlay open={aboutOpen} onClose={onCloseAbout} />

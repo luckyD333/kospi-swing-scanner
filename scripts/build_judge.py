@@ -106,6 +106,7 @@ def build_stock(entry: UniverseEntry, item: StockInput) -> dict[str, Any]:
         "stage_sub": signal.sub,
         "matched": [i for i, ok in comp.screen.items() if ok is True],
         "unknown": [i for i, ok in comp.screen.items() if ok is None],
+        "core_parts": {combo: [asdict(p) for p in parts] for combo, parts in comp.core_parts.items()},
         "votes24": count_votes(judges),
         "masters": asdict(aggregate_votes(judges)),
         "plan": None if plan is None else {

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import date, timedelta
 
 import pytest
 
@@ -22,6 +23,7 @@ from core.judge import (
 )
 from core.judge.jsfmt import fmt_pct, number_str, round_locale, to_fixed
 from core.judge.judges import judge_specs
+from core.judge.screen import tri_all
 from tests.fixtures_judge import (
     DEFINITIONS,
     EXPECTED,
@@ -172,6 +174,79 @@ def test_empty_bars() -> None:
     assert set(result.screen.values()) == {None}
     assert result.plan is None
     assert aggregate_votes(build_judges(result)).representative == "판단 유보"
+
+
+# ── 핵심 조합 부분 조건 ──
+
+CORE_LABELS = {
+    "R1": ["저점권(60일 최저 +10% 이내)", "급락(당일 또는 3일 -5%↓)", "RSI 35↓", "긴 아래꼬리 또는 거래량 1.5배↑"],
+    "R5": ["신저가권(5일 최저가 60일 최저 2% 이내)", "반등 양봉", "거래량 2배↑", "최근 3일 RSI 30↓ 이력"],
+    "R3": ["삼각수렴 돌파", "거래량 1.5배↑", "RSI 55↑", "외인·기관 순매수"],
+    "R4": ["낙폭과대(20일선 -5%↓ 또는 RSI 40↓)", "3음봉 후 첫 양봉", "외인·기관 순매수"],
+}
+FLOW_SKIPPED = "외인·기관 순매수 (데이터 없으면 미적용)"
+
+
+def _labels(result) -> dict[str, list[str]]:
+    return {combo: [p.label for p in parts] for combo, parts in result.core_parts.items()}
+
+
+def _oks(result) -> dict[str, list[bool | None]]:
+    return {combo: [p.ok for p in parts] for combo, parts in result.core_parts.items()}
+
+
+def _crash_bars() -> list[Bar]:
+    """64봉 횡보 뒤 평소 거래량으로 -10% 급락한 장대음봉 (아래꼬리는 몸통보다 짧다)."""
+    days = [(date(2025, 1, 1) + timedelta(days=i)).strftime("%Y%m%d") for i in range(65)]
+    return [*(Bar(d, 100, 101, 99, 100, 100) for d in days[:-1]), Bar(days[-1], 100, 100, 88, 90, 100)]
+
+
+@pytest.mark.parametrize(("name", "cut"), SNAPSHOTS)
+def test_core_parts_combine_to_original_result(name: str, cut: int) -> None:
+    """부분 조건을 묶으면 원본 판정과 같다. 같은 식을 쓰는 P21·K22·K28 로 부분 값도 따로 확인한다."""
+    result, want = run(name, cut), EXPECTED[name][str(cut)]["screen"]
+    oks = _oks(result)
+    assert {combo: tri_all(*values) for combo, values in oks.items()} == {c: want[c] for c in CORE_LABELS}
+    assert all(ok is None or isinstance(ok, bool) for values in oks.values() for ok in values)
+    assert tri_all(*oks["R3"][:3]) is want["P21"]
+    assert tri_all(*oks["R4"][:2]) is want["K22"]
+    assert oks["R5"][2] is want["K28"]
+
+
+def test_fixtures_reach_every_core_part_state() -> None:
+    """수급은 미적용이면 통과라 확인 불가가 없고, 반등 양봉은 봉이 2개 이상이면 항상 판정된다."""
+    results = [run(name, cut) for name, cut in SNAPSHOTS]
+    for combo, labels in CORE_LABELS.items():
+        for i, label in enumerate(labels):
+            seen = {r.core_parts[combo][i].ok for r in results if r.ctx.n >= 2}
+            assert {True, False} <= seen, (combo, label)
+    states = {tri_all(*_oks(r)[combo]) for r in results for combo in CORE_LABELS}
+    assert states == {True, False, None}
+
+
+@pytest.mark.parametrize(("foreign", "flow_ok", "flow_label"), [
+    (10, True, "외인·기관 순매수"), (-10, False, "외인·기관 순매수"), (None, True, FLOW_SKIPPED),
+], ids=["순매수", "순매도", "데이터 없음"])
+def test_core_part_labels_and_values(foreign: float | None, flow_ok: bool, flow_label: str) -> None:
+    trend = [] if foreign is None else [{"date": f"2025030{d}", "foreign": foreign, "organ": 1} for d in range(6, 1, -1)]
+    result = compute(_crash_bars(), {"trend": trend})
+    assert _labels(result) == {
+        "R1": CORE_LABELS["R1"], "R5": CORE_LABELS["R5"],
+        "R3": [*CORE_LABELS["R3"][:-1], flow_label], "R4": [*CORE_LABELS["R4"][:-1], flow_label],
+    }
+    assert _oks(result) == {
+        "R1": [True, True, True, False],
+        "R5": [True, False, False, True],
+        "R3": [False, False, False, flow_ok],
+        "R4": [True, False, flow_ok],
+    }
+
+
+@pytest.mark.parametrize("count", [0, 1])
+def test_core_parts_are_unknown_without_two_bars(count: int) -> None:
+    result = compute(_crash_bars()[:count], {})
+    assert _labels(result) == CORE_LABELS
+    assert _oks(result) == {combo: [None] * len(labels) for combo, labels in CORE_LABELS.items()}
 
 
 def test_invalid_date_is_rejected() -> None:

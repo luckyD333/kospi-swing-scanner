@@ -58,7 +58,7 @@ def test_output_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         "code", "name", "market", "price", "pct_change", "volume_rank", "market_cap_rank", "score", "verdict",
         "stage", "stage_name", "stage_sub", "matched", "unknown", "votes24", "masters", "plan", "checklist",
         "supports", "resistances", "breakout_line", "exclusions", "judges", "base_date", "intraday_excluded",
-        "bars_source", "missing_inputs",
+        "bars_source", "missing_inputs", "core_parts",
     }
     assert stock["breakout_line"] is None or stock["breakout_line"] > 0
     assert (stock["name"], stock["market"], stock["price"], stock["pct_change"]) == ("가나", "KOSPI", 10_000, -0.35)
@@ -74,6 +74,21 @@ def test_output_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert stock["supports"] and all(set(x) == {"price", "strength"} for x in stock["supports"])
     assert [j["no"] for j in stock["judges"]] == list(range(1, 25))
     assert set(stock["judges"][0]) == {"no", "name", "group", "verdict", "confidence", "reason"}
+
+
+@pytest.mark.parametrize(("overrides", "flow_skipped"), [({}, False), ({"000010/trend": None}, True)])
+def test_core_parts_are_written(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, overrides: dict, flow_skipped: bool,
+) -> None:
+    payload = _load(_run(monkeypatch, tmp_path, FakeNaver(STOCKS[:1], **overrides))[1])
+    [stock] = payload["stocks"]
+    parts = stock["core_parts"]
+    assert {combo: len(items) for combo, items in parts.items()} == {"R1": 4, "R5": 4, "R3": 4, "R4": 3}
+    assert all(set(p) == {"label", "ok"} for items in parts.values() for p in items)
+    for combo, items in parts.items():
+        assert (combo in stock["matched"]) is all(p["ok"] is True for p in items)
+    for combo in ("R3", "R4"):
+        assert parts[combo][-1]["label"].endswith("(데이터 없으면 미적용)") is flow_skipped
 
 
 def test_algorithm_counts_match_stocks(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

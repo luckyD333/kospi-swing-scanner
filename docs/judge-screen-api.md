@@ -86,6 +86,7 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
 | `stage_sub` | string | 1단계에서만 `1-A 하락` \| `1-B 추세 진행` \| `1-C 방향 없음`, 그 외 `""` |
 | `matched` | string[] | 충족한 알고리즘 `id` |
 | `unknown` | string[] | 확인 불가인 알고리즘 `id`. 두 목록에 모두 없으면 미충족 |
+| `core_parts` | object | 핵심 조합(`R1`, `R5`, `R3`, `R4`)별 부분 조건 목록 `{label, ok}[]`. `ok`는 bool \| null이고, 전부 `true`면 그 조합을 충족한다. `R3`·`R4`의 수급 항목은 데이터가 없으면 `ok: true`이면서 라벨 끝에 `(데이터 없으면 미적용)`이 붙는다. 이 필드가 생기기 전 파일에는 없다 |
 | `votes24` | object | 판정단 24명 집계: `buy`, `neutral`, `sell`, `hold`. 합은 항상 24 |
 | `masters` | object | 거장 12명(8~19번) 집계: `buy`, `neutral`, `sell`, `hold`(합 12)와 `representative` |
 | `plan` | object \| null | 매매 계획. 진입 자리가 없으면 `null` |
@@ -136,7 +137,7 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
 
 ### 예시
 
-값은 형식을 보이기 위한 것이다. `algorithms`, `checklist`, `judges`는 첫 항목만 적었다.
+값은 형식을 보이기 위한 것이다. `algorithms`, `checklist`, `judges`는 첫 항목만, `core_parts`는 일부만 적었다.
 
 ```json
 {
@@ -167,6 +168,7 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
       "score": 62, "verdict": "분할매수",
       "stage": 2, "stage_name": "매집", "stage_sub": "",
       "matched": ["K17", "K49"], "unknown": ["K25", "K26", "K29", "K45", "K50"],
+      "core_parts": {"R4": [{"label": "3음봉 후 첫 양봉", "ok": false}]},
       "votes24": {"buy": 8, "neutral": 9, "sell": 5, "hold": 2},
       "masters": {"buy": 4, "neutral": 5, "sell": 3, "hold": 0, "representative": "의견 갈림"},
       "plan": {"entry": 10000, "stop": 9700, "target": 10600, "rr": 2.0, "target_estimated": true},

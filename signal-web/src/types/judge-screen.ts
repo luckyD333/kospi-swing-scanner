@@ -35,6 +35,7 @@ export interface ScreenStock {
   stage_name: string;
   stage_sub: string;
   matched: string[];
+  core_parts?: Record<string, { label: string; ok: boolean | null }[]>;
   unknown: string[];
   votes24: Votes;
   masters: Votes & { representative: string };

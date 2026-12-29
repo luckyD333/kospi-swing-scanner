@@ -21,6 +21,18 @@ if TYPE_CHECKING:
 
 EOK = 1e8
 
+FLOW_LABEL = "외인·기관 순매수"
+FLOW_SKIPPED_SUFFIX = " (데이터 없으면 미적용)"
+# 핵심 조합별 부분 조건 라벨. 순서는 evaluate_screen 이 tri_all 로 묶는 인자 순서와 같다
+CORE_PART_LABELS: dict[str, tuple[str, ...]] = {
+    "R1": (
+        "저점권(60일 최저 +10% 이내)", "급락(당일 또는 3일 -5%↓)", "RSI 35↓", "긴 아래꼬리 또는 거래량 1.5배↑",
+    ),
+    "R5": ("신저가권(5일 최저가 60일 최저 2% 이내)", "반등 양봉", "거래량 2배↑", "최근 3일 RSI 30↓ 이력"),
+    "R3": ("삼각수렴 돌파", "거래량 1.5배↑", "RSI 55↑", FLOW_LABEL),
+    "R4": ("낙폭과대(20일선 -5%↓ 또는 RSI 40↓)", "3음봉 후 첫 양봉", FLOW_LABEL),
+}
+
 
 def tri_all(*xs: Tri) -> Tri:
     if any(x is False for x in xs):
@@ -53,6 +65,14 @@ def _low(bars: Sequence[Bar]) -> float:
 def _lowest_index(bars: Sequence[Bar]) -> int:
     """최저가 봉의 위치. 같은 값이면 먼저 나온 봉."""
     return min(range(len(bars)), key=lambda i: bars[i].l)
+
+
+@dataclass(frozen=True, slots=True)
+class CorePart:
+    """핵심 조합의 부분 조건 하나."""
+
+    label: str
+    ok: Tri
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,10 +276,24 @@ def _box_break(ctx: JudgeContext) -> Tri:
     return hi / lo - 1 <= 0.20 and ctx.close > hi
 
 
-def evaluate_screen(ctx: JudgeContext, cond: Mapping[str, Tri]) -> dict[str, Tri]:
-    """ALL_SCREEN_DEFS 순서의 {id: 충족 여부}. 봉이 2개 미만이면 전부 확인 불가."""
+def _label_core_parts(values: Mapping[str, Sequence[Tri]], flow_skipped: bool) -> dict[str, list[CorePart]]:
+    """부분 조건 값에 라벨을 붙인다. 수급 데이터가 없어 통과시킨 항목은 라벨로 구분한다."""
+    return {
+        combo: [
+            CorePart(label + FLOW_SKIPPED_SUFFIX if flow_skipped and label == FLOW_LABEL else label, ok)
+            for label, ok in zip(labels, values[combo], strict=True)
+        ]
+        for combo, labels in CORE_PART_LABELS.items()
+    }
+
+
+def evaluate_screen(
+    ctx: JudgeContext, cond: Mapping[str, Tri],
+) -> tuple[dict[str, Tri], dict[str, list[CorePart]]]:
+    """(ALL_SCREEN_DEFS 순서의 {id: 충족 여부}, 핵심 조합별 부분 조건). 봉이 2개 미만이면 전부 확인 불가."""
     if ctx.n < 2:
-        return {d.id: None for d in ALL_SCREEN_DEFS}
+        unknown = {combo: [None] * len(labels) for combo, labels in CORE_PART_LABELS.items()}
+        return {d.id: None for d in ALL_SCREEN_DEFS}, _label_core_parts(unknown, flow_skipped=False)
 
     n, bars, close = ctx.n, ctx.bars, ctx.close
     bar, prev = bars[-1], bars[-2]
@@ -322,22 +356,25 @@ def evaluate_screen(ctx: JudgeContext, cond: Mapping[str, Tri]) -> dict[str, Tri
 
     out: dict[str, Tri] = {}
 
-    # ── 핵심 조합 ──
-    out["R1"] = tri_all(
+    # ── 핵심 조합 (부분 조건 순서는 CORE_PART_LABELS 와 같다) ──
+    core: dict[str, tuple[Tri, ...]] = {}
+    core["R1"] = (
         None if ll60 is None else bar.l <= ll60 * 1.10,
         None if ctx.pct_change is None or n < 4
         else ctx.pct_change <= -0.05 or close / ctx.closes[-4] - 1 <= -0.05,
         _le(rsi, 35),
         tri_any(lower_wick >= 1.5 * body and lower_wick > 0, volume_ge(mean20, 1.5)),
     )
-    out["R5"] = tri_all(
+    core["R5"] = (
         None if ll5 is None or ll60 is None else ll5 <= ll60 * 1.02,
         bullish,
         volume_ge(mean20, 2),
         True if any(r is not None and r <= 30 for r in recent_rsi) else None if rsi is None else False,
     )
-    out["R3"] = tri_all(triangle, volume_ge(mean20, 1.5), _ge(rsi, 55), flow_or_skip)
-    out["R4"] = tri_all(oversold, three_down_then_up, flow_or_skip)
+    core["R3"] = (triangle, volume_ge(mean20, 1.5), _ge(rsi, 55), flow_or_skip)
+    core["R4"] = (oversold, three_down_then_up, flow_or_skip)
+    for combo, values in core.items():
+        out[combo] = tri_all(*values)
 
     # ── 조건식 23종 ──
     out["P01"] = tri_all(_close_crosses_ma(ctx, 20), volume_ge(mean5, 1.2))
@@ -458,7 +495,7 @@ def evaluate_screen(ctx: JudgeContext, cond: Mapping[str, Tri]) -> dict[str, Tri
     out["K48"] = _ge(finance.dividendYield, 3)
     out["K49"] = finance.treasuryDisclosure
     out["K50"] = risk_free
-    return out
+    return out, _label_core_parts(core, flow_skipped=not flow_known)
 
 
 @dataclass(frozen=True, slots=True)

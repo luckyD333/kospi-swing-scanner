@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .conditions import evaluate_conditions
@@ -18,7 +18,7 @@ from .score import (
     classify_pattern,
     trend_slope_pct,
 )
-from .screen import evaluate_screen
+from .screen import CorePart, evaluate_screen
 from .types import Bar, ExtraData, Levels, Metrics, Tri
 
 
@@ -40,6 +40,7 @@ class Computed:
     exclusions: list[str]
     unknownExclusions: list[str]
     classification: str
+    core_parts: dict[str, list[CorePart]] = field(default_factory=dict)
 
 
 def _build_metrics(ctx: JudgeContext) -> Metrics:
@@ -79,10 +80,11 @@ def compute(bars: Iterable[Bar | Mapping[str, Any]], extra: ExtraData | Mapping[
     signal = build_signal(ctx, conditions)
     plan = build_plan(ctx, signal, levels)
     exclusions, unknown_exclusions = build_exclusions(ctx, conditions)
+    screen, core_parts = evaluate_screen(ctx, conditions)
     return Computed(
         ctx=ctx,
         conditions=conditions,
-        screen=evaluate_screen(ctx, conditions),
+        screen=screen,
         metrics=_build_metrics(ctx),
         signal=signal,
         plan=plan,
@@ -94,4 +96,5 @@ def compute(bars: Iterable[Bar | Mapping[str, Any]], extra: ExtraData | Mapping[
         exclusions=exclusions,
         unknownExclusions=unknown_exclusions,
         classification=classify(signal, exclusions),
+        core_parts=core_parts,
     )

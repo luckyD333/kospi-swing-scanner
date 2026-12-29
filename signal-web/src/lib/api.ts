@@ -39,7 +39,7 @@ export async function fetchMuseResults(): Promise<MuseResultsResponse> {
 }
 
 export async function fetchJudgeScreen(): Promise<JudgeScreenResponse> {
-  const res = await fetch(`${API_BASE_URL}/api/judge-screen`, { cache: 'no-store' });
+  const res = await fetch(`${API_BASE_URL}/api/judge-screen`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
   if (!res.ok) throw new Error(`API ${res.status}: /api/judge-screen`);
   return res.json() as Promise<JudgeScreenResponse>;
 }

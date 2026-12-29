@@ -47,3 +47,6 @@
 코드 펜스 안의 원문을 보존하고 ▲·▼ 등락률에 공용 --gain·--loss를 적용했다. --canvas 대비는 각각 5.10:1, 5.38:1로 AA를 충족한다. 링크 없는 뉴스는 출처 배지를 생략한다. 연도 없는 점 표기는 괄호 또는 일 접미사가 있을 때만 날짜로 인식하고, 기준일과 가장 가까운 연도의 날짜로 정렬과 색상을 함께 결정한다.
 
 회귀 테스트 7건에 지난달·연말연초 정렬과 일정 4구분 경계를 포함했다. signal-web npm test 171개, npx tsc --noEmit, npm run build 통과. 기존 Chromium mock으로 ~/workspace/stock-judge/spec-pr/의 market-color-1440.png와 market-color-390.png를 갱신하고 화면 넘침, 날짜 focus·hover, 해석 펼침과 모바일 표 스크롤을 확인했다.
+
+## 2026-12-29 v9 첫 페이지 단계 후보
+브랜치 feat/home-candidates. core_parts 노출(Claude 작성), 단계 후보 UI(Codex 작성), Claude 검토 지적 7건 수정(Codex). 확정 신호 아래 핵심조합 충족·신호 임박(조건 1개 부족)·준비 후보(2개 부족, 충족 0개 제외)·일반 관심 종목(임박·준비 없을 때 점수 상위) 표시, 단계별 최대 5개, 현황 요약 카드 위, 판정 시각·오래됨 경고, 조회 실패 시 후보 영역만 안내. 테스트: Python 전체 2,685 passed·8 skipped, signal-api 209, signal-web vitest 182·tsc·build 통과. 스크린샷 ~/workspace/stock-judge/spec-pr/home-candidates-{1440,390}.png (mock). push·배포는 부모 처리. 배포 시 signal-web 재빌드·재시작, core_parts는 다음 build_judge 배치부터 생성(즉시 보려면 배치 수동 실행), signal-api 재시작 불필요(파일 패스스루).
