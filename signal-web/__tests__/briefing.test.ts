@@ -55,6 +55,21 @@ it('콜론이 있는 소제목을 인식하고 주요 지표 표를 숨긴다', 
   expect(result.other).toEqual([]);
 });
 
+it('머리글이 핵심 지표인 표만 숨기고 앞뒤 본문과 다른 표를 남긴다', () => {
+  const result = parse('### 미국 정규장 마감\n\n| 핵심 지표 (13종) | 수치 (등락) |\n| --- | --- |\n| 나스닥 | 1 |\n\n'
+    + '| 섹터 | 등락 |\n| --- | --- |\n| 방산 | 2 |\n### 특징주\n- 강세');
+  expect(result.other[0].body).toBe(
+    '### 미국 정규장 마감\n| 섹터 | 등락 |\n| --- | --- |\n| 방산 | 2 |\n### 특징주\n- 강세');
+});
+
+it('앱마다 다른 소제목을 해석과 일정으로 분류하고 제목만 남은 기타는 숨긴다', () => {
+  const result = parse('### 미국 정규장 마감\n## 3줄 해석\n1. 반등\n## 강세·약세 섹터\n- 방산\n'
+    + '### 시장 3줄 해석 & 섹터\n- 반도체\n## 다가오는 주요 일정 (KST)\n- 12/30 폐장\n### 다가오는 큰 일정 (KST)\n- 12/29 발표');
+  expect(result.analysis[0].body).toBe('1. 반등\n- 방산\n- 반도체');
+  expect(result.events.map(e => e.text)).toEqual(['12/29 발표', '12/30 폐장']);
+  expect(result.other).toEqual([]);
+});
+
 it('전송 가이드 예시의 공통 소제목과 개별 기사 링크가 일치한다', () => {
   const guide = readFileSync('../docs/muse-market-guide.md', 'utf8');
   const examples = [...guide.matchAll(/```json\n([\s\S]*?)```/g)];

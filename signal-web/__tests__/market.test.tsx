@@ -163,8 +163,8 @@ it('선택일 앱별 최신 해석, 최초 기사와 시각, 일정 순서와 �
   expect(Array.from(sections[0].querySelectorAll('details'), d => d.open)).toEqual([true, true, false]);
   const articles = sections[1].querySelectorAll('li');
   expect(articles).toHaveLength(2);
-  expect(articles[0].textContent).toMatch(/09:00.*a.test.*최초/);
-  expect(articles[1].textContent).toContain('신규');
+  expect(articles[1].textContent).toMatch(/09:00.*a.test.*최초/);
+  expect(articles[0].textContent).toContain('신규');
   expect(Array.from(sections[2].querySelectorAll('li'), li => li.textContent))
     .toEqual(['12/29 종일', '12/29 23:00', '12/30 15:30', '2027/01/02', '미정']);
   expect(sections[3].textContent).toContain('기타특징주');

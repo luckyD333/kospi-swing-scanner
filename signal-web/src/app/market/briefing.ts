@@ -1,18 +1,16 @@
 import { closingFence } from './fence';
 import type { Briefing } from '@/types/muse-market';
 
+// 앱마다 '3줄 해석', '다가오는 주요 일정 (KST)'처럼 소제목을 조금씩 다르게 보낸다.
 const sections = {
-  '시장 해석': 'analysis',
-  '주요 뉴스': 'news',
-  '주요 헤드라인': 'news',
-  '새 뉴스': 'news',
-  '다가오는 일정': 'events',
-  '주요 지표': 'indicators',
-  '핵심 지표': 'indicators',
-  '기타': 'other',
-} as const;
+  analysis: /^(?:(?:시장 )?(?:\d+줄 )?해석|강세·약세 섹터)(?=$|[:\s(])/,
+  news: /^(?:주요 뉴스|주요 헤드라인|새 뉴스)(?=$|[:\s(])/,
+  events: /^다가오는 (?:\S+ )?일정(?=$|[:\s(])/,
+  indicators: /^(?:주요|핵심) 지표(?=$|[:\s(])/,
+  other: /^기타(?=$|[:\s(])/,
+};
 
-type Section = typeof sections[keyof typeof sections];
+type Section = keyof typeof sections;
 const bullet = /^(?:[-*+]|\d+[.)])\s+/;
 const link = /\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/;
 
@@ -20,10 +18,15 @@ function clean(text: string) {
   return text.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\*\*/g, '').trim();
 }
 
+function sectionOf(title: string): Section | undefined {
+  return (Object.keys(sections) as Section[]).find(key => sections[key].test(title));
+}
+
 function split(item: Briefing) {
   const parts: Record<Section, string[]> = { analysis: [], news: [], events: [], other: [], indicators: [] };
   let section: Section = 'other';
   let close: RegExp | undefined;
+  let hiddenTable = false;
   for (const raw of item.body_markdown.split(/\r?\n/)) {
     const line = raw.trim();
     if (close) {
@@ -36,6 +39,10 @@ function split(item: Briefing) {
       parts[section].push(raw);
       continue;
     }
+    // 소제목 없이 표 머리글에만 지표 이름을 적은 표도 숨긴다.
+    hiddenTable = line.includes('|') &&
+      (hiddenTable || sectionOf(clean(line.replace(/^\|/, '').split('|')[0])) === 'indicators');
+    if (hiddenTable) continue;
     if (!line || line === '---') {
       const lines = parts[section];
       if (lines.at(-1)?.includes('|')) lines.push('');
@@ -49,10 +56,9 @@ function split(item: Briefing) {
     if (heading || /^\*\*.+\*\*$/.test(line)) {
       const title = clean(heading?.[1] ?? line).replace(/^\d+[.)]\s+/, '');
       if (title === clean(item.title)) continue;
-      const key = (Object.keys(sections) as (keyof typeof sections)[])
-        .find(name => title === name || title.startsWith(name + ':') || title.startsWith(name + ' ') || title.startsWith(name + '('));
-      if (key) {
-        section = sections[key];
+      const known = sectionOf(title);
+      if (known) {
+        section = known;
         continue;
       }
       if (heading) section = 'other';
@@ -112,7 +118,7 @@ function rows(lines: string[]) {
   return result;
 }
 
-// API의 최신순을 유지하고 뉴스만 오래된 브리핑부터 채운다.
+// 중복 뉴스는 처음 전한 브리핑의 시각을 남기고 화면에는 최신순으로 보여 준다.
 export function merge(items: Briefing[]) {
   const sources = new Set<string>();
   const analysis = [];
@@ -127,7 +133,8 @@ export function merge(items: Briefing[]) {
       analysis.push({ item, body: parts.analysis.join('\n'), open: !sources.has(item.source) });
       sources.add(item.source);
     }
-    if (parts.other.length) other.push({ item, body: parts.other.join('\n') });
+    // 본문이 모두 다른 구역으로 옮겨져 제목만 남은 기타는 표시하지 않는다.
+    if (parts.other.some(line => line.trim() && !/^#{1,6}\s/.test(line))) other.push({ item, body: parts.other.join('\n') });
     for (const text of rows(parts.events)) {
       events.push({ text, ...eventDate(text, item.generated_at) });
     }
@@ -158,5 +165,6 @@ export function merge(items: Briefing[]) {
     }
     for (const article of articles) add(article.title, article.url);
   }
+  news.sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
   return { analysis, news, events: events.sort((a, b) => a.key - b.key), other };
 }
