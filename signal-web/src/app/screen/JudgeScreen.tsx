@@ -50,7 +50,7 @@ function Scanner({ data, now }: { data: ScreenData; now: number }) {
       <header>
         <p>{universe.definition} · <strong>{universe.count}종목</strong></p>
         <p className={styles.meta}>생성 {formatKST(generated_at)} · {' '}
-          {stale && <><span className={styles.warn}>오래된 데이터 · 최근 갱신 누락</span> · </>}평일 16:40 이후 하루 한 번 갱신
+          {stale && <><span className={styles.warn}>오래된 데이터 · 최근 갱신 누락</span> · </>}평일 16:10 이후 하루 한 번 갱신
         </p>
         {universe.partial && <p role="alert">순위 일부를 불러오지 못해 종목 구성이 달라질 수 있습니다.</p>}
         {!!failed.length && <details className={styles.warn}>

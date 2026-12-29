@@ -495,11 +495,9 @@ cd signal-web && npm install && cd ..
 signal-api는 `data/signals.json` 파일이 있어야 응답해요. 없으면 `503 signals_not_generated`를 반환해요.
 
 ```bash
-# 캐시가 없으면 먼저 수집
-.venv/bin/python scripts/collect.py --market ALL --cache-root .cache
-
-# 판정 → 신호 (로컬 확인용)
+# 판정 → 수집 → 신호 (로컬 확인용)
 .venv/bin/python scripts/build_judge.py --data-dir data --cache-root .cache
+.venv/bin/python scripts/collect.py --market ALL --cache-root .cache
 .venv/bin/python cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui
 
 # 결과 확인

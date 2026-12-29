@@ -32,11 +32,11 @@ export function serializeSelection({ ids, mode, preset }: Selection) {
   return params.toString().replaceAll('%2C', ',');
 }
 
-// KST 17:40부터 당일 16:40 배치를 요구하고 그 전에는 직전 평일을 본다.
+// KST 17:10부터 당일 16:10 배치를 요구하고 그 전에는 직전 평일을 본다.
 export function isBatchStale(generated: number, now: number) {
   const kstOffset = 9 * 3600000;
   const deadline = new Date(now + kstOffset);
-  deadline.setUTCHours(17, 40, 0, 0);
+  deadline.setUTCHours(17, 10, 0, 0);
   if (deadline.getTime() > now + kstOffset) deadline.setUTCDate(deadline.getUTCDate() - 1);
   while ([0, 6].includes(deadline.getUTCDay())) {
     deadline.setUTCDate(deadline.getUTCDate() - 1);

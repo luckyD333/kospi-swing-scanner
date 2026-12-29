@@ -63,7 +63,7 @@ describe('스크리너 화면', () => {
   });
 
   it('칩 배지와 신선도, 부분 수집 경고를 표시한다', () => {
-    const html = renderToStaticMarkup(<JudgeScreen now={Date.parse('2026-12-29T17:40:00+09:00')}
+    const html = renderToStaticMarkup(<JudgeScreen now={Date.parse('2026-12-29T17:10:00+09:00')}
       data={{ ...data, universe: { ...data.universe, partial: true },
         algorithms: [{ ...data.algorithms[0], matched_count: 3, unknown_count: 2 }] }} />);
     expect(html).toContain('<b>3</b>');
@@ -85,13 +85,13 @@ describe('스크리너 화면', () => {
 });
 
 describe('평일 배치 기준 (KST)', () => {
-  const friday = Date.parse('2026-12-25T16:40:00+09:00');
-  it.each(['26T12:00', '27T23:50', '28T09:00', '28T17:39'])('금요일 배치는 %s에도 정상이다', time => {
+  const friday = Date.parse('2026-12-25T16:10:00+09:00');
+  it.each(['26T12:00', '27T23:50', '28T09:00', '28T17:09'])('금요일 배치는 %s에도 정상이다', time => {
     expect(isBatchStale(friday, Date.parse('2026-12-' + time + '+09:00'))).toBe(false);
   });
 
-  it('월요일 17:40부터 당일 16:40 이후 생성분을 요구한다', () => {
-    const deadline = Date.parse('2026-12-28T08:40:00Z');
+  it('월요일 17:10부터 당일 16:10 이후 생성분을 요구한다', () => {
+    const deadline = Date.parse('2026-12-28T08:10:00Z');
     expect(isBatchStale(friday, deadline)).toBe(true);
     expect(isBatchStale(deadline - 3600001, deadline)).toBe(true);
     expect(isBatchStale(deadline - 3600000, deadline)).toBe(false);
