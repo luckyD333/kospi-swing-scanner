@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from ..models.muse import KST, MuseResultsFile, MuseResultsPayload
+from ..public_text import forbidden
 
 _MAX_HISTORY = 50
 _MAX_BODY_BYTES = 256 * 1024
@@ -144,6 +145,7 @@ def _write_atomic(path: Path, body: dict[str, Any]) -> None:
 
 def _summarize(entry: dict[str, Any]) -> dict[str, Any]:
     return {
+        **({"edition": entry["edition"]} if entry.get("edition") else {}),
         "generated_at": entry["generated_at"],
         "received_at": entry["received_at"],
         "market_summary": entry["market_summary"],
@@ -160,12 +162,41 @@ def _malformed_response() -> JSONResponse:
     )
 
 
+def _screen_path() -> Path:
+    return Path(os.getenv("SIGNAL_API_DATA_DIR", "data")) / "judge_screen.json"
+
+
+def _stock_codes(payload: MuseResultsPayload) -> set[str] | None:
+    """당일 또는 직전 거래일 판정 목록. 마감본(15:45)도 당일 판정(16:10)보다 먼저 도착한다."""
+    from exchange_calendars import get_calendar
+
+    path = _screen_path()
+    try:
+        screen = json.loads(path.read_text(encoding="utf-8"))
+        raw = screen["generated_at"]
+        stamp = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
+        if stamp.tzinfo is None:
+            return None
+        day = datetime.fromisoformat(payload.generated_at).date()
+        snapshot = stamp.astimezone(KST).date()
+        if snapshot != day and (
+            snapshot > day
+            or get_calendar("XKRX").date_to_session(day - timedelta(days=1), direction="previous").date() != snapshot
+        ):
+            return None
+        return {row["code"].upper() for key in ("stocks", "failed") for row in screen[key]} or None
+    except (KeyError, AttributeError, OSError, ValueError, TypeError, OverflowError):
+        return None
+
+
 # 파일 I/O 와 잠금 대기가 event loop 를 막지 않도록 sync 함수로 두어 threadpool 에서 실행한다.
 @router.post("/muse-results", status_code=201)
 def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
     """Muse 최종 추천 리스트를 검증해 생성 시각순으로 저장한다."""
     if datetime.fromisoformat(payload.generated_at) > datetime.now(KST) + timedelta(minutes=5):
         return JSONResponse(status_code=422, content={"error": "generated_at_in_future"})
+    if forbidden(payload.model_dump()):
+        return JSONResponse(status_code=422, content={"error": "forbidden_public_text"})
     path = _results_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with _exclusive_write(path.parent):
@@ -173,6 +204,18 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
             history = _load_history(path)
         except MuseResultsMalformedError:
             return _malformed_response()
+        existing = next((row for row in history if row["source"] == payload.source
+                         and row["generated_at"] == payload.generated_at), None)
+        if existing:
+            return JSONResponse(status_code=201, content={
+                "status": "stored", "generated_at": payload.generated_at,
+                "received_at": existing["received_at"], "history_count": len(history),
+            })
+        codes = _stock_codes(payload)
+        if codes is None:
+            return JSONResponse(status_code=503, content={"error": "stock_universe_unavailable"})
+        if any(p.code.upper() not in codes for p in payload.picks):
+            return JSONResponse(status_code=422, content={"error": "outside_stock_universe"})
         received_at = datetime.now(KST).isoformat()
         history.insert(0, {**_dump_result(payload), "received_at": received_at})
         history.sort(key=lambda entry: datetime.fromisoformat(entry["generated_at"]), reverse=True)

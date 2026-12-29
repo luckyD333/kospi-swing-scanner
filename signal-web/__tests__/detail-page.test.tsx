@@ -23,6 +23,7 @@ const pick = {
 interface Options {
   signal?: boolean;
   expired?: boolean;
+  second?: boolean;
   staleScan?: boolean;
   ai?: boolean;
   score?: number | null;
@@ -31,7 +32,9 @@ interface Options {
   discussion?: DiscussionTurn[];
 }
 
-function mockData({ signal, expired, staleScan, ai, score, candidate, fail = [], discussion }: Options) {
+function mockData({ signal, expired, second, staleScan, ai, score, candidate, fail = [], discussion }: Options) {
+  const additional = second ? [{ ticker: code, strategy: { ...strategy, id: 'strategy_two' },
+    trade_plan: { ...trade_plan, entry: 3333 }, ranking: { rank: 2 } }] : [];
   const freshness = { bars_since_trigger: 3, price_drift_pct: 0, plan_expired: !!expired };
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const key = url.split('/api/')[1];
@@ -39,12 +42,12 @@ function mockData({ signal, expired, staleScan, ai, score, candidate, fail = [],
     if (key.startsWith('signals/')) {
       return signal ? Response.json({
         ticker: code, name: '가나', live_quote: { current_price: 1100, change_pct: 0 }, fundamentals: { per: 9 },
-        matches: [{ strategy, trade_plan, signal_strength: 70, signal_components: components, signal_freshness: freshness }],
+        matches: [{ strategy, trade_plan, signal_strength: 70, signal_components: components, signal_freshness: freshness }, ...additional],
       }) : new Response(null, { status: 404 });
     }
     if (key === 'signals') return Response.json({
       market_indices: {}, generated_at_display: '16:40 KST', scan_freshness_warning: staleScan,
-      signals: signal ? [{ ticker: code, name: '가나', strategy, trade_plan, signal_freshness: freshness }] : [],
+      signals: signal ? [{ ticker: code, name: '가나', strategy, trade_plan, signal_freshness: freshness }, ...additional] : [],
     });
     if (key === 'muse-results') return Response.json({
       status: 'ok', latest: { generated_at: '2026-12-28T14:30:00+09:00', picks: ai ? [pick] : [], discussion }, history: [],
@@ -100,7 +103,7 @@ it('후보는 점수가 70점 미만이어도 단계와 남은 조건을 표시�
   expect(text).toMatch(/70점 미만.*후보 단계 · 신호 임박 · 저점 급락 반전 · 남은 조건: 거래량 1.5배↑/);
 });
 
-it('만료되거나 스캔이 지연된 전략 신호는 다른 출처가 있으면 안내로 대신하고, 없으면 그대로 표시한다', async () => {
+it('만료되거나 스캔이 지연된 전략 신호는 단독이어도 안내로 대신한다', async () => {
   const expired = await render({ signal: true, expired: true, ai: true });
   expect(expired.sources).toEqual(['AI 추천']);
   expect(expired.text).toContain('전략 신호는 만료되었거나');
@@ -108,18 +111,19 @@ it('만료되거나 스캔이 지연된 전략 신호는 다른 출처가 있으
   expect(stale.sources).toEqual(['AI 추천']);
   expect(stale.text).toContain('스캔이 지연되어');
   const only = await render({ signal: true, expired: true });
-  expect(only.sources).toEqual(['전략 신호']);
-  expect(only.text).toContain('신호 만료 (3봉 경과)');
+  expect(only.sources).toEqual([]);
+  expect(only.text).toContain("전략 신호는 만료되었거나");
+  expect(only.text).not.toContain("매매 파라미터");
 });
 
 it('숨긴 전략의 가격 대신 표시하는 출처의 가격을 쓰고 출처와 시각을 밝힌다', async () => {
   for (const options of [{ expired: true }, { staleScan: true }]) {
     const { text } = await render({ signal: true, ai: true, score: 75, ...options });
-    expect(text).toMatch(/2,000.*가격 기준: AI 추천 · 2026-12-28 14:30:00 KST/);
+    expect(text).toMatch(/2,000.*가격 기준: AI 추천 · 2026-12-28 14:30 KST/);
     expect(text).not.toContain('1,100');
   }
   const screenOnly = await render({ signal: true, expired: true, score: 75 });
-  expect(screenOnly.text).toContain('가격 기준: 스크리너 · 2026-12-28 16:45:00 KST');
+  expect(screenOnly.text).toContain('가격 기준: 스크리너 · 2026-12-28 16:45 KST');
   const valid = await render({ signal: true, ai: true });
   expect(valid.text).toMatch(/1,100.*가격 기준: 전략 신호 · 16:40 KST/);
 });
@@ -134,7 +138,7 @@ it('전략 목록 조회에 실패하면 전략을 선정 출처로 보지 않�
   const alone = await render({ signal: true, expired: true, fail: ['signals'] });
   expect(alone.sources).toEqual([]);
   expect(alone.text).toContain(notice);
-  expect(alone.text).toContain('1,111');
+  expect(alone.text).not.toContain('1,111');
 });
 
 it('목록 복귀는 방문 기록과 무관하게 홈으로 이동하고 외부 링크 이름에 종목명을 붙인다', async () => {
@@ -163,4 +167,11 @@ it('일부 조회가 실패해도 남은 출처를 표시하고 실패를 알린
 it('어디에도 없는 종목만 404로 처리하고 조회 실패는 오류로 구분한다', async () => {
   await expect(render({})).rejects.toThrow('NOT_FOUND');
   await expect(render({ fail: ['muse-results'] })).rejects.toThrow('종목 데이터를 불러오지 못했습니다');
+});
+
+it('만료 전략과 유효 전략이 함께 있으면 유효한 계획만 보여 준다', async () => {
+  const { sources, text } = await render({ signal: true, expired: true, second: true });
+  expect(sources).toEqual(['전략 신호']);
+  expect(text).toContain('3,333');
+  expect(text).not.toContain('1,111');
 });

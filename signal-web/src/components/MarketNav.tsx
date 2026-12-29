@@ -14,7 +14,6 @@ export function MarketNav({ data }: { data: Awaited<ReturnType<typeof fetchSigna
       marketAxes={data?.market_axes}
       marketIndices={data?.market_indices}
       vKospi={data?.v_kospi}
-      generatedAtDisplay={data?.generated_at_display}
     />
   );
 }

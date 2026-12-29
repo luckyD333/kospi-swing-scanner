@@ -75,13 +75,14 @@ export function homeCandidates(data: ScreenData, signalCodes: readonly string[])
 
   return {
     generatedAt: data.generated_at,
+    baseDates: [...new Set(data.stocks.map(s => s.base_date).filter(Boolean))].sort(),
     met: topFive(met),
     imminent: topFive(imminent),
     preparing: topFive(preparing),
-    interest: met.length || imminent.length || preparing.length ? [] : topFive(interest),
+    interest: imminent.length || preparing.length ? [] : topFive(interest),
     counts: {
       analyzed: data.stocks.length, confirmed: signals.size, met: met.length,
-      imminent: imminent.length, preparing: preparing.length,
+      imminent: imminent.length, preparing: preparing.length, interest: imminent.length || preparing.length ? 0 : interest.length,
     },
   };
 }

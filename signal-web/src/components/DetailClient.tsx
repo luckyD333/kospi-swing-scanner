@@ -275,7 +275,6 @@ export default function DetailClient({
     <div className="page-with-footer">
       <TopNav
         marketIndices={marketIndices}
-        generatedAtDisplay={generatedAtDisplay}
         scanFreshnessWarning={scanFreshnessWarning}
         targetDateDisplay={targetDateDisplay}
         marketPhase={marketPhase}

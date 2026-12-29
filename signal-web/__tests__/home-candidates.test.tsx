@@ -47,7 +47,7 @@ it('각 단계 5개 제한 전 전체 건수와 분석 성공 수, 고유 확정
   const result = select(Array.from({ length: 13 }, (_, i) => stock(String(i), {
     score: i, core_parts: { R1: i < 6 ? parts(false) : parts(false, false, true) },
   })), ['x', 'x']);
-  expect(result.counts).toEqual({ analyzed: 13, confirmed: 1, met: 0, imminent: 6, preparing: 7 });
+  expect(result.counts).toEqual({ analyzed: 13, confirmed: 1, met: 0, imminent: 6, preparing: 7, interest: 0 });
   expect(result.imminent.map(c => c.stock.score)).toEqual([5, 4, 3, 2, 1]);
   expect(result.preparing).toHaveLength(5);
 });
@@ -80,7 +80,7 @@ it('단계별 제목과 목록으로 나누고 점수순으로 놓아 상세로 
     stock('충족', { score: 1, matched: ['R1'] }),
   ])} />);
   const lists = html.split('<h2 ').slice(1).map(part => [part.match(/>([^<]+)<\/h2><ul class="card-grid">/)![1], part.match(/<li>/g)!.length]);
-  expect(lists).toEqual([['핵심조합 충족', 1], ['신호 임박', 2], ['준비 후보', 1]]);
+  expect(lists).toEqual([['핵심조합 충족 · 전체 1종목 중 1종목 표시', 1], ['신호 임박 · 전체 2종목 중 2종목 표시', 2], ['준비 후보 · 전체 1종목 중 1종목 표시', 1]]);
   expect(html.split('class="ticker-card"').slice(1).map(card => decodeURIComponent(card.match(/href="\/signals\/([^"]+)"/)![1])))
     .toEqual(['충족', '임박높음', '임박낮음', '준비']);
 });
@@ -93,8 +93,8 @@ it('대표 카드가 표시되는 종목만 확정하고 후보에서 제외한�
     { ticker: 'f', reward1Pct: 3, signalFreshness: { bars_since_trigger: null, plan_expired: false, price_drift_pct: 3 } },
   ];
   const codes = confirmedTickers(cards as CardProps[]);
-  expect(codes).toEqual(['a']);
-  expect(select(['a', 'b', 'c', 'd', 'e', 'f'].map(c => stock(c)), codes).counts.imminent).toBe(5);
+  expect(codes).toEqual(['a', 'e']);
+  expect(select(['a', 'b', 'c', 'd', 'e', 'f'].map(c => stock(c)), codes).counts.imminent).toBe(4);
 });
 
 it('핵심조합 충족은 확정과 분리하고 임박 위에 점수순 5개와 기준 시각을 표시한다', () => {
@@ -104,7 +104,7 @@ it('핵심조합 충족은 확정과 분리하고 임박 위에 점수순 5개�
   expect(result.counts).toMatchObject({ confirmed: 1, met: 6, imminent: 1 });
   expect(renderToStaticMarkup(<HomeSummary data={result} />)).toContain('확정 1 · 핵심조합 충족 6');
   const html = renderToStaticMarkup(<HomeCandidates data={{ ...result, generatedAt: '2020-01-01T16:10:00' }} />);
-  expect(html).toContain('전일 마감 기준');
+  expect(html).toContain('종가 기준일');
   expect(html).toContain('16:10');
   expect(html).toContain('오래된 데이터 · 최근 갱신 누락');
   expect(html.indexOf('핵심조합 충족')).toBeLessThan(html.indexOf('신호 임박'));
@@ -153,4 +153,11 @@ it('판정 조회에만 5초 제한을 적용하고 실패해도 홈 카드를 �
     vi.unstubAllGlobals();
     vi.doUnmock('@/lib/adapt');
   }
+});
+
+it('충족과 일반 관심을 함께 표시하고 잘린 건수를 안내한다', () => {
+  const result = select([stock('충족', { matched: ['R1'] }),
+    ...Array.from({ length: 8 }, (_, i) => stock(String(i), { core_parts: undefined }))]);
+  expect(result.counts).toMatchObject({ met: 1, interest: 8 });
+  expect(renderToStaticMarkup(<HomeCandidates data={result} />)).toContain('전체 8종목 중 5종목 표시');
 });

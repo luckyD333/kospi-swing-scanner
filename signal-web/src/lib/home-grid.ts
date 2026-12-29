@@ -67,7 +67,7 @@ function standaloneCard(item: Muse['picks'][number] | Screen['stocks'][number], 
     signalStatus: null, signalComponents: [], timeframe: '—', generatedAtDisplay: '—',
     reward1Pct: null, rsi: null, signalDate: null, decisionScore: null,
     signalStrength: null, decisionRegretScore: null, orderTypeLabel: null, maxChase: null,
-    productType: null, pool: null, confirmationLevel: null, perTickerRegime: null,
+    productType: null, pool: 'STOCK', confirmationLevel: null, perTickerRegime: null,
     atrBucket: null, recommendedHoldingBars: null, holdingConfidence: null, holdingStatus: null,
   };
 }

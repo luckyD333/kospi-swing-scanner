@@ -133,6 +133,7 @@ strong, b { font-weight: 600; }
   text-decoration: none;
 }
 .filters { display: flex; gap: 8px; margin-left: auto; padding: 8px 0; }
+.filters label { display: grid; gap: 4px; font: var(--ts-caption); color: var(--muted); min-width: 0; }
 .filters select {
   min-width: 0;
   height: 32px;
@@ -147,7 +148,8 @@ strong, b { font-weight: 600; }
 }
 @media (max-width: 760px) {
   .filters { width: 100%; padding: 0 8px 8px; }
-  .filters select { flex: 1; height: 40px; }
+  .filters label { flex: 1; }
+  .filters select { width: 100%; height: 40px; }
 }
 
 /* 포커스 링 — 키보드 탐색 시 accent 색상 */
@@ -174,7 +176,6 @@ strong, b { font-weight: 600; }
   cursor: pointer;
   height: 100%;
 }
-.topnav-time { flex: none; margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--hairline); }
 .topnav-strip {
   display: flex;
   flex: 1;
@@ -232,7 +233,6 @@ strong, b { font-weight: 600; }
 @media (max-width: 640px) {
   .topnav { padding: 0 8px; flex-wrap: wrap; height: auto; }
   .topnav button { min-height: 44px; }
-  .topnav-time { margin-left: 0; width: 100%; text-align: right; padding-bottom: 4px; border: none; }
   .topnav-strip { margin-left: 8px; }
   .topnav-strip > :is(span, button) { gap: 4px; padding: 0 6px; }
   .topnav-greed { display: none; }

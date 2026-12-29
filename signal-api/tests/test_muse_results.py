@@ -71,6 +71,13 @@ def results_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(data_dir))
     monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    screen = tmp_path / "judge_screen.json"
+    screen.write_text(json.dumps({
+        "generated_at": "2026-12-28T15:30:00+09:00",
+        "stocks": [{"code": f"{i:06d}"} for i in range(1, 11)],
+        "failed": [{"code": "0126Z0"}],
+    }))
+    monkeypatch.setattr("app.api.muse_results._screen_path", lambda: screen)
     return data_dir / "muse_results.json"
 
 
@@ -194,7 +201,7 @@ async def test_post_accepts_values_at_limits():
 
     assert stored.status_code == 201
     assert response.json()["latest"]["picks"] == [
-        {**item, "votes_detail": None} for item in payload["picks"]
+        {**item, "votes_detail": None, "group_conclusions": None} for item in payload["picks"]
     ]
 
 
@@ -229,7 +236,7 @@ async def test_failed_replace_keeps_original_and_removes_temp_file(results_path,
         original = results_path.read_bytes()
         monkeypatch.setattr("app.api.muse_results.os.replace", fail)
         with pytest.raises(OSError, match="replace failed"):
-            await client.post(URL, json=_payload(market_summary="새 요약"), headers=HEADERS)
+            await client.post(URL, json=_payload(generated_at="2026-12-28T15:41:00+09:00", market_summary="새 요약"), headers=HEADERS)
 
     assert results_path.read_bytes() == original
     assert {p.name for p in results_path.parent.iterdir()} == {
@@ -238,8 +245,8 @@ async def test_failed_replace_keeps_original_and_removes_temp_file(results_path,
 
 
 async def test_post_then_get_round_trip(results_path):
-    first = _payload(generated_at="2026-12-28T06:40:00Z", market_summary="이전")
-    second = _payload()
+    first = _payload(generated_at="2026-12-28T06:39:00Z", market_summary="이전")
+    second = _payload(edition=None)
 
     async with _client() as client:
         assert (await client.post(URL, json=first, headers=HEADERS)).status_code == 201
@@ -264,6 +271,7 @@ async def test_post_then_get_round_trip(results_path):
     for pick in second["picks"]:
         assert "votes_detail" not in pick
         pick["votes_detail"] = None
+        pick["group_conclusions"] = None
     assert body["latest"] == {**second, "received_at": receipt["received_at"]}
     assert [entry["market_summary"] for entry in body["history"]] == ["코스피 강보합", "이전"]
     assert set(body["history"][0]) == {"generated_at", "received_at", "market_summary", "picks"}
@@ -394,7 +402,7 @@ async def test_history_is_capped_at_50(results_path):
     async with _client() as client:
         for i in range(52):
             response = await client.post(
-                URL, json=_payload(market_summary=str(i), picks=[_pick()]), headers=HEADERS,
+                URL, json=_payload(generated_at=f"2026-12-28T15:40:{i:02d}+09:00", market_summary=str(i), picks=[_pick()]), headers=HEADERS,
             )
 
     assert response.json()["history_count"] == 50
@@ -404,7 +412,7 @@ async def test_history_is_capped_at_50(results_path):
 
 def test_concurrent_posts_do_not_lose_entries(results_path):
     payloads = [
-        MuseResultsPayload(**_payload(market_summary=str(i), picks=[_pick()])) for i in range(20)
+        MuseResultsPayload(**_payload(generated_at=f"2026-12-28T15:40:{i:02d}+09:00", market_summary=str(i), picks=[_pick()])) for i in range(20)
     ]
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(post_muse_results, payloads))
@@ -504,3 +512,63 @@ def test_discussion_limit():
     assert len(MuseResultsPayload(**_payload(discussion=[_TURN] * 500)).discussion) == 500
     with pytest.raises(ValueError):
         MuseResultsPayload(**_payload(discussion=[_TURN] * 501))
+
+
+@pytest.mark.parametrize("change", [
+    {"picks": [_pick(reason="보유 여부")]},
+    {"picks": [_pick(counter="수량 10주")]},
+    {"picks": [_pick(group_conclusions={"expert": "찬성 4/6"})]},
+    {"picks": [_pick(votes_detail={"expert1": [{"name": "나", "stance": "for", "reason": "평단"}]})]},
+    {"discussion": [dict(_TURN, text="5표 찬성")]},
+    {"market_summary": "계좌 잔고"},
+    {"market_summary": "매수 9명"},
+    {"market_summary": "4/6 찬성"},
+    {"market_summary": "외국인 보유율 상승, 내 보유 종목"},
+    {"market_summary": "찬성은 4명"},
+    {"picks": [_pick(code="069500")]},
+])
+async def test_public_guard(change, results_path):
+    async with _client() as client:
+        assert (await client.post(URL, json=_payload(**change), headers=HEADERS)).status_code == 422
+    assert not results_path.exists()
+
+
+async def test_close_retry():
+    conclusions = {"expert": "외국인 보유율 상승", "masters": "관망", "judges": "추세 개선"}
+    payload = _payload(edition="close", picks=[_pick(group_conclusions=conclusions)])
+    async with _client() as client:
+        for _ in range(2):
+            assert (await client.post(URL, json=payload, headers=HEADERS)).json()["history_count"] == 1
+        latest = (await client.get(URL)).json()["latest"]
+    assert latest["edition"] == "close"
+    assert latest["picks"][0]["group_conclusions"] == conclusions
+
+
+@pytest.mark.parametrize("edition", ["close", "intraday", None])
+@pytest.mark.parametrize(("snapshot", "status"), [
+    ("2026-12-28T16:12:00+09:00", 201),  # 당일
+    ("2026-12-24T16:30:00+09:00", 201),  # 휴장일과 주말을 건너뛴 직전 거래일
+    ("2026-12-23T16:30:00+09:00", 503),
+    ("2026-12-29T16:12:00+09:00", 503),
+    (None, 503),
+])
+async def test_snapshot_dates(tmp_path, edition, snapshot, status):
+    path = tmp_path / "judge_screen.json"
+    if snapshot:
+        path.write_text(json.dumps({**json.loads(path.read_text()), "generated_at": snapshot}))
+    else:
+        path.unlink()
+    payload = _payload(edition=edition, generated_at="2026-12-28T15:45:00+09:00")
+    async with _client() as client:
+        assert (await client.post(URL, json=payload, headers=HEADERS)).status_code == status
+
+
+async def test_close_blocks_etf_with_previous_snapshot(tmp_path, results_path):
+    path = tmp_path / "judge_screen.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "generated_at": "2026-12-24T16:30:00+09:00"}))
+    payload = _payload(edition="close", picks=[_pick(code="069500")])
+    async with _client() as client:
+        response = await client.post(URL, json=payload, headers=HEADERS)
+    assert response.status_code == 422
+    assert response.json() == {"error": "outside_stock_universe"}
+    assert not results_path.exists()

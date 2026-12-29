@@ -121,7 +121,7 @@ def test_muse():
     picks = [{"code": str(i), "name": "종목", "rank": i} for i in range(6, 0, -1)]
     picks[-1].update(stop=9200, target=12000)
     stamp = DAY + "T15:40:00+09:00"
-    history = [{"generated_at": stamp, "picks": picks}]
+    history = [{"edition": "close", "generated_at": stamp, "picks": picks}]
     codes = frozenset("123456")
     advance(state, DAY, {}, [], history, None, codes)
     a = state["accounts"][MUSE]
@@ -138,7 +138,7 @@ def test_muse():
 
 def muse_history(*codes):
     picks = [{"code": c, "name": "종목", "rank": i} for i, c in enumerate(codes, 1)]
-    return [{"generated_at": DAY + "T10:00:00+09:00", "picks": picks}]
+    return [{"edition": "close", "generated_at": DAY + "T15:45:00+09:00", "picks": picks}]
 
 
 def test_muse_orders_only_listed_stocks():
@@ -158,7 +158,17 @@ def test_muse_without_stock_list_is_held_until_list_returns():
     assert orders[MUSE] == [] and len(orders[ONE]) == 1
     assert state["consumed_muse_generated_at"] == []
     orders = candidates(state, NEXT, [], history, frozenset({"000001"}))
-    assert [o["ticker"] for o in orders[MUSE]] == ["000001"]
+    assert orders[MUSE] == []
+    assert not state["consumed_muse_generated_at"]
+
+
+def test_only_today_close():
+    state = initial_state(DAY)
+    close = muse_history("000001")[0]
+    codes = frozenset({"000001"})
+    other = [dict(close, edition=e) for e in ("intraday", None)]
+    assert not candidates(state, DAY, [], other, codes)[MUSE]
+    assert candidates(state, DAY, [], other + [close], codes)[MUSE]
 
 
 @pytest.mark.parametrize(
@@ -211,7 +221,7 @@ def test_batch(tmp_path, monkeypatch):
     muse.mkdir()
     monkeypatch.setenv("MUSE_DATA_DIR", str(muse))
     (muse / "muse_results.json").write_text(json.dumps({"history": [{
-        "generated_at": DAY + "T15:40:00+09:00",
+        "edition": "close", "generated_at": DAY + "T15:40:00+09:00",
         "picks": [{"code": "000001", "name": "종목", "rank": 1}],
     }]}))
     write_screen(tmp_path, DAY)
@@ -248,7 +258,7 @@ def test_same_day_only(key):
     state = initial_state(NEXT)
     advance(state, NEXT, {}, [s, dict(s, signal_date=None)], [], None)
     assert not state["accounts"][ONE]["pending_orders"]
-    s["signal_date"] = NEXT + "T10:00:00+09:00"
+    s["signal_date"] = NEXT + "T15:45:00+09:00"
     state = initial_state(NEXT)
     advance(state, NEXT, {}, [s, s], [], None)
     assert len(state["accounts"][ONE]["pending_orders"]) == 1

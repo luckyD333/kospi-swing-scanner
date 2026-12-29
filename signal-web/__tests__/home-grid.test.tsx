@@ -94,9 +94,10 @@ it('모든 카드는 출처와 무관하게 상세로 이동하고, 중복 선�
     choose('출처', 'ALL');
     expect(rows()).toHaveLength(11);
 
-    // 상품 분류를 모르는 AI·스크리너 종목은 주식으로 세지 않는다.
+    // 주식 전용 출처를 모두 포함한다.
     choose('자산', '주식');
-    expect(rows().map(row => row.textContent)).toEqual([expect.stringMatching(/AI 추천.*스크리너.*제외 사유 있음.*신호주식/)]);
+    expect(rows().map(row => row.textContent)).toContainEqual(expect.stringMatching(/AI 추천.*스크리너.*제외 사유 있음.*신호주식/));
+    expect(rows()).toHaveLength(11);
     expect([...select('자산').options].map(o => [o.text, o.disabled]))
       .toEqual([['모든 자산', false], ['주식', false], ['ETF', true]]);
   } finally {
@@ -110,7 +111,7 @@ it('데이터가 없는 출처와 자산은 남겨 두되 고를 수 없고, 기
   host.innerHTML = renderToStaticMarkup(await Page());
   const options = [...host.querySelectorAll('select')].map(s => [...s.options].map(o => [o.text, o.disabled]));
   expect(options[0]).toEqual([['전체 출처', false], ['전략 신호', true], ['AI 추천', true], ['스크리너', false]]);
-  expect(options[1]).toEqual([['모든 자산', false], ['주식', true], ['ETF', true]]);
+  expect(options[1]).toEqual([['모든 자산', false], ['주식', false], ['ETF', true]]);
   expect([...host.querySelectorAll('select')].map(s => s.selectedOptions[0].text))
     .toEqual(['전체 출처', '모든 자산', '추천순']);
 });
@@ -170,8 +171,8 @@ it('오래된 목록에는 마지막 갱신 시각과 경고를 표시한다', a
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-06T17:00:00+09:00'));
   const html = renderToStaticMarkup(await Page());
 
-  expect(html).toMatch(/role="alert".*AI 추천 · 오래된 데이터 · 마지막 갱신 .*14:30:00 KST/);
-  expect(html).toMatch(/스크리너 · 오래된 데이터 · 마지막 갱신 .*16:45:00 KST/);
+  expect(html).toMatch(/role="alert".*AI 추천 · 오래된 데이터 · 마지막 갱신 .*14:30 KST/);
+  expect(html).toMatch(/스크리너 · 오래된 데이터 · 마지막 갱신 .*16:45 KST/);
 });
 
 it('스크리너 목표가에만 추정 표시를 붙이고 두 출처의 현재가에서 원을 생략한다', async () => {
@@ -186,7 +187,7 @@ it('스크리너 목표가에만 추정 표시를 붙이고 두 출처의 현재
 it.each([null, 42, 82])('중복 카드는 AI 점수 %s에 스크리너 점수를 섞지 않고 대표 출처와 시각을 밝힌다', async score => {
   mockData('', false, true, score);
   const row = renderToStaticMarkup(await Page()).split('class="ticker-card"')[1];
-  expect(row).toMatch(new RegExp(`스크리너.*추천종목1.*12,000.*>${score ?? '—'}<.*상승.*표시 기준: AI 추천 · 2026-12-28 14:30:00 KST`));
+  expect(row).toMatch(new RegExp(`스크리너.*추천종목1.*12,000.*>${score ?? '—'}<.*상승.*표시 기준: AI 추천 · 2026-12-28 14:30 KST`));
   expect(row).not.toContain('>70<');
 });
 
@@ -255,12 +256,12 @@ it('자산 필터를 고르면 그 자산이 없는 출처를, 출처를 고르�
   try {
     flushSync(() => root.render(<CatalogClient cards={[signal]} muse={muse} marketIndices={{}} generatedAtDisplay="" />));
     expect(disabled('출처')).toEqual(['스크리너']);
-    expect(disabled('자산')).toEqual(['주식']);
+    expect(disabled('자산')).toEqual([]);
     choose('자산', 'ETF');
     expect(disabled('출처')).toEqual(['AI 추천', '스크리너']);
     choose('자산', 'ALL');
     choose('출처', 'AI 추천');
-    expect(disabled('자산')).toEqual(['주식', 'ETF']);
+    expect(disabled('자산')).toEqual(['ETF']);
   } finally {
     root.unmount();
   }

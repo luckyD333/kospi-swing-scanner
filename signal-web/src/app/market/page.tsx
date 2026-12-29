@@ -17,7 +17,7 @@ function Stamp({ item }: { item: Briefing }) {
 function Daily({ items }: { items: Briefing[] }) {
   const { analysis, news, events, other } = merge(items);
   return <>
-    <div className={styles.meta}>브리핑 {items.length}건 · {items[0].generated_at.slice(11, 16)} KST 기준 · 2분마다 갱신</div>
+    <div className={styles.meta}>브리핑 {items.length}건 · {items[0].generated_at.slice(11, 16)} KST 생성 · 2분마다 조회</div>
     {!!analysis.length && <section>
       <h2 className={styles.analysis}>시장 해석</h2>
       {analysis.map(({ item, body, open }) => (

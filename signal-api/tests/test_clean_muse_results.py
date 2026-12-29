@@ -105,3 +105,9 @@ def test_discussion_fields(optional_code, capsys):
     assert turns[0]["speaker"] == "내 계좌"
     assert [turn["text"] for turn in turns] == ["발언 삭제됨", "발언 삭제됨", "거래량 증가"]
     assert clean(data)["discussion.text"] == 0
+
+
+def test_market_ratio():
+    pick = {"code": "005930", "reason": "외국인 보유율 상승"}
+    clean({"history": [{"generated_at": "시각", "picks": [pick]}]})
+    assert pick["reason"] == "외국인 보유율 상승"

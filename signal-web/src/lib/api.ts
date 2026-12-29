@@ -16,12 +16,14 @@ export async function fetchSignals(): Promise<SignalsResponse> {
   return res.json() as Promise<SignalsResponse>;
 }
 
-export async function fetchSignal(ticker: string): Promise<Signal> {
+type DetailSignal = Signal & { matches?: Signal[] };
+
+export async function fetchSignal(ticker: string): Promise<DetailSignal> {
   const res = await fetch(`${API_BASE_URL}/api/signals/${ticker}`, {
     cache: 'no-store',
   });
   if (!res.ok) throw new Error(`API ${res.status}: /api/signals/${ticker}`);
-  return res.json() as Promise<Signal>;
+  return res.json() as Promise<DetailSignal>;
 }
 
 export async function fetchPerformance(): Promise<PerformanceResponse> {

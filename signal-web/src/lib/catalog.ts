@@ -14,7 +14,10 @@ export function groupSignalCards(rawCards: CardProps[]) {
   }
   return Array.from(grouped.values())
     .map(group => {
-      const rep = group.reduce((best, c) => {
+      // 유효한 전략이 없을 때만 만료 안내용 대표를 남긴다.
+      const valid = group.filter(c => !isHidden(c));
+      const selected = valid.length ? valid : group;
+      const rep = selected.reduce((best, c) => {
         const br = best.rank ?? Infinity;
         const cr = c.rank ?? Infinity;
         if (cr < br) return c;
@@ -23,7 +26,7 @@ export function groupSignalCards(rawCards: CardProps[]) {
       });
       const tagSet = new Set<string>();
       const allStrategyTags: Array<{ label: string; timeframe: string }> = [];
-      for (const c of group) {
+      for (const c of selected) {
         const key = `${c.strategyLabel}|${c.timeframe}`;
         if (!tagSet.has(key)) {
           tagSet.add(key);

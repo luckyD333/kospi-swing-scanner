@@ -3,19 +3,14 @@
 import argparse
 import json
 import os
-import re
 import tempfile
 from contextlib import nullcontext
 from pathlib import Path
 
 from app.api.muse_results import _exclusive_write, _results_path, _write_atomic
 from app.models.muse import MuseResultsFile
+from app.public_text import forbidden
 
-PRIVATE = re.compile(
-    r"평\s*단|보\s*유|평균\s*단가|매입\s*(?:단\s*)?가|매수\s*단가|평균\s*매수\s*가"
-    r"|내\s*계좌|잔고\s*종목|들고\s*있(?:는|다|습니다|어요)|이미\s*매수"
-    r"|계좌\s*수익(?:률|율)?|홀딩\s*(?:유지|중)"
-)
 REPLACEMENTS = {
     "의견": None,
     "discussion.text": "발언 삭제됨",
@@ -30,7 +25,7 @@ def clean(data: dict, show_text: bool = False) -> dict[str, int]:
 
     def inspect_field(obj, key, path, code="-", category="검토"):
         value = obj[key] if isinstance(obj, list) else obj.get(key)
-        if not value or not PRIVATE.search(value):
+        if not value or not forbidden(value):
             return
         counts[category] += 1
         print(category, entry["generated_at"], code, f"history[{i}].{path}",
@@ -56,6 +51,8 @@ def clean(data: dict, show_text: bool = False) -> dict[str, int]:
                 inspect_field(pick["core_matches"], k, f"{prefix}.core_matches[{k}]", code)
             for key in ("reason", "counter"):
                 inspect_field(pick, key, f"{prefix}.{key}", code, key)
+            for key in pick.get("group_conclusions") or {}:
+                inspect_field(pick["group_conclusions"], key, f"{prefix}.group_conclusions.{key}", code, "의견")
             for group, members in (pick.get("votes_detail") or {}).items():
                 for k, member in enumerate(members or []):
                     base = f"{prefix}.votes_detail.{group}[{k}]"

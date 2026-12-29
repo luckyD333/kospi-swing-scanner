@@ -12,7 +12,7 @@ const sections = {
 
 type Section = keyof typeof sections;
 const bullet = /^(?:[-*+]|\d+[.)])\s+/;
-const link = /\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/;
+const link = /\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/;
 
 function clean(text: string) {
   return text.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\*\*/g, '').trim();
@@ -71,6 +71,7 @@ function split(item: Briefing) {
   return parts;
 }
 
+const eventTime = /(오전|오후)?\s*\b([01]?\d|2[0-3])(?::([0-5]\d)|시(?:\s*([0-5]?\d)분)?)/;
 function eventDate(text: string, day: string) {
   const base = Date.parse(day.slice(0, 10));
   const year = Number(day.slice(0, 4));
@@ -85,7 +86,7 @@ function eventDate(text: string, day: string) {
       .filter(ms => new Date(ms).getUTCMonth() === Number(month) - 1)
       .sort((a, b) => Math.abs(a - base) - Math.abs(b - base));
     if (dayStart === undefined) continue;
-    const time = text.match(/(오전|오후)?\s*\b([01]?\d|2[0-3])(?::([0-5]\d)|시(?:\s*([0-5]?\d)분)?)/);
+    const time = text.match(eventTime);
     const elapsed = dayStart - base;
     const tone = elapsed < 0 ? 'past' : elapsed === 0 ? 'today' : elapsed <= 3 * 86400000 ? 'soon' : 'later';
     const highlight = { label, tone };
@@ -124,6 +125,7 @@ export function merge(items: Briefing[]) {
   const analysis = [];
   const other = [];
   const events = [];
+  const seenEvents = new Set<string>();
   const news: { title: string; href: string; summary: string; time: string; kind: Briefing['kind'] }[] = [];
   const titles = new Set<string>();
   const urls = new Set<string>();
@@ -136,7 +138,12 @@ export function merge(items: Briefing[]) {
     // 본문이 모두 다른 구역으로 옮겨져 제목만 남은 기타는 표시하지 않는다.
     if (parts.other.some(line => line.trim() && !/^#{1,6}\s/.test(line))) other.push({ item, body: parts.other.join('\n') });
     for (const text of rows(parts.events)) {
-      events.push({ text, ...eventDate(text, item.generated_at) });
+      const date = eventDate(text, item.generated_at);
+      const title = date.highlight ? text.replace(date.highlight.label, '').replace(eventTime, '') : text;
+      const key = date.key + ':' + title.replace(/[\s*]+/g, '');
+      if (seenEvents.has(key)) continue;
+      seenEvents.add(key);
+      events.push({ text, ...date });
     }
   }
   for (const { item, parts } of parsed.reverse()) {

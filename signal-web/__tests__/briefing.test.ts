@@ -82,3 +82,9 @@ it('전송 가이드 예시의 공통 소제목과 개별 기사 링크가 일�
     expect(parse(body_markdown).news).toMatchObject([{ title: news_items[0].title, href: news_items[0].url }]);
   }
 });
+
+it('대괄호 제목 링크와 시각이 다른 일정을 보존한다', () => {
+  const data = parse('### 주요 뉴스\n- [[속보] 발표](https://example.org/a)\n### 다가오는 일정\n- 12/30 발표\n- 12/30 발표\n- 12/30 10:00 발표');
+  expect(data.news).toMatchObject([{ title: '[속보] 발표', href: 'https://example.org/a' }]);
+  expect(data.events).toHaveLength(2);
+});

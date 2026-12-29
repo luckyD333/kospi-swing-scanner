@@ -134,7 +134,7 @@ def candidates(
     """계좌별 주문 후보. stock_codes 는 뮤즈 추천에 허용할 주식 코드(판정 유니버스)다.
 
     추천 페이로드에는 상품 유형이 없어 목록에 있는 코드만 주문한다. 목록이 없으면(None) 뮤즈 주문을
-    모두 막고 추천을 소비하지 않는다. 목록이 복구된 다음 실행에서 다시 검토한다.
+    모두 막고 추천을 소비하지 않는다. 당일 마감 확정본만 쓰므로 다음 거래일에는 지난 추천을 주문하지 않는다.
     """
     groups = {key: [] for key in LABELS}
     for s in signals:
@@ -170,13 +170,20 @@ def candidates(
         orders.sort(key=lambda o: -o["score"])
 
     if history and stock_codes is not None:
-        latest = history[0]  # 전송 API가 generated_at 내림차순으로 저장
+        # 생성 시각 내림차순 이력에서 당일 최신 확정본만 선택한다.
+        latest = next(
+            (
+                entry for entry in history
+                if entry.get("edition") == "close"
+                and datetime.fromisoformat(entry["generated_at"]).astimezone(KST).date().isoformat() == day
+            ),
+            None,
+        )
+        if latest is None:
+            return groups
         stamp = latest["generated_at"]
         consumed = state["consumed_muse_generated_at"]
-        if (
-            stamp not in consumed
-            and datetime.fromisoformat(stamp).astimezone(KST).date().isoformat() <= day
-        ):
+        if stamp not in consumed:
             consumed.append(stamp)
             for p in sorted(latest["picks"], key=lambda p: p["rank"])[:LIMIT]:
                 if p["code"].upper() not in stock_codes:

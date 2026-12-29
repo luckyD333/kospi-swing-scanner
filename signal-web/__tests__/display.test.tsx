@@ -170,11 +170,11 @@ it('스크리너 행은 상세로 연결하고, 링크를 눌러도 행을 펼�
   expect(host.textContent).not.toContain('판정단');
 });
 
-it.each([false, true])('갱신 경고 %s에 따라 시각 색상을 표시한다', warning => {
+it.each([false, true])('갱신 경고 %s에도 홈 공통 시각을 숨긴다', warning => {
   host.innerHTML = render(<CatalogClient {...props} cards={[]} scanFreshnessWarning={warning} />);
   const time = host.querySelector('.topnav-time')!;
-  expect(time.textContent).toContain('16:40 KST');
-  expect(time.getAttribute('style')).toContain(warning ? 'var(--warning)' : 'var(--muted)');
+  expect(time).toBeNull();
+  expect(host.textContent).not.toContain('16:40 KST');
 });
 
 it.each([

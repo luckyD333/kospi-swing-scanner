@@ -34,7 +34,7 @@ interface Props {
   generatedAt?: string;
 }
 
-export default function CatalogClient({ signalsFailed, muse, screen, cards, marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
+export default function CatalogClient({ signalsFailed, muse, screen, cards, marketIndices, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
   const router = useRouter();
   const [source, setSource] = useState<SourceFilter>('ALL');
   const [assetGroup, setAssetGroup] = useState<AssetGroup>(DEFAULT_ASSET_GROUP);
@@ -93,7 +93,6 @@ export default function CatalogClient({ signalsFailed, muse, screen, cards, mark
       <TopNav
         scanFreshnessWarning={scanFreshnessWarning}
         marketIndices={marketIndices}
-        generatedAtDisplay={generatedAtDisplay}
         targetDateDisplay={targetDateDisplay}
         marketPhase={marketPhase}
         marketBreadth={marketBreadth}
@@ -122,7 +121,7 @@ export default function CatalogClient({ signalsFailed, muse, screen, cards, mark
           {!signalsFailed && <p>
             가장 최근 스캔이 지연되어 신호를 표시할 수 없습니다. 신호 데이터의 정확성을 위해 갱신 후 다시 시도해주세요.
           </p>}
-          {generatedAt && <p>마지막 스캔: {generatedAt}</p>}
+          {generatedAt && <p>마지막 스캔 {formatKST(generatedAt)}</p>}
           <button onClick={() => router.refresh()}>새로고침</button>
         </div>
       )}

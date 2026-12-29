@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { fetchJudgeScreen, fetchMuseResults, fetchSignal, fetchSignals } from '@/lib/api';
-import { adaptDetailV2 } from '@/lib/adapt';
-import { confirmedSignals } from '@/lib/catalog';
+import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
+import { activeSignalCards, confirmedSignals, groupSignalCards, isHidden } from '@/lib/catalog';
 import { naverFinanceUrl } from '@/lib/external-links';
 import { orderedCandidates, readHomeCandidates } from '@/lib/home-candidates';
 import { directionOf, SCREEN_MIN_SCORE } from '@/lib/home-grid';
@@ -36,11 +36,23 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   const candidates = confirmed && readHomeCandidates(screen, confirmed);
   const candidate = candidates ? orderedCandidates(candidates).find(c => same(c.stock.code)) : undefined;
 
-  // 홈·후보와 같은 기준으로 선정된 출처만 보여 준다. 어디에도 선정되지 않았으면 있는 데이터를 그대로 보여 준다.
+  // 홈·후보와 같은 기준으로 선정된 출처만 보여 준다.
   const screenSelected = Boolean(stock && ((stock.score ?? 0) >= SCREEN_MIN_SCORE || candidate));
   // 전략 목록을 조회하지 못하면 만료 여부를 확인할 수 없으므로 선정된 것으로 보지 않는다.
-  const signalSelected = Boolean(signal && confirmed?.some(same));
-  const showStrategy = Boolean(signal && (signalSelected || (!pick && !screenSelected)));
+  // 상세 API의 점수순 matches 대신 목록과 같은 순위의 유효한 전략을 먼저 놓는다.
+  const cards = context && confirmed?.some(same)
+    ? activeSignalCards(context.signals.filter(s => same(s.ticker))
+      .map(s => adaptSignal(s, context.generated_at_display))).filter(c => !isHidden(c))
+    : [];
+  const representative = groupSignalCards(cards)[0];
+  const matches = (signal?.matches ?? []).filter(m =>
+    !m.signal_freshness?.plan_expired && m.signal_status !== 'STALE' && m.signal_status !== 'STOPPED_OUT' &&
+    cards.some(c => c.strategyId === m.strategy.id && c.timeframe === (m.strategy.timeframe ?? ''))
+  );
+  const primary = (m: typeof matches[number]) =>
+    m.strategy.id === representative?.strategyId && m.strategy.timeframe === representative.timeframe;
+  matches.sort((a, b) => Number(primary(b)) - Number(primary(a)));
+  const showStrategy = matches.length > 0;
   const showScreen = screenSelected || (!signal && !pick);
 
   const sources: DetailSource[] = [];
@@ -80,7 +92,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
       change_pct: quote.item.pct_change,
       _display: { change: formatChange(quote.item.pct_change), direction: directionOf(quote.item.pct_change) },
     },
-  } : signal);
+  } : { ...signal, matches });
   const priceSource = quote
     ? `${quote.label} · ${formatKST(quote.at)}`
     : ['전략 신호', detail.generatedAtDisplay || context?.generated_at_display].filter(Boolean).join(' · ');

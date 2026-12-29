@@ -53,7 +53,7 @@ describe('추천 표시 헬퍼', () => {
   });
 
   it('UTC 날짜 경계와 offset 없는 KST를 처리한다', () => {
-    expect(formatKST('2026-12-27T15:00:00Z')).toBe('2026-12-28 00:00:00 KST');
+    expect(formatKST('2026-12-27T15:00:00Z')).toBe('2026-12-28 00:00 KST');
     expect(formatKST('2026-12-28T15:40:00')).toBe(formatKST(generated_at));
     expect(formatKST('')).toBe('—');
   });
@@ -96,7 +96,8 @@ describe('AI 추천', () => {
     expect(html).not.toContain('전문가 판정1');
     expect(html).toContain('매수 의견 없음');
     expect(html).toContain('매수 0 · 중립 0 · 매도 0 · 유보 0');
-    expect(html).not.toMatch(/회의 내용|<button/);
+    expect(html).toContain('전문가 회의 찬성 0/6 · 명단 미제공');
+    expect(html).toContain('회의 내용');
     const absent = renderVotes({ expert1_votes: null, expert2_votes: null, judges24: null });
     expect(absent).toContain('규칙 판정 안건 아님');
     expect(absent).not.toContain('—/6');
@@ -197,11 +198,17 @@ describe('AI 추천', () => {
     masters: [{ name: '박거장', stance: 'for', style: 'short' }], judges24: [{ name: '최위원', stance: 'buy' }],
   };
 
+  it("그룹별 결론과 과거 집계를 표시한다", () => {
+    const groups = meeting({ group_conclusions: { expert: "추세 확인", masters: "관망", judges: "돌파 확인" } });
+    ["추세 확인", "관망", "돌파 확인"].forEach((text, i) => expect(groups[i]).toContain(text));
+    expect(renderVotes({ expert1_votes: 4 })).toContain("찬성 4/6 · 명단 미제공");
+  });
+
   it('규칙 판정과 거장 판정을 나누고 각각 끝에 집계 기반 결론을 붙인다', () => {
     const sections = meeting({ votes_detail });
     expect(sections).toHaveLength(3);
-    expect(sections[1]).toMatch(/^거장 판정.*박거장.*최종 회의 결론 집계 기반 요약찬성 3\/8 \(단기 3\/4 · 중기 0\/4\)$/);
-    expect(sections[2]).toMatch(/^규칙 판정.*최위원.*최종 회의 결론 집계 기반 요약매수 15 · 중립 5 · 매도 2 · 유보 2$/);
+    expect(sections[1]).toMatch(/^거장 판정.*박거장.*최종 회의 결론결론 미제공 · 집계 기반 요약찬성 3\/8 \(단기 3\/4 · 중기 0\/4\)$/);
+    expect(sections[2]).toMatch(/^규칙 판정.*최위원.*최종 회의 결론결론 미제공 · 집계 기반 요약매수 15 · 중립 5 · 매도 2 · 유보 2$/);
     expect(sections.join()).not.toMatch(/판정단|최종 추천 논의|최종 결론/);
   });
 
@@ -342,7 +349,7 @@ describe('AI 추천', () => {
       ...data, history: [latest, past, past],
     }} />);
     expect(html.split('지난 추천')[1].match(/<details/g)).toHaveLength(1);
-    expect(html).toContain('2026-12-27 10:00:00 KST');
+    expect(html).toContain('2026-12-27 10:00 KST');
     expect(html).toContain('이전종목');
   });
 
@@ -355,7 +362,7 @@ describe('AI 추천', () => {
       ],
     }} />);
     expect(html.split('지난 추천')[1].match(/<details/g)).toHaveLength(1);
-    expect(html).toContain('2026-12-27 15:40:00 KST');
+    expect(html).toContain('2026-12-27 15:40 KST');
   });
 
   it.each(['503', '연결 실패'])('%s에도 내비게이션과 오류 안내를 제공한다', async (error) => {

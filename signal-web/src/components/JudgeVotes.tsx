@@ -77,13 +77,14 @@ function Supporters({ members: supporters }: { members: Member[] }) {
 
 interface Group {
   title: string;
+  conclusion?: string | null;
   tally: string | null; // 안건이 아니면 null
   total: number;
   members: Member[];
   judges?: boolean;
 }
 
-function meetingGroups({ expert1_votes: experts, expert2_votes: masters, judges24: votes, votes_detail: detail }: MusePick) {
+function meetingGroups({ group_conclusions: conclusions, expert1_votes: experts, expert2_votes: masters, judges24: votes, votes_detail: detail }: MusePick) {
   const styleVotes = (Object.keys(periods) as (keyof typeof periods)[]).flatMap(style => {
     const count = masters?.[style];
     return count == null ? [] : [{ style, count }];
@@ -92,23 +93,23 @@ function meetingGroups({ expert1_votes: experts, expert2_votes: masters, judges2
   const masterTotal = styleVotes.length * 4;
   const groups: Group[] = [
     {
-      title: '전문가 회의', total: 6, members: detail?.expert1 ?? [],
+      conclusion: conclusions?.expert, title: '전문가 회의', total: 6, members: detail?.expert1 ?? [],
       tally: experts == null ? null : `찬성 ${experts}/6`,
     },
     {
-      title: '거장 판정', total: masterTotal, members: detail?.masters?.filter(m => masters?.[m.style] != null) ?? [],
+      conclusion: conclusions?.masters, title: '거장 판정', total: masterTotal, members: detail?.masters?.filter(m => masters?.[m.style] != null) ?? [],
       tally: masterTotal
         ? `찬성 ${support}/${masterTotal} (${styleVotes.map(v => `${periods[v.style]} ${v.count}/4`).join(' · ')})` : null,
     },
     {
-      title: '규칙 판정', total: 24, members: detail?.judges24 ?? [], judges: true,
+      conclusion: conclusions?.judges, title: '규칙 판정', total: 24, members: detail?.judges24 ?? [], judges: true,
       tally: votes ? `매수 ${votes.buy} · 중립 ${votes.neutral} · 매도 ${votes.sell} · 유보 ${votes.hold}` : null,
     },
   ];
-  return groups.filter(group => group.tally != null);
+  return groups.filter(group => group.tally != null || group.conclusion);
 }
 
-function GroupSection({ title, tally, total, members, judges }: Group) {
+function GroupSection({ conclusion, title, tally, total, members, judges }: Group) {
   return (
     <section>
       <h3 className={styles.divider}>{title}
@@ -130,9 +131,10 @@ function GroupSection({ title, tally, total, members, judges }: Group) {
           </li>
         ))}
       </ul>}
-      {/* 저장 데이터에 그룹별 결론 문장이 없으므로 집계 요약임을 밝히고 수치만 보여 준다. */}
+      {!members.length && <div style={caption}>명단 미제공</div>}
       <div className={styles.conclusion}>
-        <strong>최종 회의 결론</strong> <span style={caption}>집계 기반 요약</span>
+        <strong>최종 회의 결론</strong>
+        {conclusion ? <p>{conclusion}</p> : <span style={caption}>결론 미제공 · 집계 기반 요약</span>}
         <div>{tally}</div>
       </div>
     </section>
@@ -162,8 +164,10 @@ export default function JudgeVotes({ pick, discussion }: { pick: MusePick; discu
   return (
     <div style={{ ...ts('button', 'var(--body-strong)'), lineHeight: 1.7, minWidth: 0 }}>
       <p>규칙 판정 {groups.find(group => group.judges)?.tally ?? '안건 아님'}</p>
+      {experts != null && !pick.votes_detail?.expert1?.length &&
+        <p>전문가 회의 찬성 {experts}/6 · 명단 미제공</p>}
       {noSupport ? <p style={caption}>매수 의견 없음</p> : <Supporters members={[...supporters.values()]} />}
-      {(members.length > 0 || turns.length > 0) && (
+      {(groups.length > 0 || turns.length > 0) && (
         <ChatDialog button="회의 내용" title={pick.name + ' 회의 내용'}>
           {groups.map(group => <GroupSection key={group.title} {...group} />)}
           {turns.length > 0 && (

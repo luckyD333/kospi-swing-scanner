@@ -40,6 +40,7 @@ systemctl restart signal-api
 
 | 필드 | 타입 | 기본값 | 제약 |
 |---|---|---|---|
+| `edition` | string | `null` | 시간별 추천은 `intraday`, 마감 확정본만 `close`. 생략·null은 조회 전용 |
 | `generated_at` | string | 필수 | ISO 8601 datetime. 시각 필수(`2026-12-28`, `2026-12-28Z`는 거부), offset 생략 시 KST. KST ISO 형식으로 반환하며 서버보다 5분 넘게 미래이면 422 |
 | `picks` | array | 필수 | 1~10개, `rank` 및 종목 코드(대소문자 무시) 중복 불가 |
 | `market_summary` | string | `""` | 최대 2,000자 |
@@ -66,7 +67,7 @@ systemctl restart signal-api
 - Muse는 Claude Code/Codex CLI와 Muse LLM 서브에이전트에 전문가·거장·판정단·의장 역할을 할당한다. 각 agent가 규칙 점수·핵심조합·수급·재무·뉴스·시황을 분석하고 선정 근거와 반론을 논의한다. 의장이 논의를 진행하고 근거와 이견을 종합해 최종 추천 및 선정 이유를 밝힌다.
 - 실제 agent 분석·논의 결과만 발언 순서대로 보낸다. 집계표에서 발언을 만들거나 누락된 의견을 보충하지 않는다. 종목별 발언마다 `code`를 반복한다. 코드가 바뀌면 새 라운드가 시작된다(대소문자 무시). 탈락 후보도 논의할 수 있어 추천 목록에 없는 코드는 코드만 표시한다.
 - 최종 선정 발언에는 의장이 `stance`를 `final`로 명시한다. 그 외 의장 턴은 진행으로 표시한다. 마지막 발언이라는 이유로 합의를 추정하지 않는다. `hold`는 기존 투표와 동일하게 전문가·거장은 보유, 판정단은 유보로 표시하며 실제 보유 여부와 무관하다.
-- 순수 종목 추천만 다룬다. 개인 자산·잔고·계좌·보유 내역·평단·손익은 agent 입력과 선정 기준에서 완전히 제외하고 모든 턴에 관련 문구를 금지한다. Muse가 전송 전에 문맥을 검토한다. 기업 재무의 자산·현금 보유 등과 구분해야 하므로 서버는 키워드로 차단하지 않고 스키마만 검증한다. 정의되지 않은 턴 필드는 거부한다.
+- 순수 종목 추천만 다룬다. 개인 자산·잔고·계좌·보유 내역·평단·손익은 agent 입력과 선정 기준에서 완전히 제외하고 모든 턴에 관련 문구를 금지한다. Muse가 전송 전에 문맥을 검토한다. 서버도 모든 공개 문자열을 검사하고 금지 문장이 있으면 요청 전체를 422로 거부한다. 외국인 보유율 등 시장 지표는 허용한다. 정의되지 않은 턴 필드는 거부한다.
 - 의견은 자르거나 일부 턴을 임의로 삭제하지 않는다. 턴 수·글자 수·전체 본문 상한을 넘으면 생성 단계에서 제한에 맞춰 완결된 논의를 다시 작성한다.
 
 ### picks 항목
@@ -88,6 +89,7 @@ systemctl restart signal-api
 | `expert1_votes` | int \| null | `null` | 0~6. `null`(생략 포함)은 회의 안건 아님, `0`은 안건이었으나 찬성 0표 |
 | `expert2_votes` | object \| null | `null` | `short`, `mid`, `long` 각 0~4 또는 `null`. 객체가 `null`이거나 생략되면 거장 회의 안건 아님. 스타일별로 `null`(생략 포함)은 해당 스타일의 안건 아님, `0`은 안건이었으나 찬성 0표 |
 | `judges24` | object \| null | `null` | `buy`, `neutral`, `sell`, `hold` 모두 필수, 각 0 이상, 합계 24 이하. 객체가 `null`이거나 생략되면 판정단 회의 안건 아님. 네 값이 모두 `0`이면 안건이었으나 집계된 표가 없음 |
+| `group_conclusions` | object | `null` | `expert`(전문가), `masters`(거장), `judges`(규칙 판정). 각 키는 선택이며 비공백 문장 최대 2,000자 또는 null |
 | `votes_detail` | object \| null | `null` | 개인별 투표 상세. 기존 집계만 전송해도 된다 |
 
 ### picks[].votes_detail
@@ -112,7 +114,7 @@ systemctl restart signal-api
 
 - 의견은 중간에 자르지 않고 완결된 원문을 보낸다. 개인 의견 500자, 본문 262,144바이트를 넘으면 생성 단계에서 제한에 맞게 다시 작성한다.
 - 모든 자유 문자열(시장 요약, 종목명, stage, core_matches 각 항목, 투표자 name, 개인 의견, reason, counter, 메타데이터 포함)에 평단·평균 매수가·계좌 정보나 보유 사실(보유 종목, 보유 중, 보유 유지 등)을 쓰지 않는다. 실제 계좌 상태를 투표 선택에 사용하지 않는다.
-- 선정 이유와 반대 근거에 투표 수(매수 9명, 찬성 2/4 등)를 쓰지 않는다. 수치는 기존 집계 필드로만 보낸다. 이 지침은 송신 측 작성 규칙이며 기존 POST 검증과 호환된다.
+- 공개 텍스트 전체에 투표 수(매수 9명, 찬성 2/4 등)를 쓰지 않는다. 수치는 기존 집계 필드로만 보낸다. Muse는 최종 선정 후 추가 LLM 호출로 각 그룹의 실제 논의와 판정 근거를 한 문장씩 요약해 종목별 `group_conclusions`로 보낸다. 결론에도 개인 보유 여부·평단·수량·잔고와 투표 수를 금지한다. 생성 실패 시 해당 키를 생략하고 실패를 기록한다. 웹 회의 내용은 누락된 그룹만 기존 집계로 표시한다.
 
 ### 예시
 
@@ -122,6 +124,7 @@ curl -X POST https://sigbora.com/api/muse-results \
   -H "X-Muse-Token: <YOUR_TOKEN>" \
   -d '{
     "generated_at": "2026-12-28T15:40:00+09:00",
+    "edition": "close",
     "market_summary": "코스피 강보합",
     "discussion": [
       {"speaker": "김민준", "role": "전문가", "stance": "for", "code": "005930", "text": "삼성전자는 거래량이 늘면서 전고점을 돌파했습니다."},
@@ -142,6 +145,11 @@ curl -X POST https://sigbora.com/api/muse-results \
       "expert1_votes": 5,
       "expert2_votes": {"short": 3, "mid": 4, "long": 2},
       "judges24": {"buy": 15, "neutral": 5, "sell": 2, "hold": 2},
+      "group_conclusions": {
+        "expert": "거래량이 늘어 돌파 신뢰도가 높아졌습니다.",
+        "masters": "단기 과열에 따른 조정을 경계합니다.",
+        "judges": "종가가 저항선을 넘었습니다."
+      },
       "votes_detail": {
         "expert1": [
           {"name": "김민준", "stance": "for", "reason": "거래량 증가"},
@@ -175,7 +183,9 @@ curl -X POST https://sigbora.com/api/muse-results \
 }
 ```
 
-같은 리스트를 다시 보내면 중복 제거 없이 새 이력으로 쌓인다.
+같은 `source`와 KST로 정규화한 `generated_at`의 재전송은 최초 저장본과 수신 시각을 유지한다. 변경본은 새 생성 시각으로 전송한다. 시간별 추천은 그대로 조회하며 정산기는 당일 KST 최신 `close`가 없으면 신규 AI 주문을 보류한다.
+
+서버는 `SIGNAL_API_DATA_DIR/judge_screen.json`의 주식 코드(stocks와 failed)로 검증한다. 판본과 관계없이 `generated_at` 당일 또는 직전 XKRX 거래일 파일을 허용한다. 15:45에 보내는 마감본은 당일 판정(16:10)보다 먼저 도착하므로 직전 거래일 목록으로 검증된다. ETF 등 목록 밖 코드는 422, 검증 파일 누락·날짜 불일치는 503이다. 마감본은 16:10 마감 배치 전에 도착해야 한다. 정산은 당일 목록으로 다시 확인하므로 당일 목록에서 빠진 종목은 주문하지 않는다.
 
 ## GET /api/muse-results
 
@@ -187,7 +197,7 @@ curl https://sigbora.com/api/muse-results
 |---|---|
 | `status` | `ok` 또는 `empty` |
 | `latest` | 생성 시각이 가장 최근인 리스트 전체(`received_at` 포함). 없으면 `null` |
-| `history` | 최신순 요약(최신본 포함). `generated_at`, `received_at`, `market_summary`, `picks[].rank/code/name/price` |
+| `history` | 최신순 요약(최신본 포함). 선택적인 `edition`, `generated_at`, `received_at`, `market_summary`, `picks[].rank/code/name/price` |
 
 저장된 리스트가 없으면 `200 {"status":"empty","latest":null,"history":[]}`. 503을 포함한 모든 GET 응답에 `Cache-Control: no-cache`가 붙는다.
 
@@ -241,7 +251,7 @@ cd /opt/apps/kospi-scanner/signal-api
 sudo -u www-data env MUSE_DATA_DIR=/var/lib/signal-api-muse ../.venv/bin/python clean_muse_results.py
 ```
 
-전체 history에서 평단·평균 단가·매입가·매입단가·매수단가, 보유·들고 있는 종목·이미 매수한 종목·홀딩 유지, 계좌 수익률 등을 검색한다. 기업의 현금 보유도 잡힐 수 있고 간접 표현은 놓칠 수 있다.
+전체 history에서 평단·평균 단가·매입가·매입단가·매수단가, 보유·들고 있는 종목·이미 매수한 종목·홀딩 유지, 계좌 수익률 등을 검색한다. 공개 금지 문장 검사와 같은 규칙으로 투표 수와 그룹 결론도 검사한다. 간접 표현은 놓칠 수 있다.
 
 - 기본 출력에는 생성시각, 종목코드(이력 공통 필드와 code 없는 발언은 `-`), 배열 인덱스를 포함한 필드 위치와 분류별 건수가 나온다. 원문은 로그가 남지 않는 접근 제한 환경에서만 dry-run 명령 끝에 `--show-text`를 붙여 검토한다.
 - 한 번이라도 검출되면 세 그룹의 개인 의견은 전체를 `null`로 바꾸고 종목 reason, counter, market_summary는 각각 ‘선정 이유 삭제됨’, ‘반대 근거 삭제됨’, ‘시장 요약 삭제됨’으로 필드 전체를 교체한다.

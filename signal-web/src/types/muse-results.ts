@@ -38,6 +38,7 @@ export interface MusePick {
   expert1_votes: number | null;
   expert2_votes: Record<MasterStyle, number | null> | null;
   judges24: Record<JudgeStance, number> | null;
+  group_conclusions?: Partial<Record<'expert' | 'masters' | 'judges', string | null>> | null;
   votes_detail?: MuseVotesDetail | null;
   entry: number | null;
   stop: number | null;
@@ -45,6 +46,7 @@ export interface MusePick {
 }
 
 export interface MuseSummary<T = Pick<MusePick, 'rank' | 'code' | 'name' | 'price'>> {
+  edition?: 'intraday' | 'close' | null;
   generated_at: string;
   received_at: string;
   market_summary: string;

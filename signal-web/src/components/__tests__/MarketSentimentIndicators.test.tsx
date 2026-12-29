@@ -88,7 +88,6 @@ describe('정보용 시장 심리 지표', () => {
 
     const html = renderToStaticMarkup(createElement(TopNav, {
       marketIndices: {},
-      generatedAtDisplay: '',
       fearGreed,
       marketPhase: PHASE,
     }));
@@ -111,7 +110,6 @@ describe('정보용 시장 심리 지표', () => {
         kr_treasury_3y: { label: '국고채3Y', value_display: '3.55%', change_display: '-0.02', direction: 'down' },
         KOSPI: { label: '코스피', value_display: '5,064.32', change_display: '-5.36%', direction: 'down' },
       },
-      generatedAtDisplay: '',
       marketPhase: PHASE,
       fearGreed,
       vKospi,

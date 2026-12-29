@@ -9,7 +9,6 @@ import VKospiIndicator from './VKospiIndicator';
 
 interface Props {
   marketIndices?: Record<string, MarketIndex>;
-  generatedAtDisplay?: string;
   scanFreshnessWarning?: boolean;
   targetDateDisplay?: string;
   marketPhase?: MarketPhaseSnapshot | null;
@@ -69,7 +68,7 @@ const VOL_BADGE: Record<string, { label: string; color: string } | undefined> = 
   CRISIS: { label: '이벤트 장세 — 갭 리스크 주의', color: 'var(--loss)' },
 };
 
-export default function TopNav({ marketIndices = {}, generatedAtDisplay, scanFreshnessWarning, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, onHome, onOpenAbout }: Props) {
+export default function TopNav({ marketIndices = {}, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, onHome, onOpenAbout }: Props) {
   const entries = Object.entries(marketIndices).filter(([key]) => key.toLowerCase() !== 'kr_treasury_3y');
   const volBadge = VOL_BADGE[marketAxes?.['1d']?.volatility_regime ?? ''];
 
@@ -99,9 +98,6 @@ export default function TopNav({ marketIndices = {}, generatedAtDisplay, scanFre
         {vKospi && <VKospiIndicator data={vKospi} />}
       </div>
       {onOpenAbout && <AboutBtn onOpen={onOpenAbout} />}
-      {generatedAtDisplay && <span className="topnav-time" style={ts('caption-sm', scanFreshnessWarning ? 'var(--warning)' : 'var(--muted)')}>
-        갱신 {generatedAtDisplay}
-      </span>}
     </nav>
   );
 }

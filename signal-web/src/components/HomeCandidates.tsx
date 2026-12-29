@@ -32,7 +32,7 @@ type Candidates = ReturnType<typeof homeCandidates>;
 export function HomeSummary({ data: { counts } }: { data: Candidates }) {
   return (
     <section className={styles.panel} aria-label="전체 신호 현황">
-      <p>{counts.analyzed.toLocaleString('ko-KR')}종목 분석 · 전체 확정 {counts.confirmed} · 핵심조합 충족 {counts.met} · 임박 {counts.imminent} · 준비 {counts.preparing}</p>
+      <p>{counts.analyzed.toLocaleString('ko-KR')}종목 분석 · 전체 확정 {counts.confirmed} · 핵심조합 충족 {counts.met} · 임박 {counts.imminent} · 준비 {counts.preparing} · 일반 관심 {counts.interest}</p>
     </section>
   );
 }
@@ -44,13 +44,14 @@ export default function HomeCandidates({ data }: { data: Candidates | null }) {
     </section>
   );
 
-  const { counts, generatedAt, imminent, preparing } = data;
+  const { counts, generatedAt, baseDates, imminent, preparing } = data;
   const stages = candidateStages(data);
   return (
     <section aria-label="단계별 관찰 후보">
       <div className={styles.panel}>
         <div className={styles.row}>
-          <p>전일 마감 기준 · 판정 시각 {formatKST(generatedAt)}</p>
+          <p>{baseDates.length > 0 && `종가 기준일 ${baseDates[0]}${baseDates.length > 1 ? ' ~ ' + baseDates.at(-1) : ''} · `}
+            판정 생성 {formatKST(generatedAt)} · 2분마다 조회</p>
           <Link href="/screen">스크리너에서 조건으로 탐색</Link>
         </div>
         {isBatchStale(timestamp(generatedAt), Date.now()) && (
@@ -66,7 +67,7 @@ export default function HomeCandidates({ data }: { data: Candidates | null }) {
       </div>
       {stages.map(({ key, label, items }) => (
         <section key={key} aria-labelledby={'stage-' + key}>
-          <h2 id={'stage-' + key} className={styles.stage}>{label}</h2>
+          <h2 id={'stage-' + key} className={styles.stage}>{label} · 전체 {counts[key]}종목 중 {items.length}종목 표시</h2>
           <ul className="card-grid">
             {items.map((candidate, i) => (
               <li key={candidate.stock.code}><CandidateCard candidate={candidate} index={i} /></li>

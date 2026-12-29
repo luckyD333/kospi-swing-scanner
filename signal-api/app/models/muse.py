@@ -118,6 +118,15 @@ class DiscussionTurn(_StrictModel):
         return self
 
 
+Sentence = Annotated[LongText, Field(pattern=r"\S")]
+
+
+class GroupConclusions(_StrictModel):
+    expert: Sentence | None = None
+    masters: Sentence | None = None
+    judges: Sentence | None = None
+
+
 class MusePick(_StrictModel):
     rank: int = Field(ge=1)
     code: str = Field(pattern=r"^[0-9A-Za-z]{6}$")
@@ -132,6 +141,7 @@ class MusePick(_StrictModel):
     expert1_votes: Annotated[int, Field(ge=0, le=6)] | None = None
     expert2_votes: Expert2Votes | None = None
     judges24: Judges24 | None = None
+    group_conclusions: GroupConclusions | None = None
     votes_detail: VotesDetail | None = None
     entry: PositiveNumber | None = None
     stop: PositiveNumber | None = None
@@ -142,6 +152,7 @@ class MusePick(_StrictModel):
 
 class MuseResultsPayload(_StrictModel):
     schema_version: str = "1.0"
+    edition: Literal["intraday", "close"] | None = None
     source: str = "muse"
     generated_at: IsoDateTimeStr
     market_summary: LongText = ""

@@ -122,7 +122,7 @@ export default function JudgeList({ data, now }: { data: MuseResultsResponse | n
           {!!latest?.discussion?.length && (
             <JudgeDiscussion turns={latest.discussion} picks={latest.picks} />
           )}
-          {latest && <span style={muted}>생성 {formatKST(latest.generated_at)}</span>}
+          {latest && <span style={muted}>추천 생성 {formatKST(latest.generated_at)} · 2분마다 조회</span>}
           {latest && isStale(latest.generated_at, now) && (
             <span style={{ ...chip, color: 'var(--quality-warn)' }}>오래된 추천 · 생성 후 2시간 초과</span>
           )}
