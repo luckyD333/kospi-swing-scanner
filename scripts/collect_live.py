@@ -2,6 +2,7 @@
 
 2분 주기 cron용. collect.py 전체 실행 없이 market_snapshot.json의
 market_indices + tickers[x].current_price 만 갱신한다.
+화면 비교용 다른 사이트 공포탐욕지수(data/fear_greed_peers.json)는 1시간에 한 번 받는다.
 """
 import json
 import logging
@@ -119,6 +120,14 @@ def main() -> None:
     tmp.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
     os.replace(tmp, SNAPSHOT_PATH)
     logger.info("  market_snapshot.json 갱신 완료")
+
+    try:
+        from core.fear_greed_peers import refresh_peers
+
+        if refresh_peers(DATA_DIR, now):
+            logger.info("  다른 사이트 공포탐욕지수 갱신 완료")
+    except Exception as e:
+        logger.warning(f"다른 사이트 공포탐욕지수 갱신 실패 (skip): {e}")
 
 
 if __name__ == "__main__":

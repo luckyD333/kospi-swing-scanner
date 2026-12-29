@@ -265,6 +265,13 @@ async def test_signals_overlays_fear_greed(
             {"date": "2026-04-02", "score": 55.0},
         ],
     }
+    peer = {
+        "key": "10bagger", "name": "10Bagger", "url": "https://10bagger.net/kospi-fear-and-greed",
+        "score": 50.6, "label": "중립", "asof": "2026-12-28",
+    }
+    (tmp_path / "fear_greed_peers.json").write_text(
+        _json.dumps({"checked_at": "2026-12-29T14:00:00+09:00", "items": [peer]}), encoding="utf-8",
+    )
     mf = tmp_path / "market_with_fear_greed.json"
     mf.write_text(_json.dumps(base), encoding="utf-8")
     monkeypatch.setattr(signals_module, "_loader", SignalLoader(signals_file))
@@ -282,6 +289,7 @@ async def test_signals_overlays_fear_greed(
     assert body["fear_greed"]["label"] == "Greed"
     assert set(body["fear_greed"]["components"]) == {"momentum", "breadth", "volatility"}
     assert len(body["fear_greed"]["history"]) == 2
+    assert body["fear_greed"]["peers"] == [peer]
 
 
 async def test_signals_no_fear_greed_when_market_missing(with_signals, with_no_market):

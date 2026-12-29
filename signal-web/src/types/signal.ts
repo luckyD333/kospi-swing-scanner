@@ -211,11 +211,22 @@ export interface FearGreedHistoryPoint {
   score: number;
 }
 
+/** 다른 사이트가 공개한 공포탐욕지수 */
+export interface FearGreedPeer {
+  key: string;
+  name: string;
+  url: string;
+  score: number;
+  label: string;
+  asof: string;
+}
+
 export interface FearGreedSnapshot {
   score: number;
   label: FearGreedLabel;
   components: FearGreedComponents;
   history: FearGreedHistoryPoint[];
+  peers?: FearGreedPeer[];
   status?: 'informational';
 }
 

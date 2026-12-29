@@ -171,6 +171,14 @@ body {
 }
 .market-info > * + * { margin-top: 6px; }
 .market-info strong { color: var(--ink); }
+.fng-readout strong { font-size: 18px; }
+.fng-chart { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.fng-chart text { fill: var(--muted); font-size: 10px; }
+.fng-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.fng-table :is(th, td) { padding: 5px 0; border-top: 1px solid var(--hairline); font-weight: 400; text-align: right; }
+.fng-table thead th { border-top: 0; color: var(--muted); }
+.fng-table :is(th, td):first-child { text-align: left; }
+.fng-table a { color: var(--link); }
 /* popover 미지원 브라우저(iOS 16 등)는 닫힌 상세 설명을 숨기지 않으므로 직접 숨긴다 */
 @supports not selector(:popover-open) {
   .market-info { display: none; }

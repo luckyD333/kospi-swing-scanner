@@ -358,7 +358,7 @@ LOCK=/tmp/kospi-scanner.lock
 | Job P | Job H·B 성공 및 당일 판정 검증 후 | `paper_trade.py` — 8계좌 정산 |
 | Job C30 | 1,31분 (09~15시) | collect(1h) → cli 페어링. `flock`으로 Job B14와 직렬화 |
 | Job B14 | 14:00 | 1D 포함 강제 갱신 (`--no-smart-skip`). 오늘 14:00 현재가를 1D close로 반영 |
-| Job C | 2분 주기 (09~15시) | `collect_live.py` — 현재가·시장지수만 부분 갱신 |
+| Job C | 2분 주기 (09~15시) | `collect_live.py` — 현재가·시장지수만 부분 갱신. 다른 사이트 공포탐욕지수는 1시간에 한 번 `data/fear_greed_peers.json` 에 저장 |
 | Job G | 토 02:00 | `collect_wf_history.py --years 2` — WF 검증용 장기 일봉 수집 (`.cache_wf/1D/*.parquet`) |
 | Job F | Job G 직후 (`&&`) | `aggregate_holding_recommendations.py --lookback-buffer-days 320` — 입력은 `.cache` 가 아니라 `.cache_wf`. Job G 가 먼저 돌아야 새 시장 구간이 반영된다. 산출물은 `data/holding_recommendations.json` |
 

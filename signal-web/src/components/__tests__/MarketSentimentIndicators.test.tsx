@@ -32,19 +32,26 @@ const PHASE: MarketPhaseSnapshot = {
 };
 
 describe('정보용 시장 심리 지표', () => {
-  it('F&G가 매수 판단에 반영되지 않는 정보용 지표임을 표시한다', () => {
+  it('F&G 상세에는 추이 차트와 다른 지수 비교만 표시한다', () => {
     const data: FearGreedSnapshot = {
       score: 42,
       label: 'Fear',
-      components: { momentum: 40, breadth: 35, volatility: 51 },
-      history: [],
+      components: { momentum: 40, breadth: 35, volatility: 51, trend: 21.2 },
+      history: [
+        { date: '2026-12-28', score: 49.2 },
+        { date: '2026-12-29', score: 42 },
+      ],
+      peers: [
+        { key: '10bagger', name: '10Bagger', url: 'https://10bagger.net/kospi-fear-and-greed', score: 50.6, label: '중립', asof: '2026-12-28' },
+      ],
       status: 'informational',
     };
 
     const html = renderToStaticMarkup(createElement(FearGreedGauge, { data }));
 
-    expect(html).toContain('정보용');
-    expect(html).toContain('매수 판단 미반영');
+    expect(html).toContain('최저 42, 최고 49.2');
+    expect(html).toMatch(/SIG-BORA.*42.*공포.*12\/29.*href="https:\/\/10bagger\.net\/kospi-fear-and-greed".*10Bagger.*50\.6.*중립.*12\/28/);
+    expect(html).not.toMatch(/시장 국면|변동성 역순위|매수 판단/);
   });
 
   it('V-KOSPI를 F&G와 분리하고 방향성 지표가 아님을 표시한다', () => {
@@ -86,10 +93,8 @@ describe('정보용 시장 심리 지표', () => {
     }));
 
     expect(html).toContain('<svg');
-    expect(html).toContain('90거래일 상대 심리');
     expect(html).toContain('55.4');
-    expect(html).toContain('변동성 역순위 51.2');
-    expect(html).toContain('기준일 2026-12-11');
+    expect(html).toContain('12/11');
     expect(html).toContain('하락 국면');
     expect(html).toContain('지속하락장');
     expect(html).not.toContain('NEUTRAL');
@@ -116,7 +121,7 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).toContain('popover="auto"');
     const row = html.replace(/<div [^>]*popover="auto"[\s\S]*?<\/div>/g, '');
     expect(row).toMatch(/<nav .*class="topnav-strip".*F&amp;G.*33.*지속하락장.*이번 주 매수 쉬기.*코스피.*V-KOSPI.*<\/nav>/);
-    expect(row).not.toMatch(/후반|거래일|다음 주|90거래일 상대 심리/);
+    expect(row).not.toMatch(/후반|거래일|다음 주|SIG-BORA<\/strong>/);
   });
 
   it('변동성 경고는 좁은 화면에서 밀려나지 않도록 가격 지표보다 앞에 표시한다', () => {
