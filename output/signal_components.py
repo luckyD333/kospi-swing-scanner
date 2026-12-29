@@ -8,9 +8,11 @@ None 이면 컴포넌트 리스트에서 누락된다 (조건 미충족 또는 m
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Optional
+
+from core.judge.definitions import SCREEN_NAMES
 
 # 전략 1 fallback 변형 (_r1/_r2) 와 timeframe 변형은 동일 룰을 공유.
 # strategy_id 정규화 단계에서 base id 로 매핑.
@@ -25,22 +27,15 @@ _STRATEGY_ID_BASE: dict[str, str] = {
     "strategy_one_1h_v2_r1":  "strategy_one",
     "strategy_one_1h_v2_r2":  "strategy_one",
 
-    "strategy_two_cross_sectional_momentum": "strategy_two",
-    "strategy_two_1h":  "strategy_two",
-
-    "strategy_three_trend_following": "strategy_three",
-    "strategy_three_1h":  "strategy_three",
-
-    "strategy_four_pullback_ma":     "strategy_four",
-    "strategy_four_pullback_ma_1h":  "strategy_four",
-
-    "strategy_five_bull_flag":     "strategy_five",
-    "strategy_five_bull_flag_1h":  "strategy_five",
-
     "strategy_six_channel_grid": "strategy_six",
     "strategy_six_channel_grid_w": "strategy_six",
 
     "strategy_seven_cfi": "strategy_seven",
+
+    "strategy_core_r1": "strategy_core",
+    "strategy_core_r5": "strategy_core",
+    "strategy_core_r3": "strategy_core",
+    "strategy_core_r4": "strategy_core",
 }
 
 
@@ -48,7 +43,7 @@ _STRATEGY_ID_BASE: dict[str, str] = {
 class _Rule:
     key: str
     label: str
-    builder: Callable[[dict], Optional[dict]]
+    builder: Callable[[dict], dict | None]
 
 
 # ---------------------------------------------------------------------------
@@ -70,7 +65,7 @@ def _has_trigger(metadata: dict, *keys: str) -> bool:
 
 def _one_rsi(metadata: dict) -> dict | None:
     rsi = metadata.get("rsi_14")
-    if rsi is None or rsi != rsi:  # NaN
+    if rsi is None or math.isnan(float(rsi)):  # NaN
         return None
     rsi = float(rsi)
     if rsi < 30:
@@ -98,138 +93,6 @@ def _one_engulfing(metadata: dict) -> dict | None:
     if not _has_trigger(metadata, "bullish_engulfing"):
         return None
     return _component("bullish_engulfing", "장악형 양봉", "ok", None)
-
-
-# ---------------------------------------------------------------------------
-# 전략 2 — Cross-sectional Momentum
-# ---------------------------------------------------------------------------
-
-def _two_momentum(metadata: dict) -> dict | None:
-    pct = metadata.get("momentum_pct")
-    if pct is None or pct != pct:
-        return None
-    pct = float(pct)
-    if pct <= 0:
-        return None
-    status = "ok" if pct >= 0.05 else "warn"
-    return _component("momentum_15d", "15일 상대강도", status, f"+{pct * 100:.1f}%")
-
-
-def _two_top_quartile(metadata: dict) -> dict | None:
-    rank = metadata.get("percentile_rank")
-    if rank is None or rank != rank:
-        return None
-    rank = float(rank)
-    if rank < 0.75:
-        return None
-    status = "ok" if rank >= 0.85 else "warn"
-    return _component("top_quartile", "상위 25% 진입", status, f"{rank * 100:.0f}%")
-
-
-# ---------------------------------------------------------------------------
-# 전략 3 — Trend Following (Donchian)
-# ---------------------------------------------------------------------------
-
-def _three_breakout(metadata: dict) -> dict | None:
-    pct = metadata.get("breakout_pct")
-    if pct is None or pct != pct:
-        return None
-    pct = float(pct)
-    if pct <= 0:
-        return None
-    status = "ok" if pct >= 0.01 else "warn"
-    return _component("donchian_breakout", "Donchian 20일 돌파", status, f"+{pct * 100:.2f}%")
-
-
-def _three_volume_surge(metadata: dict) -> dict | None:
-    ratio = metadata.get("vol_ratio")
-    if ratio is None or ratio != ratio:
-        return None
-    ratio = float(ratio)
-    if ratio < 1.0:
-        return None
-    status = "ok" if ratio >= 1.5 else "warn"
-    return _component("volume_surge", "거래량 동반", status, f"{ratio:.1f}x")
-
-
-# ---------------------------------------------------------------------------
-# 전략 4 — Pullback to MA
-# ---------------------------------------------------------------------------
-
-def _four_ma20_uptrend(metadata: dict) -> dict | None:
-    pct = metadata.get("above_ma20_pct")
-    if pct is None or pct != pct:
-        return None
-    pct = float(pct)
-    if pct <= 0:
-        return None
-    status = "ok" if pct >= 1.0 else "warn"
-    return _component("ma20_uptrend", "MA20 상승 추세", status, f"+{pct:.1f}%")
-
-
-def _four_pullback_recovery(metadata: dict) -> dict | None:
-    # 진입 조건상 ma5 회복은 항상 충족된 상태 (스캐너 통과 후보)
-    # metadata 에 ma5 키가 있으면 ok, 없으면 omit (다른 전략 metadata 와의 안전 분기)
-    if metadata.get("ma5") is None:
-        return None
-    return _component("ma5_pullback_recovery", "MA5 눌림목 회복", "ok", None)
-
-
-def _four_volume_confirm(metadata: dict) -> dict | None:
-    ratio = metadata.get("vol_ratio")
-    if ratio is None or ratio != ratio:
-        return None
-    ratio = float(ratio)
-    status = "ok" if ratio >= 1.0 else "warn"
-    return _component("volume_confirm", "수급 동반", status, f"{ratio:.1f}x")
-
-
-# ---------------------------------------------------------------------------
-# 전략 5 — Bull Flag
-# ---------------------------------------------------------------------------
-
-def _five_flagpole(metadata: dict) -> dict | None:
-    pole = metadata.get("pole_pct")
-    if pole is None or pole != pole:
-        return None
-    pole = float(pole)
-    if pole < 8.0:
-        return None
-    status = "ok" if pole >= 10.0 else "warn"
-    return _component("flagpole", "Flagpole 상승", status, f"+{pole:.1f}%")
-
-
-def _five_consolidation(metadata: dict) -> dict | None:
-    ratio = metadata.get("flag_vol_ratio")
-    if ratio is None or ratio != ratio:
-        return None
-    ratio = float(ratio)
-    if ratio >= 0.7:
-        return None
-    status = "ok" if ratio < 0.6 else "warn"
-    return _component("flag_consolidation", "Flag 거래량 수축", status, f"{ratio * 100:.0f}%")
-
-
-def _five_breakout(metadata: dict) -> dict | None:
-    pct = metadata.get("breakout_pct")
-    if pct is None or pct != pct:
-        return None
-    pct = float(pct)
-    if pct <= 0:
-        return None
-    status = "ok" if pct >= 1.0 else "warn"
-    return _component("breakout", "돌파", status, f"+{pct:.2f}%")
-
-
-def _five_volume_expansion(metadata: dict) -> dict | None:
-    ratio = metadata.get("vol_ratio")
-    if ratio is None or ratio != ratio:
-        return None
-    ratio = float(ratio)
-    if ratio < 1.0:
-        return None
-    status = "ok" if ratio >= 1.5 else "warn"
-    return _component("volume_expansion", "거래량 확장", status, f"{ratio:.1f}x")
 
 
 # ---------------------------------------------------------------------------
@@ -331,6 +194,36 @@ def _seven_fib(m: dict) -> dict | None:
 
 
 # ---------------------------------------------------------------------------
+# 핵심 조합 R1·R5·R3·R4 (판정 엔진 결과)
+# ---------------------------------------------------------------------------
+
+def _core_combo(m: dict) -> dict | None:
+    name = SCREEN_NAMES.get(m.get("core_id") or "")
+    return None if name is None else _component("core_combo", "핵심 조합", "ok", name)
+
+
+def _core_verdict(m: dict) -> dict | None:
+    verdict = m.get("verdict")
+    if verdict is None:
+        return None
+    score = m.get("judge_score")
+    value = verdict if score is None else f"{verdict} · {score}점"
+    return _component("judge_verdict", "타점 판정", "ok" if verdict in ("매수", "분할매수") else "warn", value)
+
+
+def _core_stage(m: dict) -> dict | None:
+    stage = m.get("stage")
+    if stage is None:
+        return None
+    return _component("judge_stage", "시그널 단계", "ok", f"{stage}단계 {m.get('stage_name') or ''}".strip())
+
+
+def _core_breakout_line(m: dict) -> dict | None:
+    line = m.get("breakout_line")
+    return None if line is None else _component("breakout_line", "돌파선", "ok", f"{line:,.0f}원")
+
+
+# ---------------------------------------------------------------------------
 # 전략 ID → 룰 매핑
 # ---------------------------------------------------------------------------
 
@@ -340,25 +233,6 @@ _RULES_BY_BASE: dict[str, list[_Rule]] = {
         _Rule("bb_lower_touch",    "BB 하단 터치",    _one_bb),
         _Rule("double_bottom",     "쌍바닥",          _one_double_bottom),
         _Rule("bullish_engulfing", "장악형 양봉",     _one_engulfing),
-    ],
-    "strategy_two": [
-        _Rule("momentum_15d",  "15일 상대강도",  _two_momentum),
-        _Rule("top_quartile",  "상위 25% 진입",  _two_top_quartile),
-    ],
-    "strategy_three": [
-        _Rule("donchian_breakout", "Donchian 20일 돌파", _three_breakout),
-        _Rule("volume_surge",      "거래량 동반",        _three_volume_surge),
-    ],
-    "strategy_four": [
-        _Rule("ma20_uptrend",          "MA20 상승 추세",   _four_ma20_uptrend),
-        _Rule("ma5_pullback_recovery", "MA5 눌림목 회복",  _four_pullback_recovery),
-        _Rule("volume_confirm",        "수급 동반",        _four_volume_confirm),
-    ],
-    "strategy_five": [
-        _Rule("flagpole",          "Flagpole 상승",     _five_flagpole),
-        _Rule("flag_consolidation", "Flag 거래량 수축",  _five_consolidation),
-        _Rule("breakout",          "돌파",              _five_breakout),
-        _Rule("volume_expansion",  "거래량 확장",        _five_volume_expansion),
     ],
     "strategy_six": [
         _Rule("baseline_breakout", "기준선 돌파",   _six_breakout),
@@ -373,6 +247,12 @@ _RULES_BY_BASE: dict[str, list[_Rule]] = {
         _Rule("dir_flip",    "추세 전환",           _seven_flip),
         _Rule("poc_above",   "매물대",              _seven_poc),
         _Rule("fib_touch",   "피보나치 되돌림",     _seven_fib),
+    ],
+    "strategy_core": [
+        _Rule("core_combo",    "핵심 조합",   _core_combo),
+        _Rule("judge_verdict", "타점 판정",   _core_verdict),
+        _Rule("judge_stage",   "시그널 단계", _core_stage),
+        _Rule("breakout_line", "돌파선",      _core_breakout_line),
     ],
 }
 

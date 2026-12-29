@@ -7,7 +7,7 @@ OOS hold-out confluence 백테스트.
 구조:
   - 훈련 window: 1D 데이터 전체 중 처음 N-20 일 (파라미터 튜닝 already in-sample)
   - OOS hold-out: 마지막 20 거래일
-  - 각 OOS 날짜에서 5개 base 전략(1D) 스캔 → ticker별 등장 전략 수 집계
+  - 각 OOS 날짜에서 base 전략(1D) 스캔 → ticker별 등장 전략 수 집계
   - 진입가·손절가·목표가 기록 후 T+1~T+5 forward bars에서 exit 시뮬레이션
   - 결과: confluence bucket (1-전략 / 2-전략 / 3+-전략) 별 승률·평균PnL·PF 비교
 
@@ -30,10 +30,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core.strategy_base import ScanContext
 from strategies.strategy_one_d_v2 import StrategyOneDv2
-from strategies.strategy_two_cross_sectional_momentum import StrategyTwoCrossSectionalMomentum
-from strategies.strategy_three_trend_following import StrategyThreeTrendFollowing
-from strategies.strategy_four_pullback_ma import StrategyFourPullbackMa
-from strategies.strategy_five_bull_flag import StrategyFiveBullFlag
+from strategies.strategy_seven_cfi import StrategySevenCfi
+from strategies.strategy_six_channel_grid import StrategySixChannelGrid
 
 logging.basicConfig(level=logging.WARNING)
 CACHE_ROOT = Path(".cache")
@@ -43,13 +41,11 @@ TOP_N = 30         # 전략당 상위 N 후보
 MIN_BARS = 30      # 최소 데이터 봉 수
 
 
-# 5개 base 전략 (1D 전용 — TF 변형 제외)
+# base 전략 (1D 전용 — TF 변형 제외)
 STRATEGIES = [
     StrategyOneDv2(timeframe="1D"),
-    StrategyTwoCrossSectionalMomentum(timeframe="1D"),
-    StrategyThreeTrendFollowing(timeframe="1D"),
-    StrategyFourPullbackMa(timeframe="1D"),
-    StrategyFiveBullFlag(timeframe="1D"),
+    StrategySixChannelGrid(timeframe="1D"),  # 80봉 이상 필요
+    StrategySevenCfi(timeframe="1D"),        # 215봉 이상 필요
 ]
 
 

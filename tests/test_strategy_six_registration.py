@@ -41,27 +41,15 @@ def test_registry_에_주봉_변형이_등록된다():
     assert REGISTRY[SID_W]().timeframe == "1W"
 
 
-def test_strategy_performance_canonical_key():
-    from core.strategy_performance import STRATEGY_DEFINITIONS, canonical_strategy_key
-    assert canonical_strategy_key(SID, "1D") == "strategy_six"
-    assert STRATEGY_DEFINITIONS["strategy_six"]["label"] == "Strategy Six"
-
-
 def test_holding_recommender_백테스트_키():
     from output.holding_recommender import _BACKTEST_STRATEGY_KEYS, canonical_holding_strategy
     assert canonical_holding_strategy(SID, "1D") == "S6_ChannelGrid"
     assert "S6_ChannelGrid" in _BACKTEST_STRATEGY_KEYS
 
 
-def test_성과_차트_세_맵에_등록된다():
-    tsx = (ROOT / "signal-web/src/components/StrategyPerformanceChart.tsx").read_text()
-    assert "'strategy_six'," in tsx                      # STRATEGY_ORDER
-    assert tsx.count("strategy_six:") >= 2               # STRATEGY_COLORS + FALLBACK_LABELS
-
-
 def test_wf_factory_와_compare_목록():
     from scripts.wf_strategy_compare import STRATEGIES
-    from scripts.wf_validate_s2_to_s5 import _s6_factory
+    from scripts.wf_common import _s6_factory
     strat = _s6_factory({"touch_atr_mult": 0.4})
     assert strat.name == SID and strat.config.touch_atr_mult == 0.4
     assert ("S6_ChannelGrid", _s6_factory) in STRATEGIES

@@ -1,6 +1,6 @@
-"""scripts/wf_strategy_compare.py — 7 전략 default config OOS 수익률 비교.
+"""scripts/wf_strategy_compare.py — 전략 1·6·7 default config OOS 수익률 비교.
 
-본 세션의 BarTracker scan_adapter 를 사용해 S1~S7 의 default config 를 같은
+본 세션의 BarTracker scan_adapter 를 사용해 S1·S6·S7 의 default config 를 같은
 9 OOS 윈도우에서 동일 조건으로 평가. 표 형식 출력.
 
 사용:
@@ -28,11 +28,7 @@ from backtest_engine.walk_forward import (  # noqa: E402
     _generate_windows,
 )
 from core.decision.per_ticker_regime import build_regime_grid  # noqa: E402
-from scripts.wf_validate_s2_to_s5 import (  # noqa: E402
-    _s2_factory,
-    _s3_factory,
-    _s4_factory,
-    _s5_factory,
+from scripts.wf_common import (  # noqa: E402
     _s6_factory,
     _s7_factory,
     load_history,
@@ -51,10 +47,6 @@ def _s1_factory(_params: dict):
 
 STRATEGIES = [
     ("S1_MeanReversion", _s1_factory),
-    ("S2_CrossSectional", _s2_factory),
-    ("S3_TrendFollowing", _s3_factory),
-    ("S4_PullbackMA",     _s4_factory),
-    ("S5_BullFlag",       _s5_factory),
     ("S6_ChannelGrid",    _s6_factory),
     ("S7_CfiReversal",    _s7_factory),
 ]
@@ -145,7 +137,7 @@ def evaluate_strategy(
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="5 전략 default WF OOS 비교")
+    parser = argparse.ArgumentParser(description="전략 1·6·7 default WF OOS 비교")
     parser.add_argument("--cache-root", default=".cache_wf")
     parser.add_argument("--start-date", default="2025-05-19")
     parser.add_argument("--end-date", default="2026-05-19")

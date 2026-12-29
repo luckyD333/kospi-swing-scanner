@@ -17,7 +17,7 @@ def test_apply_max_guard_가_EXCLUDE_후보를_제거한다():
     from core.runner import _apply_max_guard
 
     cand = Candidate(
-        ticker="000001", name="급등주", strategy="strategy_three_trend_following",
+        ticker="000001", name="급등주", strategy="strategy_six_channel_grid",
         signal_date=pd.Timestamp("2026-06-07"), score=500.0,
         entry_price=126.0, stop_loss=120.0, target_1=130.0, target_2=135.0,
     )
@@ -31,7 +31,7 @@ def test_apply_max_guard_가_PENALTY_시_score_절반():
     from core.runner import _apply_max_guard
 
     cand = Candidate(
-        ticker="000002", name="준급등주", strategy="strategy_four_pullback_ma",
+        ticker="000002", name="준급등주", strategy="strategy_seven_cfi",
         signal_date=pd.Timestamp("2026-06-07"), score=500.0,
         entry_price=120.0, stop_loss=115.0, target_1=124.0, target_2=128.0,
     )

@@ -117,7 +117,7 @@ def _collect_must_have(input_fn: InputFn, output_fn: OutputFn) -> list[str]:
         "⚠ 메트릭 결측 처리:\n"
         "  - 일반 조건 ('per<30'): 메트릭 결측 시 *탈락*\n"
         "  - 옵션 조건 ('?per<30', '?' prefix): 메트릭 결측 시 *조건 skip*\n"
-        "  → 전략별로 안 만드는 메트릭(예: momentum_pct는 strategy_two만 생성)은\n"
+        "  → 전략별로 안 만드는 메트릭(예: channel_width는 strategy_six만 생성)은\n"
         "    '?' prefix 권장. 그래야 다른 전략 후보가 부당 탈락 안 해요.\n"
     )
     must_have: list[str] = []

@@ -57,9 +57,10 @@ def test_output_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert set(stock) == {
         "code", "name", "market", "price", "pct_change", "volume_rank", "market_cap_rank", "score", "verdict",
         "stage", "stage_name", "stage_sub", "matched", "unknown", "votes24", "masters", "plan", "checklist",
-        "supports", "resistances", "exclusions", "judges", "base_date", "intraday_excluded", "bars_source",
-        "missing_inputs",
+        "supports", "resistances", "breakout_line", "exclusions", "judges", "base_date", "intraday_excluded",
+        "bars_source", "missing_inputs",
     }
+    assert stock["breakout_line"] is None or stock["breakout_line"] > 0
     assert (stock["name"], stock["market"], stock["price"], stock["pct_change"]) == ("가나", "KOSPI", 10_000, -0.35)
     assert (stock["base_date"], stock["missing_inputs"]) == ("2026-12-28", [])
     assert {"K17", "K49"} <= set(stock["matched"])  # 정배열, 자사주 취득 공시
@@ -165,3 +166,10 @@ def test_votes_always_sum_to_24() -> None:
     verdicts = ["매수", "중립", "매도 근거 약함", "매도", "판단 유보", "과다"]
     votes = build_judge.count_votes(SimpleNamespace(verdict=v) for v in verdicts)
     assert votes == {"buy": 1, "neutral": 2, "sell": 1, "hold": 2}
+
+
+@pytest.mark.parametrize("now,expected", [(INTRADAY, False), (AFTER_CLOSE, True)])
+def test_confirmed_kospi(monkeypatch, tmp_path, now, expected):
+    _, path = _run(monkeypatch, tmp_path, FakeNaver(STOCKS), now)
+    cache = _load(path.parent / "judge_cache/KOSPI.json")
+    assert cache and ("20261228" in cache) == expected

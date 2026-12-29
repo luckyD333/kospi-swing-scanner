@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 서비스 전체 배포 스크립트.
-# 실행 순서: git pull -> collect.py -> cli.py -> build_judge.py -> signal-web build -> api/web restart.
+# 실행 순서: git pull -> collect.py -> build_judge.py -> cli.py -> signal-web build -> api/web restart.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -75,34 +75,31 @@ else
   log "Python 의존성 설치 건너뜀 (PIP_INSTALL=0)"
 fi
 
-log "시장 데이터 수집"
-read -r -a TF_ARGS <<< "$COLLECT_TIMEFRAMES"
-COLLECT_CMD=(
-  "$VENV_PYTHON" scripts/collect.py
-  --market "$MARKET"
-  --cache-root "$CACHE_ROOT"
-  --timeframes "${TF_ARGS[@]}"
-)
-if [[ "$COLLECT_NO_SMART_SKIP" == "1" ]]; then
-  COLLECT_CMD+=(--no-smart-skip)
-fi
-"${COLLECT_CMD[@]}"
+(
+  flock 9
+  log "시장 데이터 수집"
+  read -r -a TF_ARGS <<< "$COLLECT_TIMEFRAMES"
+  COLLECT_CMD=(
+    "$VENV_PYTHON" scripts/collect.py
+    --market "$MARKET"
+    --cache-root "$CACHE_ROOT"
+    --timeframes "${TF_ARGS[@]}"
+  )
+  if [[ "$COLLECT_NO_SMART_SKIP" == "1" ]]; then
+    COLLECT_CMD+=(--no-smart-skip)
+  fi
+  "${COLLECT_CMD[@]}"
 
-log "signals.json 생성"
-"$VENV_PYTHON" cli.py \
-  --strategy all \
-  --cache-root "$CACHE_ROOT" \
-  --output-dir "$OUTPUT_DIR" \
-  --format signals_ui
+  log "judge_screen.json 생성"
+  "$VENV_PYTHON" scripts/build_judge.py --data-dir "$OUTPUT_DIR" --cache-root "$CACHE_ROOT" || log "WARNING: 판정 실패, 스캔 계속"
 
-log "최근 6개월 전략 성과 생성"
-"$VENV_PYTHON" scripts/aggregate_strategy_performance.py \
-  --data-dir "$OUTPUT_DIR" \
-  --cache-root "$CACHE_ROOT" \
-  --output "$OUTPUT_DIR/strategy_performance.json"
-
-log "스크리너 판정 결과 생성"
-"$VENV_PYTHON" scripts/build_judge.py --data-dir "$OUTPUT_DIR" --cache-root "$CACHE_ROOT"
+  log "signals.json 생성"
+  JUDGE_SCREEN_PATH="$OUTPUT_DIR/judge_screen.json" "$VENV_PYTHON" cli.py \
+    --strategy all \
+    --cache-root "$CACHE_ROOT" \
+    --output-dir "$OUTPUT_DIR" \
+    --format signals_ui
+) 9>/tmp/kospi-scanner.lock
 
 log "signal-web 의존성/빌드"
 pushd signal-web >/dev/null

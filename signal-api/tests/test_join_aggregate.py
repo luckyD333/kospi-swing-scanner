@@ -20,9 +20,9 @@ def fixture_486290_entries():
             "live_quote": {"current_price": 11300, "change_pct": 1.5, "volume": 100000},
             "external_links": {"href": "https://example.com"},
             "strategy": {
-                "id": "strategy_two_1h",
-                "label": "STRATEGY TWO",
-                "category": "MOMENTUM",
+                "id": "strategy_one_1h_v2",
+                "label": "STRATEGY ONE",
+                "category": "MEAN REVERSION",
                 "timeframe": "1h",
             },
             "trade_plan": {"entry": 11300, "stop": 11000, "target_1": 11600, "target_2": 12000},
@@ -51,10 +51,10 @@ def fixture_486290_entries():
             "live_quote": {"current_price": 11300, "change_pct": 1.5, "volume": 100000},
             "external_links": {"href": "https://example.com"},
             "strategy": {
-                "id": "strategy_four_pullback_ma_1h",
-                "label": "STRATEGY FOUR",
-                "category": "PULLBACK",
-                "timeframe": "1h",
+                "id": "strategy_six_channel_grid",
+                "label": "STRATEGY SIX",
+                "category": "CHANNEL GRID",
+                "timeframe": "1D",
             },
             "trade_plan": {"entry": 11280, "stop": 11150, "target_1": 11500, "target_2": 11800},
             "ranking": {
@@ -202,9 +202,9 @@ def test_aggregate_entries_for_ticker_multi_strategy(fixture_486290_entries):
     assert "matches" in result
     assert len(result["matches"]) == 2  # all 제외
 
-    # 첫 번째 match (strategy_two)
+    # 첫 번째 match (strategy_one)
     match_0 = result["matches"][0]
-    assert match_0["strategy"]["id"] == "strategy_two_1h"
+    assert match_0["strategy"]["id"] == "strategy_one_1h_v2"
     assert match_0["signal_strength"] == 84.6
     assert match_0["opportunity_score"] == 44.6
     assert isinstance(match_0["opportunity_factors"], list)
@@ -212,9 +212,9 @@ def test_aggregate_entries_for_ticker_multi_strategy(fixture_486290_entries):
     assert match_0["setup_score"] == 65
     assert match_0["setup_reasons"] == ["1h position ≥ 0.6", "fresh signal"]
 
-    # 두 번째 match (strategy_four)
+    # 두 번째 match (strategy_six)
     match_1 = result["matches"][1]
-    assert match_1["strategy"]["id"] == "strategy_four_pullback_ma_1h"
+    assert match_1["strategy"]["id"] == "strategy_six_channel_grid"
     assert match_1["signal_strength"] == 67.3
     assert match_1["opportunity_score"] == 32.1
     assert match_1["trade_plan"]["entry"] == 11280
@@ -307,15 +307,15 @@ def test_aggregate_entries_passes_signal_components():
             "live_quote": {"current_price": 71000},
             "external_links": {},
             "strategy": {
-                "id": "strategy_three_trend_following",
-                "label": "STRATEGY THREE",
-                "category": "TREND FOLLOWING",
+                "id": "strategy_seven_cfi",
+                "label": "STRATEGY SEVEN",
+                "category": "CFI REVERSAL",
                 "timeframe": "1D",
             },
             "trade_plan": {"entry": 71000, "stop": 69500, "target_1": 73000, "target_2": 75000},
             "ranking": {"score": 65.0, "signal_strength": 60.0, "decision": {"final_score": 65.0}},
             "signal_components": [
-                {"key": "donchian_breakout", "label": "Donchian 20일 돌파", "status": "ok", "value": "+2.40%"},
+                {"key": "channel_breakout", "label": "채널 상단 돌파", "status": "ok", "value": "+2.40%"},
                 {"key": "volume_surge", "label": "거래량 동반", "status": "warn", "value": "1.1x"},
             ],
             "signal_date": "2026-05-08T15:30:00+09:00",
@@ -334,9 +334,9 @@ def test_aggregate_entries_passes_signal_components():
         {"key": "double_bottom", "label": "쌍바닥", "status": "ok", "value": None},
     ]
 
-    assert matches[1]["strategy"]["id"] == "strategy_three_trend_following"
+    assert matches[1]["strategy"]["id"] == "strategy_seven_cfi"
     assert {c["key"] for c in matches[1]["signal_components"]} == {
-        "donchian_breakout", "volume_surge",
+        "channel_breakout", "volume_surge",
     }
 
 

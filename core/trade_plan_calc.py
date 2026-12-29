@@ -8,7 +8,7 @@
   - target_2 = entry + r_target_2 × R
 
 전략별 base k/r 은 STRATEGY_PARAMS 단일 module constant 에서 lookup. r1/r2/_d_v2/_1h
-등 variant 는 resolve_base_strategy_id() 의 regex 로 base 5 키에 매핑.
+등 variant 는 resolve_base_strategy_id() 의 regex 로 base 4 키에 매핑.
 
 운영 retune: STRATEGY_PARAMS 의 base_k_stop 값을 walk-forward 결과로 직접 수정.
 """
@@ -42,33 +42,33 @@ class TradePlanResult:
     atr_14: float
 
 
-# 단일 위치 base k/r 테이블 — retune 시 여기 6 줄만 수정.
+# 단일 위치 base k/r 테이블 — retune 시 여기만 수정.
 # base_k_stop 은 경험치 초기값 (백테스트 근거 없음). 운영 1주 후 walk-forward retune 예정.
 STRATEGY_PARAMS: dict[str, TradePlanParams] = {
-    "strategy_five":  TradePlanParams(base_k_stop=1.5, r_target_1=1.0, r_target_2=3.0),
-    "strategy_three": TradePlanParams(base_k_stop=1.8, r_target_1=1.0, r_target_2=2.5),
-    "strategy_four":  TradePlanParams(base_k_stop=1.8, r_target_1=1.0, r_target_2=2.5),
     "strategy_one":   TradePlanParams(base_k_stop=1.6, r_target_1=1.0, r_target_2=3.0),
-    "strategy_two":   TradePlanParams(base_k_stop=2.0, r_target_1=1.0, r_target_2=2.0),
     # strategy_six 는 목표가가 선 값이라 apply_dynamic_trade_plan 을 호출하지 않는다.
-    # REGISTRY↔STRATEGY_PARAMS 동기 테스트를 위해 S3 값으로 등록만 한다.
+    # REGISTRY↔STRATEGY_PARAMS 동기 테스트를 위해 추세 계열 값으로 등록만 한다.
     "strategy_six":   TradePlanParams(base_k_stop=1.8, r_target_1=1.0, r_target_2=2.5),
-    # strategy_seven 은 추적 손절선 tsl 을 support_floor 로 넘긴다. 추세 계열이라 S3 값 사용.
+    # strategy_seven 은 추적 손절선 tsl 을 support_floor 로 넘긴다. 추세 계열 값 사용.
     "strategy_seven": TradePlanParams(base_k_stop=1.8, r_target_1=1.0, r_target_2=2.5),
+    # strategy_core(핵심 조합)는 -4%/+8% 고정 청산이라 apply_dynamic_trade_plan 이 건너뛴다.
+    # 등록 동기용이며 목표 비율만 고정 청산과 같은 2R 로 맞춘다.
+    "strategy_core":  TradePlanParams(base_k_stop=1.8, r_target_1=2.0, r_target_2=2.0),
 }
 
-# REGISTRY 의 strategy_id (예: strategy_one_d_v2_r1, strategy_two_1h,
-# strategy_five_bull_flag_1h) 에서 base 7 키 (strategy_one ~ strategy_seven) 추출.
-_BASE_STRATEGY_RE = re.compile(r"^(strategy_(?:one|two|three|four|five|six|seven))(?:_.*)?$")
+# REGISTRY 의 strategy_id (예: strategy_one_d_v2_r1, strategy_six_channel_grid_w)
+# 에서 base 4 키 (strategy_one / strategy_six / strategy_seven / strategy_core) 추출.
+_BASE_STRATEGY_RE = re.compile(r"^(strategy_(?:one|six|seven|core))(?:_.*)?$")
 
 
 def resolve_base_strategy_id(strategy_id: str) -> str:
-    """REGISTRY full strategy_id → base 5 키 (strategy_one/two/three/four/five).
+    """REGISTRY full strategy_id → base 4 키 (strategy_one/six/seven/core).
 
     예:
       strategy_one_d_v2_r1 → strategy_one
-      strategy_two_1h → strategy_two
-      strategy_five_bull_flag_1h → strategy_five
+      strategy_six_channel_grid_w → strategy_six
+      strategy_seven_cfi → strategy_seven
+      strategy_core_r1 → strategy_core
 
     매칭 실패 시 KeyError (REGISTRY 와 STRATEGY_PARAMS 동기 깨짐 신호).
     """
@@ -93,7 +93,7 @@ def compute_trade_plan(
     Args:
       entry: 진입가 (>0)
       atr_14: ATR(14) — 종목 변동성 단위
-      strategy_id: REGISTRY 의 full id (resolver 가 base 5 키로 매핑)
+      strategy_id: REGISTRY 의 full id (resolver 가 base 4 키로 매핑)
       score_percentile: 0~1 신호 강도 percentile (intra-strategy). clamp 됨.
       support_floor: 차트 지지선 (있으면 max(stop, support_floor) 로 stop 의 최저점 보장)
 

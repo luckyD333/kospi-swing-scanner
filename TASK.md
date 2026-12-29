@@ -99,3 +99,13 @@ v4 완료 후 진행. 확정 결정:
 - 신호 초과 시 점수순 선정, 보유 중 재신호 무시.
 - 성과 페이지: 계좌별 자산 곡선·누적 수익률·MDD·승률·보유·거래 내역·KOSPI 벤치마크·기간 선택(1/3개월/전체).
 - 시작: 배포 다음 거래일 8계좌 동시, 리셋 기능 없음.
+
+## v6 (2026-12-29, grill-me 확정): 시황·뉴스 페이지 /market
+v5 완료 후 진행. 확정 결정:
+- POST /api/muse-market 수신 API + /market 페이지 신설, /judge 상단에 최신 시황 제목 링크.
+- 포맷 공통: 마크다운 본문 + 메타데이터(generated_at, source, kind=premarket|intraday|close, title, body_markdown, news_items[{title,url}] dedup용). 토큰은 최종10과 공용 X-Muse-Token.
+- 다른 앱: 매시 정각 전송(장전 브리핑/장중 증분), Muse 판정단 보고: 매시 30분으로 이동해 채팅 보고 병행 + 같은 포맷 전송. 최종10 전송 45분 유지.
+- 장중 증분: 보내는 쪽 신규 뉴스만 + 서버 제목·URL dedup.
+- 보유 종목 섹션은 보내는 쪽이 제외(공개 페이지). 마크다운 HTML 차단, 링크·표 허용.
+- 이력 최근 100건, 날짜 그룹 표시.
+- 다른 앱용 가이드: docs/muse-market-guide.md (구현 시 스키마 문서와 함께 확정).

@@ -172,14 +172,14 @@ def test_weighted_ensemble_score_strategy_one_d_v2_alone():
 
 
 def test_weighted_ensemble_score_two_low_weight_strategies():
-    """strategy_two(1.0) + strategy_three(1.0) → score 2.0."""
+    """strategy_six(1.0) + strategy_seven(1.0) → score 2.0."""
     by_strat = {
-        "strategy_two": [_cand("005930")],
-        "strategy_three": [_cand("005930")],
+        "strategy_six": [_cand("005930")],
+        "strategy_seven": [_cand("005930")],
     }
     scores = compute_weighted_ensemble_score(
         by_strat,
-        {"strategy_two": 1.0, "strategy_three": 1.0},
+        {"strategy_six": 1.0, "strategy_seven": 1.0},
     )
     assert scores["005930"] == pytest.approx(2.0)
 
@@ -223,11 +223,11 @@ def _wc(strategy_weights_by_regime: dict) -> WeightConfig:
 def test_BEAR에서_인버스_ETF는_BULL행_가중치를_받는다():
     """인버스 자산은 약세장이 호황 — regime 반전행 적용 검증."""
     wc = _wc({
-        "BULL": {"strategy_three_trend_following": 1.4},
-        "BEAR": {"strategy_three_trend_following": 0.4},
+        "BULL": {"strategy_six_channel_grid": 1.4},
+        "BEAR": {"strategy_six_channel_grid": 0.4},
     })
     scores = compute_regime_aware_ensemble_score(
-        {"strategy_three_trend_following": [
+        {"strategy_six_channel_grid": [
             _cand("005930", name="삼성전자"),
             _cand("114800", name="KODEX 인버스"),
         ]},
@@ -240,7 +240,7 @@ def test_BEAR에서_인버스_ETF는_BULL행_가중치를_받는다():
 def test_regime_None이면_인버스도_기존_동작():
     wc = _wc({})
     scores = compute_regime_aware_ensemble_score(
-        {"strategy_three_trend_following": [_cand("114800", name="KODEX 인버스")]},
+        {"strategy_six_channel_grid": [_cand("114800", name="KODEX 인버스")]},
         wc, regime=None, fng_label=None,
     )
     assert scores["114800"] == pytest.approx(1.0)

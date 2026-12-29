@@ -67,16 +67,16 @@ def _make_scan_results(scan_root: Path, target_date: str = "20260502") -> None:
              per=20.0, roe=20.0),
     ])))
 
-    # 전략 2: 005930 (교집합), 035720
-    s2_path = s1_dir / "scan_strategy_two.json"
-    s2_path.write_text(json.dumps(make_payload(
-        "strategy_two_cross_sectional_momentum",
+    # 전략 6: 005930 (교집합), 035720
+    s6_path = s1_dir / "scan_strategy_six.json"
+    s6_path.write_text(json.dumps(make_payload(
+        "strategy_six_channel_grid",
         [
             cand(1, "005930", "삼성전자", 900.0,
-                 strategy="strategy_two_cross_sectional_momentum",
+                 strategy="strategy_six_channel_grid",
                  per=15.0, roe=15.0),
             cand(2, "035720", "카카오", 650.0,
-                 strategy="strategy_two_cross_sectional_momentum",
+                 strategy="strategy_six_channel_grid",
                  per=30.0, roe=5.0),
         ],
     )))
@@ -88,9 +88,9 @@ def _make_scan_results(scan_root: Path, target_date: str = "20260502") -> None:
             "formats": ["json"],
             "generated_at": datetime.now(timezone.utc).isoformat(),
         },
-        "strategy_two_cross_sectional_momentum__1D": {
+        "strategy_six_channel_grid__1D": {
             "date": target_date,
-            "latest_file": f"{target_date}/1D/scan_strategy_two.json",
+            "latest_file": f"{target_date}/1D/scan_strategy_six.json",
             "formats": ["json"],
             "generated_at": datetime.now(timezone.utc).isoformat(),
         },
@@ -119,7 +119,7 @@ def test_load_candidates_from_manifest(tmp_path):
     _make_scan_results(scan_root)
     by_strategy = load_candidates_from_manifest(scan_root)
     assert "strategy_one_d_v2" in by_strategy
-    assert "strategy_two_cross_sectional_momentum" in by_strategy
+    assert "strategy_six_channel_grid" in by_strategy
     s1 = by_strategy["strategy_one_d_v2"]
     assert {c.ticker for c in s1} == {"005930", "000660"}
     # 펀더멘털 metadata 복원

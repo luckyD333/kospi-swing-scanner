@@ -124,7 +124,7 @@ def test_aggregate_entries_includes_scan_freshness_warning():
             "ticker": "001740",
             "name": "SK네트웍스",
             "asset_class": "EQUITY",
-            "strategy": {"id": "strategy_four_pullback_ma", "timeframe": "1D"},
+            "strategy": {"id": "strategy_six_channel_grid", "timeframe": "1D"},
             "trade_plan": {"entry": 7900, "stop": 7700, "target_1": 8140},
             "live_quote": {"current_price": 8750},
             "signal_date": "2026-05-15T13:30:00+09:00",

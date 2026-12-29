@@ -171,6 +171,10 @@ class OhlcvCache:
         self._fetch_count = 0
         self._hit_count = 0
 
+    def read_cached(self, ticker: str, timeframe: str = "1D") -> pd.DataFrame:
+        """마감 배치용. 캐시 누락 시 외부 조회를 하지 않는다."""
+        return self._disk.read(ticker, timeframe) if self._disk else pd.DataFrame()
+
     def get_or_fetch(
         self,
         ticker: str,

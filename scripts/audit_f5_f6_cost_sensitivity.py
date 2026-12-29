@@ -1,7 +1,7 @@
 """
 audit_f5_f6_cost_sensitivity.py — 감사 F5/F6 후속: 비용·갭상승 체결 민감도 표 (§13-3).
 
-5전략 default config 를 9 OOS 윈도우에서 scan 1회 수집(per-trade gross·gap%) 후,
+전략별 default config 를 9 OOS 윈도우에서 scan 1회 수집(per-trade gross·gap%) 후,
 비용·갭 제한 시나리오를 후처리로 적용한다. 청산은 BarTracker (stop/target 반영).
 
 시나리오:
@@ -33,8 +33,8 @@ from backtest_engine.walk_forward import (  # noqa: E402
     _generate_windows,
 )
 from core.decision.per_ticker_regime import build_regime_grid  # noqa: E402
+from scripts.wf_common import load_history  # noqa: E402
 from scripts.wf_strategy_compare import STRATEGIES  # noqa: E402
-from scripts.wf_validate_s2_to_s5 import load_history  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +133,7 @@ def aggregate(trades: list[dict], cost: float, max_gap: float | None) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="5 전략 비용·갭 민감도 표 (감사 F5/F6)")
+    parser = argparse.ArgumentParser(description="전략별 비용·갭 민감도 표 (감사 F5/F6)")
     parser.add_argument("--cache-root", default=".cache_wf")
     parser.add_argument("--start-date", default="2025-05-19")
     parser.add_argument("--end-date", default="2026-05-19")

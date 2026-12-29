@@ -13,24 +13,16 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
 from core.strategy_base import Strategy
 
-from .strategy_four_pullback_ma import StrategyFourPullbackMa
-from .strategy_five_bull_flag import StrategyFiveBullFlag
+from . import strategy_core_combos  # noqa: F401  (autodiscover 는 import 오류를 삼키므로 명시 import 로 드러낸다)
 from .strategy_one_d_v2 import StrategyOneDv2, StrategyOneDv2Config
-from .strategy_three_trend_following import StrategyThreeTrendFollowing
-from .strategy_two_cross_sectional_momentum import (
-    StrategyTwoConfig,
-    StrategyTwoCrossSectionalMomentum,
-)
-from .strategy_six_channel_grid import StrategySixChannelGrid  # noqa: F401  (autodiscover 등록, 명시 import 로 순서 고정)
 from .strategy_seven_cfi import StrategySevenCfi  # noqa: F401  (autodiscover 등록, 명시 import 로 순서 고정)
-
-# strategy_two 운영 cfg — 2026-05-14 최적화: rsi_max 제거 (lookback=20, entry_percentile=0.80)
-_STRATEGY_TWO_CFG = StrategyTwoConfig(rsi_max=None, percentile_max=0.95)
+from .strategy_six_channel_grid import StrategySixChannelGrid
 
 # 등록된 전략. 키 = CLI 에서 노출되는 이름. 값 = 인자 없이 호출하면 Strategy 인스턴스 반환하는 factory.
 REGISTRY: dict[str, Callable[[], Strategy]] = {
@@ -81,18 +73,6 @@ REGISTRY: dict[str, Callable[[], Strategy]] = {
         timeframe="1h",
         name_suffix="_r2",
     ),
-    "strategy_two_cross_sectional_momentum": lambda: StrategyTwoCrossSectionalMomentum(
-        config=_STRATEGY_TWO_CFG, timeframe="1D",
-    ),
-    "strategy_two_1h": lambda: StrategyTwoCrossSectionalMomentum(
-        config=_STRATEGY_TWO_CFG, timeframe="1h",
-    ),
-    "strategy_three_trend_following": lambda: StrategyThreeTrendFollowing(timeframe="1D"),
-    "strategy_three_1h": lambda: StrategyThreeTrendFollowing(timeframe="1h"),
-    "strategy_four_pullback_ma":     lambda: StrategyFourPullbackMa(timeframe="1D"),
-    "strategy_four_pullback_ma_1h":  lambda: StrategyFourPullbackMa(timeframe="1h"),
-    "strategy_five_bull_flag":       lambda: StrategyFiveBullFlag(timeframe="1D"),
-    "strategy_five_bull_flag_1h":    lambda: StrategyFiveBullFlag(timeframe="1h"),
     "strategy_six_channel_grid_w": lambda: StrategySixChannelGrid(timeframe="1W"),
 }
 
@@ -111,6 +91,7 @@ def _autodiscover() -> None:
         try:
             module = importlib.import_module(module_name)
         except Exception:
+            logging.getLogger(__name__).warning("전략 모듈 로드 실패: %s", module_name, exc_info=True)
             continue
         for _, cls in inspect.getmembers(module, inspect.isclass):
             if cls.__module__ != module_name:
@@ -143,7 +124,7 @@ def register(factory: Callable[[], Strategy], name: str | None = None) -> Callab
     if not name:
         raise ValueError(f"strategy factory missing name (pass name= kwarg): {factory}")
     if not callable(factory):
-        raise ValueError(f"strategy factory must be callable: {factory}")
+        raise ValueError(f"strategy factory must be callable: {factory}")  # noqa: TRY004 - 기존 등록 API의 예외 유형 유지
     # 클래스 직접 등록 시 scan 메서드 필수 검증
     if isinstance(factory, type) and not hasattr(factory, "scan"):
         raise ValueError(f"strategy class missing scan method: {factory}")

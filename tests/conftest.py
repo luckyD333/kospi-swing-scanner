@@ -10,6 +10,12 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 
+@pytest.fixture(autouse=True)
+def _no_real_judge_screen(monkeypatch, tmp_path):
+    """개발 머신의 data/judge_screen.json 이 스캔 테스트의 유니버스와 신호를 바꾸지 않게 한다."""
+    monkeypatch.setenv("JUDGE_SCREEN_PATH", str(tmp_path / "no_judge_screen.json"))
+
+
 def pytest_configure(config):
     """커스텀 마커 등록 — 알 수 없는 마커 경고 회피."""
     config.addinivalue_line(

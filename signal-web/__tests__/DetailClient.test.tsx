@@ -57,14 +57,14 @@ describe('DetailClient - 다중 매칭 렌더링 데이터 구조', () => {
       potential_factors: [],
       matches: [
         {
-          strategy: { id: 'strategy_two_1h', label: 'STRATEGY TWO', timeframe: '1h' },
+          strategy: { id: 'strategy_one_1h_v2', label: 'STRATEGY ONE', timeframe: '1h' },
           signal_strength: 82,
           opportunity_score: 68,
           opportunity_factors: [],
           trade_plan: { entry: 41950, stop: 41000, target_1: 43200, target_2: 44500, rr_ratio: 1.32, rr_band: 'SWEET' },
         },
         {
-          strategy: { id: 'strategy_four_pullback_ma_1h', label: 'STRATEGY FOUR', timeframe: '1h' },
+          strategy: { id: 'strategy_six_channel_grid', label: 'STRATEGY SIX', timeframe: '1D' },
           signal_strength: 67,
           opportunity_score: 55,
           opportunity_factors: [],
@@ -77,8 +77,8 @@ describe('DetailClient - 다중 매칭 렌더링 데이터 구조', () => {
 
     // matches 2개 확인
     expect(detail.matches).toHaveLength(2);
-    expect(detail.matches[0].strategy.label).toBe('전략 2');
-    expect(detail.matches[1].strategy.label).toBe('전략 4');
+    expect(detail.matches[0].strategy.label).toBe('전략 1');
+    expect(detail.matches[1].strategy.label).toBe('전략 6');
     expect(detail.matches[0].signalStrength).toBe(82);
     expect(detail.matches[1].signalStrength).toBe(67);
     expect(detail.opportunityScore).toBe(68);

@@ -1,7 +1,7 @@
 """
 wf_validate_gap_filter.py — 갭상승 진입 필터 (max_entry_gap_pct) WF 검증.
 
-감사 F6 후속 측정(audit_f5_f6_cost_sensitivity)에서 갭>+3% skip 이 S2/S3/S4 를
+감사 F6 후속 측정(audit_f5_f6_cost_sensitivity)에서 갭>+3% skip 이 당시 전략 다수를
 일관 개선하는 부수 발견 → 운영 반영 전 정식 WF 검증 (2026-05-14 단일 그리드 교훈).
 
 방법: per-trade(date·gross·gap%·bars) 전 기간 1회 수집 (BarTracker 청산, default
@@ -38,8 +38,8 @@ from backtest_engine.walk_forward import (  # noqa: E402
     _generate_windows,
 )
 from core.decision.per_ticker_regime import build_regime_grid  # noqa: E402
+from scripts.wf_common import load_history  # noqa: E402
 from scripts.wf_strategy_compare import STRATEGIES  # noqa: E402
-from scripts.wf_validate_s2_to_s5 import load_history  # noqa: E402
 
 logger = logging.getLogger(__name__)
 

@@ -419,7 +419,7 @@ def test_format_table_shows_fundamentals_in_top5_detail():
 def test_format_json_metrics_includes_strategy_specific_metadata():
     """전략별 고유 metadata(momentum_pct, channel_high 등)가 JSON metrics에 모두 포함."""
     cand = Candidate(
-        ticker="005930", name="삼성전자", strategy="strategy_two_cross_sectional_momentum",
+        ticker="005930", name="삼성전자", strategy="strategy_six_channel_grid",
         signal_date=pd.Timestamp("2026-05-01"),
         score=720.0, entry_price=70000.0, stop_loss=68000.0,
         target_1=72000.0, target_2=74000.0,
@@ -461,7 +461,7 @@ def test_format_json_metrics_includes_conditions_met():
 def test_format_csv_does_not_break_on_dynamic_metadata():
     """전략별 metadata가 있어도 CSV는 고정 컬럼만 유지 (extrasaction='ignore')."""
     cand = Candidate(
-        ticker="005930", name="삼성전자", strategy="strategy_three",
+        ticker="005930", name="삼성전자", strategy="strategy_seven",
         signal_date=pd.Timestamp("2026-05-01"),
         score=720.0, entry_price=70000.0, stop_loss=68000.0,
         target_1=72000.0, target_2=74000.0,

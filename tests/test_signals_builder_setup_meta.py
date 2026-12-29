@@ -15,8 +15,8 @@ def sample_signal_dict() -> dict:
         "name": "삼성전자",
         "name_en": "Samsung Electronics",
         "strategy": {
-            "id": "strategy_three_trend_following",
-            "label": "STRATEGY THREE",
+            "id": "strategy_six_channel_grid",
+            "label": "STRATEGY SIX",
             "category": "TREND_FOLLOWING",
             "timeframe": "1D",
         },
@@ -147,8 +147,8 @@ def test_setup_quality_to_signal_integration():
         "name": "삼성전자",
         "name_en": None,
         "strategy": {
-            "id": "strategy_three_trend_following",
-            "label": "STRATEGY THREE",
+            "id": "strategy_six_channel_grid",
+            "label": "STRATEGY SIX",
             "category": "TREND_FOLLOWING",
             "timeframe": "1D",
         },

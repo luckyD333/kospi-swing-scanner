@@ -360,29 +360,3 @@ class TestBuildSqueezeQueue:
         }
         queue = build_squeeze_queue(donchian_1d, donchian_1h, max_queue_size=20)
         assert len(queue) == 0
-
-
-class TestVolumeGuardrail:
-    """거래량 1.5× 가드레일 회귀 (전략별 단위 테스트에서 검증)."""
-
-    def test_volume_guardrail_blocks_low_volume(self):
-        """vol_today < avg_vol_20 × 1.5 → 후보 제외.
-
-        이 테스트는 strategy_two_unit / strategy_three_unit 등에서
-        fixture 거래량을 보정할 때 검증됨.
-        """
-        # 전략 단위 테스트에서 거래량 fixture 확인하는 로직
-        # 여기서는 guardrail 적용 후 strategy별 테스트에서 회귀 검증
-        pass
-
-
-class TestWidthPercentileGuardrail:
-    """변동성 큰 시장 페널티: width_percentile_60 > 0.85 → score ×0.7."""
-
-    def test_width_percentile_penalty_applies(self):
-        """이 테스트는 각 strategy 파일에서 점수 계산 후 검증.
-
-        예: strategy_two_cross_sectional_momentum.py 에서
-        width_percentile_60 > 0.85 인 종목의 score 가 0.7배로 감점되는지.
-        """
-        pass

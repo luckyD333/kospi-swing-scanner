@@ -107,7 +107,7 @@ def test_summary_json_includes_funnel_and_strategies():
         candidates_by_strategy={
             "strategy_one_d_v2": [],
         },
-        errors={"strategy_two_cs_momentum": "KeyError('rsi')"},
+        errors={"strategy_six_channel_grid": "KeyError('rsi')"},
         funnel_stats={
             "universe_size": 100,
             "fetch_success": 80,

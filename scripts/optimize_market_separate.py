@@ -169,21 +169,20 @@ def write_report(run_dir: Path, kospi: dict, kosdaq: dict):
         lines.append(f"- Default OOS: PF={d['pf']:.2f}, win={d['win_rate']:.1%}, "
                      f"max DD={d['max_dd']:.1f}%, trades={d['n']}")
         lines.append("\n### Top-5 OOS\n")
-        lines.append("| Rank | top_n | penalty | s1 | s2 | s3 | s4 | s5 | PF | win% | DD | DSR | 게이트 |")
-        lines.append("|------|-------|---------|----|----|----|----|----|-----|------|-----|-----|--------|")
+        lines.append("| Rank | top_n | s1 | PF | win% | DD | DSR | 게이트 |")
+        lines.append("|------|-------|----|-----|------|-----|-----|--------|")
         for r in s["top5"]:
             c = r["config"]
             m = r["oos_metrics"]
             gate = "✓" if r["gate"]["passed"] else "✗"
-            lines.append(f"| {r['rank']} | {c['top_n']} | {c['confluence_penalty']:.2f} | "
-                         f"{c['w_s1']:.1f} | {c['w_s2']:.1f} | {c['w_s3']:.1f} | {c['w_s4']:.1f} | {c['w_s5']:.1f} | "
+            lines.append(f"| {r['rank']} | {c['top_n']} | "
+                         f"{c['w_s1']:.1f} | "
                          f"{m['pf']:.2f} | {m['win_rate']:.1%} | {m['max_dd']:.1f}% | {r['dsr']:.2f} | {gate} |")
         # 전략 가중치 평균
         ws_avg = {k: sum(r["config"][k] for r in s["top5"]) / len(s["top5"])
-                  for k in ["w_s1", "w_s2", "w_s3", "w_s4", "w_s5"]}
+                  for k in ["w_s1"]}
         lines.append("\n### 평균 strategy weights\n")
-        lines.append(f"- s1={ws_avg['w_s1']:.2f}, s2={ws_avg['w_s2']:.2f}, "
-                     f"s3={ws_avg['w_s3']:.2f}, s4={ws_avg['w_s4']:.2f}, s5={ws_avg['w_s5']:.2f}")
+        lines.append(f"- s1={ws_avg['w_s1']:.2f}")
         accepted = sum(1 for r in s["top5"] if r["gate"]["passed"])
         lines.append(f"- 채택: {accepted} / {len(s['top5'])}\n")
 
@@ -191,12 +190,12 @@ def write_report(run_dir: Path, kospi: dict, kosdaq: dict):
     lines.append("## 시장 간 비교\n")
     if not (kospi.get("skipped") or kosdaq.get("skipped")):
         kp_ws = {k: sum(r["config"][k] for r in kospi["top5"]) / len(kospi["top5"])
-                 for k in ["w_s1", "w_s2", "w_s3", "w_s4", "w_s5"]}
+                 for k in ["w_s1"]}
         kd_ws = {k: sum(r["config"][k] for r in kosdaq["top5"]) / len(kosdaq["top5"])
-                 for k in ["w_s1", "w_s2", "w_s3", "w_s4", "w_s5"]}
+                 for k in ["w_s1"]}
         lines.append("| Strategy | KOSPI avg w | KOSDAQ avg w | 차이 |")
         lines.append("|----------|-------------|--------------|------|")
-        for k in ["w_s1", "w_s2", "w_s3", "w_s4", "w_s5"]:
+        for k in ["w_s1"]:
             diff = kp_ws[k] - kd_ws[k]
             lines.append(f"| {k.upper()} | {kp_ws[k]:.2f} | {kd_ws[k]:.2f} | {diff:+.2f} |")
 

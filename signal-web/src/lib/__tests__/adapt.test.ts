@@ -182,7 +182,7 @@ describe('adaptDetailV2 — signal_components', () => {
       ...baseRaw,
       matches: [
         {
-          strategy: { id: 'strategy_two', label: 'TWO', timeframe: '1D' },
+          strategy: { id: 'strategy_six', label: 'SIX', timeframe: '1D' },
           signal_strength: 50,
           opportunity_score: 40,
           opportunity_factors: [],

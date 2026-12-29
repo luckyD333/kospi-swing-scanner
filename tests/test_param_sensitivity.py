@@ -18,7 +18,6 @@
 
 스코프 (Phase 5 step A):
   Strategy 1 (StrategyD) 핵심 4개 파라미터.
-  S2~S5 sensitivity 는 후속 PR.
 """
 from __future__ import annotations
 

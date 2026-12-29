@@ -519,7 +519,7 @@ def _handle_signals_ui_format(args, result) -> int:
         except Exception as e:
             logger.warning(f"ranking 보고서 생성 실패 (생략): {e}")
 
-    return 0
+    return int(bool(result.errors))
 
 
 def main(argv: list[str] | None = None) -> int:

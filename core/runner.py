@@ -24,18 +24,20 @@ from typing import Any
 
 import pandas as pd
 
-from .dates import latest_business_day
-
 from .cache.ohlcv_disk import OhlcvDiskCache
 from .cache.resampler import resample_to
 from .data_fetch import DataClient, OhlcvCache
 from .data_sources.naver import naver_detail_url
+from .dates import latest_business_day
 from .decision.atr_volatility import bucket_atr, compute_atr_pct
-from .decision.factors.liquidity import compute_liquidity_score as _compute_liquidity_score
+from .decision.factors.liquidity import (
+    compute_liquidity_score as _compute_liquidity_score,
+)
 from .decision.factors.momentum_3m import compute_momentum_3m as _compute_momentum_3m
-from .decision.product_type import ProductType, is_inverse_product_name
 from .decision.max_filter import MaxFilterConfig, evaluate_surge
+from .decision.product_type import ProductType, is_inverse_product_name
 from .decision.tradability_filter import enrich_metadata as _enrich_tradability
+from .judge_screen_file import judge_universe, load_judge_screen
 from .strategy_base import Candidate, ScanContext, Strategy
 from .universe import UniverseFilter, build_universe
 
@@ -59,9 +61,8 @@ def _apply_max_guard(cand, ohlcv_1d, cfg=_MAX_FILTER_CFG) -> bool:
 
 
 # 추세 추종 전략군 — 인버스 상품은 기초 지수와 반대로 움직여 진입 논리와 충돌한다.
-# 2026-09-16 측정: 전략 4 의 인버스 8건 평균 -4.31%, 승률 25%.
-_INVERSE_EXCLUDED_FAMILIES = ("strategy_three", "strategy_four", "strategy_five",
-                              "strategy_six", "strategy_seven")
+# 핵심 조합은 주식만 판정하므로 인버스가 들어올 일이 없지만 같은 규칙을 명시해 둔다.
+_INVERSE_EXCLUDED_FAMILIES = ("strategy_six", "strategy_seven", "strategy_core")
 
 # 1D/1W 창 확장(600일)과 무관하게 분봉 읽기 창은 120일 유지 (종전 lookback_days(90)+30 과 동일값 보존)
 _MINUTE_LOOKBACK_DAYS = 120
@@ -120,6 +121,7 @@ class RunnerConfig:
     min_etf_volatility_pct: float = 0.5
     timeframes: list[str] = field(default_factory=lambda: ["1D"])
     cache_root: Path | None = None  # 주어지면 .cache/ohlcv/ 디스크 영속
+    judge_screen_path: Path | None = None  # None 이면 환경변수 JUDGE_SCREEN_PATH 또는 data/judge_screen.json
 
 
 @dataclass
@@ -194,9 +196,16 @@ class ScanRunner:
                         f"(score={regime_data.get('current_score')})"
                     )
             except Exception as e:
-                logger.debug(f"시장 국면 로드 실패: {e}")
+                logger.debug(f"시장 국면 로드 실패: {e}", exc_info=True)
 
         # 1) 유니버스 필터 (TF 무관 1회)
+        # 스캔 대상을 판정 유니버스(거래량 500 ∩ 시총 500)와의 교집합으로 제한한다. 판정 유니버스에는 ETF 가 없다.
+        # judge_screen.json 이 없거나 손상이면 기존 유니버스를 그대로 쓴다. 판정 배치 장애로
+        # 전략 1·6·7 신호까지 끊기지 않게 하기 위함이며, 경고 로그로만 알린다.
+        judge_screen = load_judge_screen(self.config.judge_screen_path, target_date=target_date)
+        judge_codes = judge_universe(judge_screen)
+        if judge_codes is None:
+            logger.warning("판정 유니버스 없음 → 기존 유니버스로 폴백 (500∩500 제한 미적용)")
         univ = build_universe(
             self.client,
             target_date,
@@ -207,6 +216,7 @@ class ScanRunner:
                 market=self.config.market,
                 max_universe_size=self.config.max_universe_size,
                 max_etf_size=self.config.max_etf_size,
+                allowed_codes=judge_codes,
             ),
         )
         logger.info(f"📊 유니버스: {len(univ.tickers)}종목")
@@ -245,7 +255,7 @@ class ScanRunner:
                 except Exception as e:
                     funnel["fetch_failed"] += 1
                     funnel["fetch_exceptions"][type(e).__name__] += 1
-                    logger.debug(f"  {ticker}/{tf} fetch 예외: {e}")
+                    logger.debug(f"  {ticker}/{tf} fetch 예외: {e}", exc_info=True)
                     continue
 
                 if df is None or df.empty:
@@ -302,8 +312,8 @@ class ScanRunner:
 
         # 3) Task 5a: Entry gate 용 Donchian 지표 빌드
         # 3a) 1d regime 분류 (전략별 게이트)
-        from core.decision.per_ticker_regime import build_per_ticker_regime_map
         from core.decision.donchian import compute_donchian
+        from core.decision.per_ticker_regime import build_per_ticker_regime_map
 
         ohlcv_1d = ohlcv_by_tf.get("1D", {})
         per_ticker_regime = build_per_ticker_regime_map(ohlcv_1d)
@@ -315,13 +325,7 @@ class ScanRunner:
             d_1h = compute_donchian(df_1h, timeframe="1h")
             donchian_1h_by_ticker[ticker] = d_1h
 
-        # 3b-2) 1D Donchian (strategy_two 변동성 가드레일용)
-        donchian_1d_by_ticker = {}
-        for ticker, df_1d in ohlcv_1d.items():
-            d_1d = compute_donchian(df_1d, timeframe="1d")
-            donchian_1d_by_ticker[ticker] = d_1d
-
-        # 3b-3) ATR% universe 분포 — holding_recommender modifier 입력
+        # 3b-2) ATR% universe 분포 — holding_recommender modifier 입력
         # (holding feature spec: warm-percolating-cosmos.md)
         atr_distribution: dict[str, float] = {}
         for ticker, df_1d in ohlcv_1d.items():
@@ -339,7 +343,7 @@ class ScanRunner:
             tickers_with_data.update(tf_data.keys())
         ctx_universe = tuple(t for t in univ.tickers if t in tickers_with_data)
         # incomplete-bar 가드용 manifest.collected_at 주입 (없으면 None → 가드 비활성)
-        ctx_meta: dict = {}
+        ctx_meta: dict = {"judge_screen": judge_screen}
         if self.config.cache_root:
             try:
                 import json as _json
@@ -349,7 +353,7 @@ class ScanRunner:
                         manifest_path.read_text()
                     ).get("collected_at")
             except Exception as e:
-                logger.debug(f"manifest.collected_at 로드 실패: {e}")
+                logger.debug(f"manifest.collected_at 로드 실패: {e}", exc_info=True)
         ctx = ScanContext(
             target_date=target_date,
             universe=ctx_universe,
@@ -362,7 +366,6 @@ class ScanRunner:
             regime=regime_data,
             per_ticker_regime=per_ticker_regime,  # Task 5a
             donchian_1h_by_ticker=donchian_1h_by_ticker,  # Task 5a
-            donchian_1d_by_ticker=donchian_1d_by_ticker,
             meta=ctx_meta,
         )
 
@@ -388,9 +391,12 @@ class ScanRunner:
                         "naver_url": naver_detail_url(cand.ticker),
                     }))
                     # PR-B: ProductType 메타 주입 — 풀 분리·NOT_APPLICABLE 분기 동력
-                    cand.metadata["product_type"] = univ.product_type_lookup.get(
-                        cand.ticker, ProductType.UNKNOWN,
-                    ).value
+                    # 스캔 유니버스 밖 종목(핵심 조합)은 전략이 채운 값을 유지한다
+                    _product_type = univ.product_type_lookup.get(cand.ticker)
+                    if _product_type is not None:
+                        cand.metadata["product_type"] = _product_type.value
+                    else:
+                        cand.metadata.setdefault("product_type", ProductType.UNKNOWN.value)
                     # PR-D: 거래가능성 메타 주입 — 1D OHLCV 에서 거래대금·일중변동폭 계산
                     _ohlcv_1d = ohlcv_by_tf.get("1D", {}).get(cand.ticker)
                     _enrich_tradability(cand, _ohlcv_1d)
@@ -474,7 +480,7 @@ class ScanRunner:
         try:
             df = self.client.get_fundamentals(self.config.market, target_date)
         except Exception as e:
-            logger.warning(f"펀더멘털 fetch 실패: {e}")
+            logger.warning(f"펀더멘털 fetch 실패: {e}", exc_info=True)
             df = pd.DataFrame()
 
         out: dict[str, dict] = {}

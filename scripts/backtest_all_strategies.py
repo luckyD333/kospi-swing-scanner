@@ -1,5 +1,5 @@
 """
-scripts/backtest_all_strategies.py — 전략 5개 Walk-forward 백테스트
+scripts/backtest_all_strategies.py — 전략별 Walk-forward 백테스트
 
 각 전략을 역사적 날짜별로 ScanContext 를 구성해 실행하고,
 신호 발생 후 T+1~T+5 실현 PnL 을 계산한다.
@@ -27,10 +27,8 @@ CACHE_ROOT = Path(".cache")
 
 CORE_STRATEGIES = [
     "strategy_one_d_v2",
-    "strategy_two_cross_sectional_momentum",
-    "strategy_three_trend_following",
-    "strategy_four_pullback_ma",
-    "strategy_five_bull_flag",
+    "strategy_six_channel_grid",  # 80봉 이상 필요
+    "strategy_seven_cfi",         # 215봉 이상 필요
 ]
 
 
@@ -217,7 +215,7 @@ def print_strategy_summary(records: list[SignalRecord]) -> None:
         med_pnl = sorted(pnls)[len(pnls) // 2]
         avg_win = sum(wins) / len(wins) if wins else 0
         avg_loss = sum(losses) / len(losses) if losses else 0
-        short_name = strat.replace("strategy_", "s").replace("_cross_sectional_momentum", "_2_momentum")
+        short_name = strat.replace("strategy_", "s")
         print(
             f"  {short_name:<40} {len(recs):>5} {win_rate:>6.1f}% "
             f"{avg_pnl:>+7.2f}% {med_pnl:>+7.2f}% {avg_win:>+7.2f}% {avg_loss:>+7.2f}%"
@@ -273,13 +271,13 @@ def print_exit_breakdown(records: list[SignalRecord]) -> None:
 # ─── 메인 ─────────────────────────────────────────────────────────────────────
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="전략 5개 Walk-forward 백테스트")
+    parser = argparse.ArgumentParser(description="전략별 Walk-forward 백테스트")
     parser.add_argument("--step", type=int, default=5, help="스캔 날짜 간격 (기본: 5일)")
     parser.add_argument("--top-n", type=int, default=20, help="전략당 top-N 신호 (기본: 20)")
     parser.add_argument("--detail-n", type=int, default=15, help="상세 출력 종목 수 (기본: 15)")
     args = parser.parse_args()
 
-    print("KOSPI Swing Scanner — 전략 5개 Walk-forward 백테스트")
+    print("KOSPI Swing Scanner — 전략별 Walk-forward 백테스트")
     print(f"cache: {CACHE_ROOT.resolve()}")
 
     manifest = load_manifest()

@@ -29,10 +29,6 @@ from backtest_engine.historical_signals import HistoricalSignalGenerator
 CACHE_DIR = pathlib.Path(".cache/1D")
 STRATEGIES = [
     "strategy_one",
-    "strategy_two",
-    "strategy_three",
-    "strategy_four",
-    "strategy_five",
 ]
 
 

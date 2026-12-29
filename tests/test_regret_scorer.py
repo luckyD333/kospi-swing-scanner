@@ -137,7 +137,7 @@ def test_strategy_weight_affects_ranking_via_ensemble():
     """strategy_weights 차이가 ensemble_score 를 통해 composite 에 반영.
 
     실제 라이브에서는 signals_builder 가 weighted_ensemble_score 를 미리 metadata 에
-    주입한다. 본 테스트는 동일 시뮬레이션 — strategy_five(1.4) vs strategy_two(0.8).
+    주입한다. 본 테스트는 동일 시뮬레이션 — strategy_six(1.4) vs strategy_seven(0.8).
     """
     five = _with_ens(
         _make_ranked("FIVE", reward_pct_t2=5.0, final_score=50.0),

@@ -43,7 +43,7 @@ def test_build_unique_pool_injects_regime_score_and_label():
     """regime 인자 전달 시 모든 후보 metadata 에 regime_score / regime_label 주입."""
     by_strategy = {
         "strategy_one_d_v2": [_mk_candidate("005930", "strategy_one_d_v2")],
-        "strategy_two_*": [_mk_candidate("000660", "strategy_two_*")],
+        "strategy_six_*": [_mk_candidate("000660", "strategy_six_*")],
     }
     regime = {"current_score": 85, "current_regime": "BULL"}
 

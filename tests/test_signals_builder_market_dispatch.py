@@ -17,8 +17,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from output.signals_builder import (
     DEFAULT_MARKET,
-    MarketRankingConfig,
     REGRET_FACTOR_LABELS,
+    MarketRankingConfig,
     _base_strategy,
     _market_config,
 )
@@ -38,12 +38,11 @@ def test_market_config_kospi_returns_rank2_values():
     assert cfg.regret_weights.dist_to_stop == 0.32
     assert cfg.regret_weights.signal_freshness == 0.33
     assert cfg.composite_weights == (0.24, 0.61, 0.15)
-    assert cfg.confluence_penalty == 1.0
     assert cfg.strategy_score_weights == {
-        "strategy_one":   0.88, "strategy_two":   0.46,
-        "strategy_three": 1.03, "strategy_four":  0.56,
-        "strategy_five":  0.30, "strategy_six":   0.56,
+        "strategy_one":   0.88,
+        "strategy_six":   0.56,
         "strategy_seven": 0.46,
+        "strategy_core":  1.0,
     }
 
 
@@ -55,8 +54,8 @@ def test_market_config_kosdaq_returns_rank1_values():
     assert cfg.regret_weights.dist_to_stop == 0.31
     assert cfg.regret_weights.signal_freshness == 0.04
     assert cfg.composite_weights == (0.20, 0.23, 0.57)
-    assert cfg.strategy_score_weights["strategy_three"] == 1.36   # S3 강조
-    assert cfg.strategy_score_weights["strategy_two"] == 0.18     # S2 약화
+    assert cfg.strategy_score_weights["strategy_six"] == 0.99
+    assert cfg.strategy_score_weights["strategy_seven"] == 0.18
 
 
 def test_market_config_none_falls_back_to_default_kospi():
@@ -109,11 +108,8 @@ def test_base_strategy_prefix_mapping():
     """strategy id prefix → base name 매핑."""
     assert _base_strategy("strategy_one_d_v2") == "strategy_one"
     assert _base_strategy("strategy_one_1h_v2_r2") == "strategy_one"
-    assert _base_strategy("strategy_two_cross_sectional_momentum") == "strategy_two"
-    assert _base_strategy("strategy_two_1h") == "strategy_two"
-    assert _base_strategy("strategy_three_trend_following") == "strategy_three"
-    assert _base_strategy("strategy_four_pullback_ma_1h") == "strategy_four"
-    assert _base_strategy("strategy_five_bull_flag_1h") == "strategy_five"
+    assert _base_strategy("strategy_six_channel_grid_w") == "strategy_six"
+    assert _base_strategy("strategy_seven_cfi") == "strategy_seven"
     # unknown → 그대로 반환
     assert _base_strategy("strategy_unknown") == "strategy_unknown"
 
@@ -130,7 +126,7 @@ def test_kospi_vs_kosdaq_strategy_weights_differ():
     """KOSPI vs KOSDAQ 의 strategy weights 가 서로 다름 (분기 의미 보장)."""
     kospi = _market_config("KOSPI").strategy_score_weights
     kosdaq = _market_config("KOSDAQ").strategy_score_weights
-    # S3 weight 다름 (KOSPI 1.03 vs KOSDAQ 1.36)
-    assert kospi["strategy_three"] != kosdaq["strategy_three"]
-    # S2 weight 다름
-    assert kospi["strategy_two"] != kosdaq["strategy_two"]
+    # S6 weight 다름 (KOSPI 0.56 vs KOSDAQ 0.99)
+    assert kospi["strategy_six"] != kosdaq["strategy_six"]
+    # S7 weight 다름
+    assert kospi["strategy_seven"] != kosdaq["strategy_seven"]

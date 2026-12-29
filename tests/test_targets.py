@@ -3,10 +3,8 @@ test_targets.py — PR-G: T1/T2 차별화 + T2 gap collapse 검증.
 
 검증 항목:
   1. 평균 회귀(strategy_one): T1 = 20MA, T2 = 20MA + 1σ
-  2. 추세 추종(strategy_three): T1 = entry+1R, T2 = entry+Donchian width
-  3. 전략 2·4 ATR×3.0 default 유지 (D1)
-  4. T2-T1 < 1.5% → signals_builder 에서 target_2=None
-  5. target_*_rationale metadata 키 존재
+  2. T2-T1 < 1.5% → signals_builder 에서 target_2=None
+  3. target_*_rationale metadata 키 존재
 """
 from __future__ import annotations
 
@@ -14,7 +12,6 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -24,10 +21,6 @@ from core.strategy_base import ScanContext
 from output.models import Fundamentals, Flow, MarketSnapshot, TickerSnapshot
 from output.signals_builder import build_signals_payload
 from strategies.strategy_one_d_v2 import StrategyOneDv2
-from strategies.strategy_three_trend_following import (
-    StrategyThreeConfig,
-    StrategyThreeTrendFollowing,
-)
 
 
 # ============================================================================
@@ -42,47 +35,6 @@ def _make_ctx(ticker_dfs: dict[str, pd.DataFrame]) -> ScanContext:
         names={t: t for t in ticker_dfs},
         market_caps={t: 5_000 * 1e8 for t in ticker_dfs},
         market="KOSPI",
-    )
-
-
-def _make_breakout_df(
-    n_consolidation: int = 25,
-    consolidation_low: float = 9900.0,
-    consolidation_high: float = 10100.0,
-    breakout_close: float = 10250.0,
-) -> pd.DataFrame:
-    n = n_consolidation + 1
-    closes = np.array([
-        *(np.linspace(consolidation_low, consolidation_high, n_consolidation)),
-        breakout_close,
-    ])
-    highs = np.where(np.arange(n) < n_consolidation, consolidation_high, breakout_close).astype(float)
-    lows  = np.where(np.arange(n) < n_consolidation, consolidation_low,  breakout_close * 0.998).astype(float)
-    return pd.DataFrame(
-        {"open": closes, "high": highs, "low": lows, "close": closes, "volume": [1_000_000] * n},
-        index=pd.date_range("2026-01-01", periods=n, freq="D"),
-    )
-
-
-def _make_breakout_df_wide_channel(
-    n_consolidation: int = 25,
-    breakout_close: float = 10300.0,
-) -> pd.DataFrame:
-    """채널은 넓고(≈500p) ATR은 작은(≈100p) 픽스처.
-
-    Donchian width(≈500) > 1R(≈150) 이 돼서 T2 = entry + donchian_width 검증 가능.
-    """
-    closes = np.linspace(9600.0, 10100.0, n_consolidation)
-    highs  = closes + 50.0   # bar 내 변동폭 100 → ATR ≈ 100
-    lows   = closes - 50.0
-    n = n_consolidation + 1
-    closes_all = np.append(closes, breakout_close)
-    highs_all  = np.append(highs,  breakout_close)
-    lows_all   = np.append(lows,   breakout_close * 0.998)
-    return pd.DataFrame(
-        {"open": closes_all, "high": highs_all, "low": lows_all,
-         "close": closes_all, "volume": [1_000_000] * n},
-        index=pd.date_range("2026-01-01", periods=n, freq="D"),
     )
 
 
@@ -135,70 +87,6 @@ def test_mean_reversion_t2_gte_t1():
         cands = StrategyOneDv2().scan(ctx, top_n=5)
         for c in cands:
             assert c.target_2 >= c.target_1, f"seed={seed}: T2={c.target_2} < T1={c.target_1}"
-
-
-# ============================================================================
-# 추세 추종 (strategy_three) T1/T2
-# ============================================================================
-
-def test_trend_following_t1_is_1r():
-    """T1 = entry + 1R (1R = entry - stop_loss)."""
-    df = _make_breakout_df()
-    ctx = _make_ctx({"TF": df})
-    cands = StrategyThreeTrendFollowing(
-        StrategyThreeConfig(atr_filter_multiplier=0.0, lookback=20)
-    ).scan(ctx, top_n=5)
-    assert cands
-
-    c = cands[0]
-    risk = c.entry_price - c.stop_loss
-    expected_t1 = c.entry_price + risk
-
-    assert abs(c.target_1 - expected_t1) <= 15, (
-        f"target_1={c.target_1}, expected≈{expected_t1:.1f} "
-        f"(entry={c.entry_price}, stop={c.stop_loss})"
-    )
-
-
-def test_trend_following_t2_uses_donchian_width():
-    """T2 = entry + (channel_high - channel_low) = entry + Donchian width.
-
-    wide_channel 픽스처: ATR≈100 < 채널폭≈500 → Donchian T2 > T1(1R) 보장.
-    """
-    df = _make_breakout_df_wide_channel()
-    ctx = _make_ctx({"TF": df})
-    cands = StrategyThreeTrendFollowing(
-        StrategyThreeConfig(atr_filter_multiplier=0.0, lookback=20)
-    ).scan(ctx, top_n=5)
-    assert cands, "wide_channel breakout 후보 발생 필요"
-
-    c = cands[0]
-    channel_high = c.metadata["channel_high"]
-    channel_low  = c.metadata["channel_low"]
-    donchian_width = channel_high - channel_low
-    expected_t2 = c.entry_price + donchian_width
-
-    # T2 = max(entry+donchian_width, T1) 이므로 donchian_width > 1R 이면 donchian T2 채택
-    assert donchian_width > (c.entry_price - c.stop_loss), (
-        f"픽스처 조건 미충족: donchian_width={donchian_width:.1f} ≤ 1R={c.entry_price - c.stop_loss:.1f}"
-    )
-    assert abs(c.target_2 - expected_t2) <= 15, (
-        f"target_2={c.target_2}, expected≈{expected_t2:.1f} "
-        f"(width={donchian_width:.1f})"
-    )
-
-
-# ============================================================================
-# 전략 2·4 ATR×3.0 default 유지 확인 (D1)
-# ============================================================================
-
-def test_strategy_two_four_unchanged_default_atr_3x():
-    """전략 2·4 는 c4c1bc9 의 ATR×3.0 default 미수정 (D1 결정)."""
-    from strategies.strategy_two_cross_sectional_momentum import StrategyTwoConfig
-    from strategies.strategy_four_pullback_ma import StrategyFourConfig
-
-    assert StrategyTwoConfig().atr_target_mult == 3.0, "전략 2 ATR×3.0 default 변경됨"
-    assert StrategyFourConfig().atr_target_mult == 3.0, "전략 4 ATR×3.0 default 변경됨"
 
 
 # ============================================================================
@@ -280,18 +168,3 @@ def test_mean_reversion_target_rationale_in_metadata():
     assert "target_2_rationale" in c.metadata, "target_2_rationale 키 부재"
     assert c.metadata["target_1_rationale"] == "20MA 회귀 가격"
     assert c.metadata["target_2_rationale"] == "20MA + 1σ"
-
-
-def test_trend_following_target_rationale_in_metadata():
-    """추세 추종 Candidate 에 target_1_rationale / target_2_rationale 존재."""
-    df = _make_breakout_df()
-    ctx = _make_ctx({"TF": df})
-    cands = StrategyThreeTrendFollowing(
-        StrategyThreeConfig(atr_filter_multiplier=0.0, lookback=20)
-    ).scan(ctx, top_n=5)
-    assert cands
-    c = cands[0]
-    assert "target_1_rationale" in c.metadata
-    assert "target_2_rationale" in c.metadata
-    assert c.metadata["target_1_rationale"] == "1R 목표가 (진입-손절 × 1)"
-    assert c.metadata["target_2_rationale"] == "Donchian 채널 폭 목표가"

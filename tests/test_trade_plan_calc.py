@@ -1,8 +1,8 @@
 """Phase 2 Step 4: trade_plan_calc helper 단위 테스트.
 
 - compute_trade_plan: k_adj 동적, r 비율 고정, support_floor floor, edge case
-- resolve_base_strategy_id: REGISTRY 의 모든 variant 키 → 7 base 매핑
-- STRATEGY_PARAMS: 7 base 전략만 (단일 위치 보장)
+- resolve_base_strategy_id: REGISTRY 의 모든 variant 키 → 4 base 매핑
+- STRATEGY_PARAMS: 4 base 전략만 (단일 위치 보장)
 """
 import pytest
 
@@ -13,15 +13,11 @@ from core.trade_plan_calc import (
     resolve_base_strategy_id,
 )
 
-
 # ── STRATEGY_PARAMS 무결성 ────────────────────────────────────────────────────
 
 
-def test_strategy_params_has_exactly_seven_base_keys():
-    expected = {
-        "strategy_one", "strategy_two", "strategy_three",
-        "strategy_four", "strategy_five", "strategy_six", "strategy_seven",
-    }
+def test_strategy_params_has_exactly_four_base_keys():
+    expected = {"strategy_one", "strategy_six", "strategy_seven", "strategy_core"}
     assert set(STRATEGY_PARAMS.keys()) == expected
 
 
@@ -48,18 +44,11 @@ def test_resolve_base_handles_r1_r2_fallbacks():
     assert resolve_base_strategy_id("strategy_one_w_v2_r1") == "strategy_one"
 
 
-def test_resolve_base_handles_full_descriptive_names():
-    assert resolve_base_strategy_id("strategy_two_cross_sectional_momentum") == "strategy_two"
-    assert resolve_base_strategy_id("strategy_three_trend_following") == "strategy_three"
-    assert resolve_base_strategy_id("strategy_four_pullback_ma") == "strategy_four"
-    assert resolve_base_strategy_id("strategy_five_bull_flag") == "strategy_five"
-
-
-def test_resolve_base_handles_intraday_suffixes():
-    assert resolve_base_strategy_id("strategy_two_1h") == "strategy_two"
-    assert resolve_base_strategy_id("strategy_three_1h") == "strategy_three"
-    assert resolve_base_strategy_id("strategy_four_pullback_ma_1h") == "strategy_four"
-    assert resolve_base_strategy_id("strategy_five_bull_flag_1h") == "strategy_five"
+@pytest.mark.parametrize("removed", ["two", "three", "four", "five"])
+def test_resolve_base_removed_strategies_raise(removed):
+    """삭제된 전략 2~5 는 더 이상 base 로 resolve 되지 않는다."""
+    with pytest.raises(KeyError):
+        resolve_base_strategy_id(f"strategy_{removed}_1h")
 
 
 def test_resolve_base_unknown_raises():
@@ -73,6 +62,7 @@ def test_resolve_base_unknown_raises():
 
 def test_resolve_base_six():
     assert resolve_base_strategy_id("strategy_six_channel_grid") == "strategy_six"
+    assert resolve_base_strategy_id("strategy_six_channel_grid_w") == "strategy_six"
 
 
 def test_resolve_base_seven():
@@ -80,9 +70,9 @@ def test_resolve_base_seven():
 
 
 def test_resolve_base_covers_all_registry_keys():
-    """REGISTRY 의 모든 키가 7 base 로 resolve 되는지 — STRATEGY_PARAMS 동기 보장."""
+    """REGISTRY 의 모든 키가 4 base 로 resolve 되는지 — STRATEGY_PARAMS 동기 보장."""
     from strategies import REGISTRY
-    for key in REGISTRY.keys():
+    for key in REGISTRY:
         base = resolve_base_strategy_id(key)
         assert base in STRATEGY_PARAMS, f"{key} → {base} not in STRATEGY_PARAMS"
 
@@ -94,50 +84,50 @@ def test_score_05_uses_base_k_unchanged():
     """score=0.5 면 k_adj = base × 1.0 = base."""
     r = compute_trade_plan(
         entry=10000.0, atr_14=200.0,
-        strategy_id="strategy_five_bull_flag",
+        strategy_id="strategy_one_d_v2",
         score_percentile=0.5,
     )
-    # base_k=1.5, k_adj = 1.5 × (1.3 - 0.6×0.5) = 1.5 × 1.0 = 1.5
-    assert abs(r.k_used - 1.5) < 1e-9
-    assert abs(r.stop - (10000 - 1.5 * 200)) < 1e-9  # 9700
-    assert abs(r.risk - 300) < 1e-9
-    # r2=3.0 → target_2 = entry + 3.0 × 300 = 10900
-    assert abs(r.target_2 - 10900) < 1e-9
+    # base_k=1.6, k_adj = 1.6 × (1.3 - 0.6×0.5) = 1.6 × 1.0 = 1.6
+    assert abs(r.k_used - 1.6) < 1e-9
+    assert abs(r.stop - (10000 - 1.6 * 200)) < 1e-9  # 9680
+    assert abs(r.risk - 320) < 1e-9
+    # r2=3.0 → target_2 = entry + 3.0 × 320 = 10960
+    assert abs(r.target_2 - 10960) < 1e-9
 
 
 def test_score_high_tightens_stop():
     """score=1.0 → k_adj = base × 0.7 → stop 가까이."""
     r = compute_trade_plan(
         entry=10000.0, atr_14=200.0,
-        strategy_id="strategy_five_bull_flag",
+        strategy_id="strategy_one_d_v2",
         score_percentile=1.0,
     )
-    # 1.5 × (1.3 - 0.6) = 1.5 × 0.7 = 1.05
-    assert abs(r.k_used - 1.05) < 1e-9
-    assert r.stop > 10000 - 1.5 * 200  # 더 높은 stop (좁은 risk)
+    # 1.6 × (1.3 - 0.6) = 1.6 × 0.7 = 1.12
+    assert abs(r.k_used - 1.12) < 1e-9
+    assert r.stop > 10000 - 1.6 * 200  # 더 높은 stop (좁은 risk)
 
 
 def test_score_low_widens_stop():
     """score=0.0 → k_adj = base × 1.3 → stop 멀리."""
     r = compute_trade_plan(
         entry=10000.0, atr_14=200.0,
-        strategy_id="strategy_five_bull_flag",
+        strategy_id="strategy_one_d_v2",
         score_percentile=0.0,
     )
-    # 1.5 × 1.3 = 1.95
-    assert abs(r.k_used - 1.95) < 1e-9
-    assert r.stop < 10000 - 1.5 * 200  # 더 낮은 stop (넓은 risk)
+    # 1.6 × 1.3 = 2.08
+    assert abs(r.k_used - 2.08) < 1e-9
+    assert r.stop < 10000 - 1.6 * 200  # 더 낮은 stop (넓은 risk)
 
 
 def test_score_clamps_above_one():
     r1 = compute_trade_plan(
         entry=10000.0, atr_14=200.0,
-        strategy_id="strategy_two_1h",
+        strategy_id="strategy_one_1h_v2",
         score_percentile=1.5,
     )
     r2 = compute_trade_plan(
         entry=10000.0, atr_14=200.0,
-        strategy_id="strategy_two_1h",
+        strategy_id="strategy_one_1h_v2",
         score_percentile=1.0,
     )
     assert abs(r1.k_used - r2.k_used) < 1e-9
@@ -147,7 +137,7 @@ def test_support_floor_caps_stop_from_below():
     """support_floor > 산정 stop 이면 floor 적용."""
     r = compute_trade_plan(
         entry=10000.0, atr_14=200.0,
-        strategy_id="strategy_four_pullback_ma",
+        strategy_id="strategy_seven_cfi",
         score_percentile=0.0,  # k=2.34 → stop=9532
         support_floor=9700.0,  # 더 보수적
     )
@@ -159,7 +149,7 @@ def test_support_floor_below_computed_stop_ignored():
     """support_floor < 산정 stop 이면 무시 (더 보수적인 쪽 유지)."""
     r = compute_trade_plan(
         entry=10000.0, atr_14=200.0,
-        strategy_id="strategy_four_pullback_ma",
+        strategy_id="strategy_seven_cfi",
         score_percentile=1.0,  # k=1.26 → stop=9748
         support_floor=9000.0,  # 더 멀어서 무시
     )
@@ -171,7 +161,7 @@ def test_support_floor_above_entry_raises():
     with pytest.raises(ValueError, match="support_floor"):
         compute_trade_plan(
             entry=10000.0, atr_14=200.0,
-            strategy_id="strategy_three_trend_following",
+            strategy_id="strategy_seven_cfi",
             score_percentile=0.5,
             support_floor=10500.0,  # entry 위
         )
@@ -180,7 +170,7 @@ def test_support_floor_above_entry_raises():
 def test_r_target_proportional_to_risk():
     r = compute_trade_plan(
         entry=10000.0, atr_14=200.0,
-        strategy_id="strategy_three_trend_following",
+        strategy_id="strategy_seven_cfi",
         score_percentile=0.5,
     )
     # base_k=1.8 score 0.5 → 1.8, stop=9640, risk=360, r1=1.0 r2=2.5

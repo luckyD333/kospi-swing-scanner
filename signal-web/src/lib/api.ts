@@ -1,7 +1,7 @@
 import type { JudgeScreenResponse } from '@/types/judge-screen';
 import type { MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
-import type { StrategyPerformanceResponse } from '@/types/performance';
+import type { PerformanceResponse } from '@/types/performance';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
@@ -23,12 +23,12 @@ export async function fetchSignal(ticker: string): Promise<Signal> {
   return res.json() as Promise<Signal>;
 }
 
-export async function fetchStrategyPerformance(): Promise<StrategyPerformanceResponse> {
-  const res = await fetch(`${API_BASE_URL}/api/strategy-performance`, {
+export async function fetchPerformance(): Promise<PerformanceResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/performance`, {
     cache: 'no-store',
   });
-  if (!res.ok) throw new Error(`API ${res.status}: /api/strategy-performance`);
-  return res.json() as Promise<StrategyPerformanceResponse>;
+  if (!res.ok) throw new Error(`API ${res.status}: /api/performance`);
+  return res.json() as Promise<PerformanceResponse>;
 }
 
 export async function fetchMuseResults(): Promise<MuseResultsResponse> {

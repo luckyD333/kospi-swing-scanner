@@ -21,6 +21,11 @@ def _prevent_vkospi_network_call(monkeypatch):
     """run_collect 단위 테스트는 Stockplus 실제 네트워크를 호출하지 않는다."""
     monkeypatch.setattr("scripts.collect._fetch_v_kospi", lambda _target_date: None)
     monkeypatch.setattr("scripts.collect._fetch_market_phase", lambda _target_date: None)
+    # DataClient와 별도로 실행되는 지수 조회도 외부 네트워크에서 격리한다.
+    monkeypatch.setattr("scripts.collect._fetch_market_indices", lambda _target_date: {})
+    ticker = MagicMock()
+    ticker.return_value.history.return_value = pd.DataFrame()
+    monkeypatch.setattr("yfinance.Ticker", ticker)
 
 
 def _make_mock_client(tickers=("005930", "000660"), with_fundamentals=True):
@@ -343,7 +348,7 @@ def test_manifest_includes_tickers_meta(tmp_path):
     assert "duration_sec" in data["summary"]
 
     # 각 ticker의 메타 검증
-    for ticker, meta in data["tickers_meta"].items():
+    for meta in data["tickers_meta"].values():
         assert "row_count_1D" in meta
         assert "last_date_1D" in meta
         assert "base_tfs" in meta
@@ -354,8 +359,8 @@ def test_manifest_includes_tickers_meta(tmp_path):
 
 def test_build_tickers_metadata_skips_empty(tmp_path):
     """빈 DataFrame이 반환되는 ticker는 tickers_meta에서 제외되는지."""
-    from scripts.collect import _build_tickers_metadata
     from core.cache.ohlcv_disk import OhlcvDiskCache
+    from scripts.collect import _build_tickers_metadata
 
     cache = OhlcvDiskCache(tmp_path / ".cache")
 
@@ -386,8 +391,8 @@ def test_build_tickers_metadata_skips_empty(tmp_path):
 
 def test_build_tickers_metadata_handles_missing_parquet(tmp_path):
     """parquet 파일이 없는 (ticker, tf) 조합은 skip하는지."""
-    from scripts.collect import _build_tickers_metadata
     from core.cache.ohlcv_disk import OhlcvDiskCache
+    from scripts.collect import _build_tickers_metadata
 
     cache = OhlcvDiskCache(tmp_path / ".cache")
     meta = _build_tickers_metadata(cache, ["005930"], ["1D"])
@@ -454,8 +459,8 @@ def test_manifest_naver_url_present_even_without_fundamentals(tmp_path):
 
 def test_collect_force_refetch_replaces_existing_parquet(tmp_path):
     """--force-refetch: 기존 parquet 무시하고 새 fetch 결과로 덮어씀."""
-    from scripts.collect import CollectConfig, run_collect
     from core.cache.ohlcv_disk import OhlcvDiskCache
+    from scripts.collect import CollectConfig, run_collect
 
     cache_root = tmp_path / ".cache"
     # 1) 기존 parquet 시뮬레이션 — 옛 schema (foreign_rate 없음)
@@ -491,8 +496,8 @@ def test_collect_force_refetch_replaces_existing_parquet(tmp_path):
 
 def test_collect_default_no_force_refetch_preserves_existing(tmp_path):
     """default(force_refetch=False): 기존 parquet 유지 (incremental gap fetch)."""
-    from scripts.collect import CollectConfig, run_collect
     from core.cache.ohlcv_disk import OhlcvDiskCache
+    from scripts.collect import CollectConfig, run_collect
 
     cache_root = tmp_path / ".cache"
     disk = OhlcvDiskCache(cache_root)

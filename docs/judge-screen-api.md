@@ -91,6 +91,7 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
 | `plan` | object \| null | 매매 계획. 진입 자리가 없으면 `null` |
 | `checklist` | array | `{label, ok}` 3개. `ok`는 bool \| null |
 | `supports`, `resistances` | array | `{price, strength}` 최대 3개씩, 현재 판정 종가에 가까운 순. `strength`는 최근 120봉 거래량 중 비중(%) |
+| `breakout_line` | number \| null | 돌파선. 최근 약 30거래일 안에서 종가가 직전 20일 최고가를 넘은 가장 최근 봉을 찾아, 그때의 20일 최고가를 쓴다. `R3` 청산(돌파선 97% 이탈 시 손절)의 기준이며 `R3` 충족 여부와 무관하게 채운다 |
 | `exclusions` | string[] | 매매 제외 사유(급등, 과열, 거래대금 부족, 악재 공시 등). 사유가 있어도 종목은 목록에 남는다 |
 | `judges` | array | 판정단 24명의 개별 판정, 번호순 |
 | `base_date` | string | 판정에 쓴 마지막 확정 일봉 날짜 (`YYYY-MM-DD`) |
@@ -171,6 +172,7 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
       "plan": {"entry": 10000, "stop": 9700, "target": 10600, "rr": 2.0, "target_estimated": true},
       "checklist": [{"label": "기준 장대양봉 (+10%↑·최근 18거래일)", "ok": false}],
       "supports": [{"price": 9720, "strength": 22}], "resistances": [],
+      "breakout_line": 9850,
       "exclusions": [],
       "judges": [
         {"no": 1, "name": "시장 분석가", "group": "기초 분석", "verdict": "매수", "confidence": 75, "reason": "…"}
@@ -224,6 +226,7 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
 | `score` | 확인된 배점이 100점 중 70점 미만. `verdict`는 `판정 보류` |
 | `plan` | 진입 자리가 없음. 데이터 누락과는 다르다 |
 | `pct_change` | 비교할 전일 봉이 없음 |
+| `breakout_line` | 최근 돌파가 없음. 데이터 누락과는 다르다 |
 | `judges[].confidence` | 판단 유보 |
 
 상장한 지 얼마 안 된 종목은 봉이 모자라 장기 이평선이나 52주 고저를 쓰는 항목이 확인 불가가 된다.

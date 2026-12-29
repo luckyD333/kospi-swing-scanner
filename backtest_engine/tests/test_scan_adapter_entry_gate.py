@@ -1,7 +1,7 @@
 """WF 경로의 entry gate 배선.
 
 배경: _build_ctx 가 per_ticker_regime 을 안 채워 entry_gate 의
-`if regime is None: return True` 가 전략 7개의 게이트를 전부 무력화했다.
+`if regime is None: return True` 가 모든 전략의 게이트를 전부 무력화했다.
 """
 from __future__ import annotations
 
@@ -295,9 +295,9 @@ def _S7_후보_국면(data, dates, regime_grid):
     주의: 이 헬퍼는 setup_score를 None으로 고정합니다 (테스트에서 is_strategy_allowed(..., None)).
     지금은 안전합니다 (S7의 ENTRY_GATE_POLICY에는 allow_strong_only 셀이 없고,
     .cache_wf에 1h 데이터가 없어서 setup_score가 실제로도 항상 None).
-    이 패턴을 allow_strong_only를 쓰는 전략(S1·S4)으로 복제하면 오판정이 납니다.
+    이 패턴을 allow_strong_only를 쓰는 전략(S1)으로 복제하면 오판정이 납니다.
     """
-    from scripts.wf_validate_s2_to_s5 import _s7_factory
+    from scripts.wf_common import _s7_factory
 
     strat = _s7_factory({})
     labels = []
@@ -316,7 +316,7 @@ def test_게이트를_켜면_차단_국면_후보가_사라진다():
     후보 '수' 가 아니라 후보의 '국면' 을 본다 — 추세 전략은 후보가 대부분
     UPTREND_STRONG 이라 수 비교로는 게이트 동작을 증명할 수 없다.
     """
-    from scripts.wf_validate_s2_to_s5 import load_history
+    from scripts.wf_common import load_history
 
     data = dict(list(load_history(CACHE_1D.parent).items())[:80])
     dates = sorted(set().union(*[df.index for df in data.values()]))[-30:]

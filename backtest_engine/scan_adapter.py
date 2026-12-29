@@ -1,13 +1,13 @@
 """scan_adapter.py — Strategy Protocol(scan) → WF scorer 변환.
 
 기존 BacktestEngine 은 StrategyD 전용 (check_entry/check_exit/prepare 필수).
-S2~S5 는 scan(ctx, top_n) → list[Candidate] 만 노출하므로 직접 호환 X.
+S6·S7 은 scan(ctx, top_n) → list[Candidate] 만 노출하므로 직접 호환 X.
 
 두 어댑터 공존:
   1. `make_scan_pnl_scorer` — N봉 후 단순 종가 청산 (stop/target 무시).
      진입 파라미터 검증용. 기존 WF 결과 회귀 안전.
   2. `make_scan_bartracker_scorer` — Candidate.stop_loss/target_2 를 bar-by-bar 추적.
-     청산 파라미터 (S3 atr_stop_mult 등) 검증 가능.
+     청산 파라미터 (S6 atr_stop_mult 등) 검증 가능.
 
 WF scorer 시그니처 (walk_forward.run_walk_forward 와 동일):
     scorer(ohlcv_data, params, start, end) -> (sharpe, n_trades)
@@ -33,7 +33,7 @@ class ScanPnlConfig:
     holding_bars: int = 5        # 진입 후 N봉 보유 (CLAUDE.md: 1~7일 spec, default 5 = S1 sweet spot)
     top_n: int = 5               # scan() 호출당 채택 후보 수 (max_positions=5 매칭)
     commission_pct: float = 0.0030  # 왕복 0.30% (BacktestConfig 기본과 일치)
-    lookback_buffer_days: int = 60  # S3·S4 lookback 30 + 여유 (S1=45, S3·S4 더 필요)
+    lookback_buffer_days: int = 60  # S1 기준. S6 는 150, S7 은 320 이상 필요
     market: str = "KOSPI"
     max_entry_gap_pct: float | None = None  # T+1 open 갭상승 한도 — 초과 시 체결 skip (감사 F6). None=무제한
     # False 면 per_ticker_regime 을 안 채워 entry_gate 가 우회된다.
@@ -49,7 +49,7 @@ def _build_ctx(
 ) -> ScanContext:
     """target_date 이하 봉만 포함한 ScanContext 생성. look-ahead 방지.
 
-    lookback 부족 시 스킵은 각 전략이 책임 (S2~S5 의 min_bars 검사).
+    lookback 부족 시 스킵은 각 전략이 책임 (min_bars 검사).
 
     regime_grid: build_regime_grid() 결과. 주면 per_ticker_regime 이 채워져
       entry gate 가 실제로 동작한다. None 이면 entry_gate 가 우회된다.
@@ -104,7 +104,7 @@ def _gap_exceeds(
 
 # regime grid 는 파라미터와도, scorer 인스턴스와도 무관하다. ohlcv_data 객체당 1회만 만든다.
 # 모듈 수준인 이유: scripts/aggregate_holding_recommendations.py 가 전략 × holdings
-# 이중 루프 안에서 scorer factory 를 28번 부른다. 클로저 캐시면 grid 도 28번 만들어진다.
+# 이중 루프 안에서 scorer factory 를 12번 부른다. 클로저 캐시면 grid 도 12번 만들어진다.
 # clear() 로 1칸만 유지하고, 참조를 함께 들고 있어 id() 재사용으로 엉뚱한 grid 를 쓰지 않는다.
 _REGIME_GRID_CACHE: dict[int, tuple[dict, dict]] = {}
 
@@ -121,11 +121,11 @@ def _regime_grid_for(
     grid = build_regime_grid(ohlcv_data)
     # .cache_wf 에 1h 가 없어 setup_score 가 항상 None 이다.
     # entry_gate 의 allow_strong_only 셀이 전부 block 되므로
-    # S1(UPTREND_STRONG·RANGE_TIGHT·MIXED)과 S4(RANGE_TIGHT)는 실운영보다 엄격하다.
+    # S1(UPTREND_STRONG·RANGE_TIGHT·MIXED)은 실운영보다 엄격하다.
     # grid 를 새로 만들 때만 남긴다 — scorer 본문에 두면 파라미터 시도마다 찍힌다.
     logger.warning(
         "WF entry gate: 1h 데이터 없음 → setup_score=None, "
-        "allow_strong_only 셀은 전부 block (S1·S4 편향 주의)"
+        "allow_strong_only 셀은 전부 block (S1 편향 주의)"
     )
     _REGIME_GRID_CACHE.clear()
     _REGIME_GRID_CACHE[key] = (ohlcv_data, grid)
@@ -143,7 +143,7 @@ def make_scan_pnl_scorer(
 
     Args:
         strategy_factory: params dict 받아 Strategy 인스턴스 반환하는 callable.
-            예: lambda p: StrategyFiveBullFlag(config=StrategyFiveConfig(**p))
+            예: lambda p: StrategySixChannelGrid(config=StrategySixConfig(**p))
         scoring: PnL 평가 설정. None 이면 기본값 (3봉/5종목/0.30%).
 
     Returns:

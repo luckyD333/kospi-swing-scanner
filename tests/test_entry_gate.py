@@ -3,6 +3,8 @@ tests/test_entry_gate.py — 전략별 entry gate 정책 매트릭스 단위 테
 
 TDD: Red → Green → Verify
 """
+import pytest
+
 from core.decision.entry_gate import (
     ENTRY_GATE_POLICY,
     STRONG_SETUP_THRESHOLD,
@@ -10,20 +12,31 @@ from core.decision.entry_gate import (
 )
 
 
+@pytest.fixture
+def trend_strong_only(monkeypatch):
+    """추세 계열 기본 기준값(60) 검증용 — 전략 6 의 RANGE_TIGHT 를 allow_strong_only 로 바꾼다.
+
+    운영 정책에서 allow_strong_only 를 쓰는 전략은 전략 1 뿐이라 기본 기준값 경로를
+    타는 조합이 없다. 판정 로직 자체의 회귀를 막기 위해 정책 셀만 임시로 교체한다.
+    """
+    monkeypatch.setitem(
+        ENTRY_GATE_POLICY,
+        "strategy_six",
+        {**ENTRY_GATE_POLICY["strategy_six"], "RANGE_TIGHT": "allow_strong_only"},
+    )
+
+
 class TestEntryGatePolicy:
     """Entry gate 정책 매트릭스 검증."""
 
     def test_policy_coverage(self):
-        """모든 전략이 정책 매트릭스에 포함됨."""
-        expected_strategies = [
+        """운영 전략 1·6·7 과 핵심 조합만 정책 매트릭스에 포함됨."""
+        assert set(ENTRY_GATE_POLICY) == {
             "strategy_one",
-            "strategy_two",
-            "strategy_three",
-            "strategy_four",
-            "strategy_five",
             "strategy_six",
-        ]
-        assert all(s in ENTRY_GATE_POLICY for s in expected_strategies)
+            "strategy_seven",
+            "strategy_core",
+        }
 
     def test_all_regimes_covered(self):
         """각 전략별로 모든 7개 regime이 정의됨."""
@@ -61,7 +74,7 @@ class TestIsStrategyAllowed:
         """action=block → 항상 False."""
         # 모든 전략이 DOWNTREND_STRONG에서 block
         assert is_strategy_allowed("strategy_one_d_v2", "DOWNTREND_STRONG") is False
-        assert is_strategy_allowed("strategy_two_1h", "DOWNTREND_STRONG") is False
+        assert is_strategy_allowed("strategy_six_channel_grid", "DOWNTREND_STRONG") is False
 
     def test_allow_strong_only_with_high_setup(self):
         """action=allow_strong_only + setup_score ≥ 60 → True."""
@@ -90,40 +103,11 @@ class TestIsStrategyAllowed:
             is False
         )
 
-    def test_range_tight_strategy_three(self):
-        """strategy_three + RANGE_TIGHT → allow."""
-        # 추세 추종 전략은 에너지 응축 상태에서도 진입 허용
-        assert is_strategy_allowed("strategy_three_1h", "RANGE_TIGHT") is True
-
-    def test_range_tight_strategy_four(self):
-        """strategy_four + RANGE_TIGHT → allow_strong_only."""
-        assert is_strategy_allowed("strategy_four_1h", "RANGE_TIGHT") is False
-        assert (
-            is_strategy_allowed("strategy_four_1h", "RANGE_TIGHT", setup_score=70)
-            is True
-        )
-
     def test_normalize_family_variant_one(self):
         """strategy_one_d_v2 → strategy_one."""
         # UPTREND_STRONG은 allow_strong_only이므로 setup_score 필요
         assert is_strategy_allowed("strategy_one_d_v2", "UPTREND_STRONG", setup_score=70) is True
         assert is_strategy_allowed("strategy_one_d_v2", "UPTREND_STRONG") is False
-
-    def test_normalize_family_variant_two(self):
-        """strategy_two_1h → strategy_two."""
-        assert is_strategy_allowed("strategy_two_1h", "UPTREND_STRONG") is True
-
-    def test_normalize_family_variant_three(self):
-        """strategy_three_1h_v2 → strategy_three."""
-        assert is_strategy_allowed("strategy_three_1h_v2", "UPTREND_STRONG") is True
-
-    def test_normalize_family_variant_four(self):
-        """strategy_four_pullback_ma_1h → strategy_four."""
-        assert is_strategy_allowed("strategy_four_pullback_ma_1h", "UPTREND_STRONG") is True
-
-    def test_normalize_family_variant_five(self):
-        """strategy_five_bull_flag_1h → strategy_five."""
-        assert is_strategy_allowed("strategy_five_bull_flag_1h", "UPTREND_STRONG") is True
 
     def test_normalize_family_variant_six(self):
         """strategy_six_channel_grid → strategy_six (추세 계열 정책)."""
@@ -140,20 +124,20 @@ class TestIsStrategyAllowed:
         """STRONG_SETUP_THRESHOLD 상수 정의 확인."""
         assert STRONG_SETUP_THRESHOLD == 60
 
-    def test_boundary_setup_score_59(self):
+    def test_boundary_setup_score_59(self, trend_strong_only):
         """추세 추종 setup_score = 59 (경계값 - 1) → 미통과."""
         assert (
             is_strategy_allowed(
-                "strategy_four_pullback_ma", "RANGE_TIGHT", setup_score=59
+                "strategy_six_channel_grid", "RANGE_TIGHT", setup_score=59
             )
             is False
         )
 
-    def test_boundary_setup_score_60(self):
+    def test_boundary_setup_score_60(self, trend_strong_only):
         """추세 추종 setup_score = 60 (경계값) → 통과."""
         assert (
             is_strategy_allowed(
-                "strategy_four_pullback_ma", "RANGE_TIGHT", setup_score=60
+                "strategy_six_channel_grid", "RANGE_TIGHT", setup_score=60
             )
             is True
         )
@@ -172,36 +156,6 @@ class TestStrategyPolicies:
         policy_action = ENTRY_GATE_POLICY["strategy_one"]["RANGE_TIGHT"]
         assert policy_action == "allow_strong_only"
 
-    def test_strategy_two_uptrend_strong(self):
-        """Strategy 2 (모멘텀): UPTREND_STRONG → allow."""
-        policy_action = ENTRY_GATE_POLICY["strategy_two"]["UPTREND_STRONG"]
-        assert policy_action == "allow"
-
-    def test_strategy_two_range(self):
-        """Strategy 2: RANGE → block."""
-        policy_action = ENTRY_GATE_POLICY["strategy_two"]["RANGE"]
-        assert policy_action == "block"
-
-    def test_strategy_three_range_tight(self):
-        """Strategy 3 (Donchian 추세): RANGE_TIGHT → allow (돌파 대기)."""
-        policy_action = ENTRY_GATE_POLICY["strategy_three"]["RANGE_TIGHT"]
-        assert policy_action == "allow"
-
-    def test_strategy_three_range(self):
-        """Strategy 3: RANGE → block."""
-        policy_action = ENTRY_GATE_POLICY["strategy_three"]["RANGE"]
-        assert policy_action == "block"
-
-    def test_strategy_four_range_tight(self):
-        """Strategy 4 (Pullback MA): RANGE_TIGHT → allow_strong_only."""
-        policy_action = ENTRY_GATE_POLICY["strategy_four"]["RANGE_TIGHT"]
-        assert policy_action == "allow_strong_only"
-
-    def test_strategy_five_range_tight(self):
-        """Strategy 5 (Bull Flag): RANGE_TIGHT → allow."""
-        policy_action = ENTRY_GATE_POLICY["strategy_five"]["RANGE_TIGHT"]
-        assert policy_action == "allow"
-
 
 class TestMeanReversionGate:
     """전략 1(평균 회귀) 전용 게이트 동작."""
@@ -215,16 +169,16 @@ class TestMeanReversionGate:
             is True
         )
 
-    def test_강한셋업_기준값은_전략군별로_다르다(self):
+    def test_강한셋업_기준값은_전략군별로_다르다(self, trend_strong_only):
         """평균 회귀 만점은 70, 추세 추종 만점은 90 이므로 기준값을 50 과 60 으로 나눈다."""
         assert is_strategy_allowed("strategy_one_d_v2", "MIXED", setup_score=50) is True
         assert is_strategy_allowed("strategy_one_d_v2", "MIXED", setup_score=35) is False
         assert (
-            is_strategy_allowed("strategy_four_pullback_ma", "RANGE_TIGHT", setup_score=50)
+            is_strategy_allowed("strategy_six_channel_grid", "RANGE_TIGHT", setup_score=50)
             is False
         )
         assert (
-            is_strategy_allowed("strategy_four_pullback_ma", "RANGE_TIGHT", setup_score=60)
+            is_strategy_allowed("strategy_six_channel_grid", "RANGE_TIGHT", setup_score=60)
             is True
         )
 
@@ -234,11 +188,3 @@ class TestMeanReversionGate:
             is_strategy_allowed("strategy_one_d_v2", "DOWNTREND_STRONG", setup_score=70)
             is False
         )
-
-    def test_전략_둘에서_다섯까지_정책_불변(self):
-        """이번 변경은 전략 1 외의 정책 셀을 건드리지 않는다."""
-        for family in ("strategy_two", "strategy_three", "strategy_four", "strategy_five"):
-            assert ENTRY_GATE_POLICY[family]["DOWNTREND_STRONG"] == "block"
-            assert ENTRY_GATE_POLICY[family]["UPTREND_STRONG"] == "allow"
-        assert ENTRY_GATE_POLICY["strategy_four"]["RANGE_TIGHT"] == "allow_strong_only"
-        assert ENTRY_GATE_POLICY["strategy_three"]["RANGE_TIGHT"] == "allow"

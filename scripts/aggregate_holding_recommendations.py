@@ -6,7 +6,7 @@ plan: warm-percolating-cosmos.md
        - market_regime: universe equal-weight 20D SMA slope → BULL/NEUTRAL/BEAR (proxy)
        - per_ticker_regime: build_per_ticker_regime_map (7-label)
        - atr_distribution: 각 ticker 의 ATR%(=ATR(14)/close)
-  2. 9 WF 윈도우 × 7 전략 × holdings [1,3,5,7] BarTracker (emit_per_trade=True)
+  2. 9 WF 윈도우 × 3 전략 × holdings [1,3,5,7] BarTracker (emit_per_trade=True)
   3. trades 수집 후 라벨 부여 (signal_date + ticker 기준 lookup)
   4. Marginal aggregation:
        Primary: strategy × market_regime → best holding by mean PnL (min 30 trades)
@@ -43,8 +43,8 @@ from core.decision.atr_volatility import bucket_atr, compute_atr_pct  # noqa: E4
 from core.decision.per_ticker_regime import (  # noqa: E402
     build_per_ticker_regime_map,
 )
+from scripts.wf_common import load_history  # noqa: E402
 from scripts.wf_strategy_compare import STRATEGIES  # noqa: E402
-from scripts.wf_validate_s2_to_s5 import load_history  # noqa: E402
 
 logger = logging.getLogger(__name__)
 

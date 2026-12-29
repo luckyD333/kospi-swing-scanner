@@ -27,31 +27,22 @@ _CANDIDATES = [
 ]
 
 
-def test_전략사는_인버스를_제외한다():
-    """지수와 반대로 움직이는 상품은 눌림목 매수 논리와 충돌한다."""
-    kept = _drop_inverse_for_trend("strategy_four_pullback_ma", list(_CANDIDATES))
+def test_전략칠은_인버스를_제외한다():
+    """지수와 반대로 움직이는 상품은 상승 전환 매수 논리와 충돌한다."""
+    kept = _drop_inverse_for_trend("strategy_seven_cfi", list(_CANDIDATES))
     assert [c.ticker for c in kept] == ["462330", "005930"]
-
-
-def test_전략삼과_오도_인버스를_제외한다():
-    """돌파와 깃발형도 같은 추세 추종 논리를 쓴다."""
-    for name in ("strategy_three_trend_following", "strategy_five_bull_flag_1h"):
-        kept = _drop_inverse_for_trend(name, list(_CANDIDATES))
-        assert all("인버스" not in c.name for c in kept)
-        assert len(kept) == 2
 
 
 def test_레버리지는_유지한다():
     """레버리지는 기초 지수와 방향이 같아 제외 대상이 아니다."""
-    kept = _drop_inverse_for_trend("strategy_four_pullback_ma", list(_CANDIDATES))
+    kept = _drop_inverse_for_trend("strategy_seven_cfi", list(_CANDIDATES))
     assert any("레버리지" in c.name for c in kept)
 
 
-def test_전략일과_이는_영향받지_않는다():
-    """평균 회귀와 상대 모멘텀은 이번 제외 대상이 아니다."""
-    for name in ("strategy_one_d_v2_r1", "strategy_two_cross_sectional_momentum"):
-        kept = _drop_inverse_for_trend(name, list(_CANDIDATES))
-        assert len(kept) == 4
+def test_전략일은_영향받지_않는다():
+    """평균 회귀는 이번 제외 대상이 아니다."""
+    kept = _drop_inverse_for_trend("strategy_one_d_v2_r1", list(_CANDIDATES))
+    assert len(kept) == 4
 
 
 def test_전략육도_인버스를_제외한다():

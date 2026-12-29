@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from backtest_engine.scan_adapter import ScanBarConfig, make_scan_bartracker_scorer  # noqa: E402
 from backtest_engine.walk_forward import WalkForwardConfig, run_walk_forward  # noqa: E402
-from scripts.wf_validate_s2_to_s5 import _s6_factory, load_history  # noqa: E402
+from scripts.wf_common import _s6_factory, load_history  # noqa: E402
 
 logger = logging.getLogger(__name__)
 

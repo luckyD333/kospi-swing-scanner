@@ -122,14 +122,14 @@ def test_후보가_전부_음수인_셀은_제외한다():
 
 def test_양수_후보가_하나라도_있으면_그것을_고른다():
     trades = (
-        _trades("S3_TrendFollowing", "NEUTRAL", 1, [-0.01] * 30)
-        + _trades("S3_TrendFollowing", "NEUTRAL", 5, [0.012] * 30)
+        _trades("S7_CfiReversal", "NEUTRAL", 1, [-0.01] * 30)
+        + _trades("S7_CfiReversal", "NEUTRAL", 5, [0.012] * 30)
     )
 
     result = primary_table(trades, min_n=30)
 
-    assert result["S3_TrendFollowing"]["NEUTRAL"]["best"] == 5
-    assert result["S3_TrendFollowing"]["NEUTRAL"]["mean_pnl"] > 0
+    assert result["S7_CfiReversal"]["NEUTRAL"]["best"] == 5
+    assert result["S7_CfiReversal"]["NEUTRAL"]["mean_pnl"] > 0
 
 
 def test_평균_손익이_정확히_0_인_셀도_제외한다():

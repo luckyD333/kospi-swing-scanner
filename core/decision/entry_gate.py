@@ -1,7 +1,7 @@
 """
 core/decision/entry_gate.py — 전략별 entry gate 정책 매트릭스.
 
-7×7 매트릭스: 7개 regime × 7개 전략 = 49개 정책 셀.
+4×7 매트릭스: 4개 전략군 × 7개 regime = 28개 정책 셀.
 
 정책 액션:
   - "allow": 진입 허용
@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 GateAction = Literal["allow", "allow_strong_only", "block"]
 
-# 전략별 entry gate 정책 (7×7 매트릭스)
+# 전략별 entry gate 정책 (4×7 매트릭스)
 ENTRY_GATE_POLICY: dict[str, dict[str, GateAction]] = {
     "strategy_one": {  # 평균 회귀 (RSI+BB+쌍바닥+장악형)
         "UPTREND_STRONG": "allow_strong_only",  # 풀백만 (high setup)
@@ -36,42 +36,6 @@ ENTRY_GATE_POLICY: dict[str, dict[str, GateAction]] = {
         "DOWNTREND_WEAK": "allow",  # 과매도 반등 — 평균 회귀 신호 정의와 일치
         "DOWNTREND_STRONG": "block",  # 모든 매수 차단
         "MIXED": "allow_strong_only",  # 보수
-    },
-    "strategy_two": {  # 모멘텀 (cross-sectional)
-        "UPTREND_STRONG": "allow",
-        "UPTREND_WEAK": "allow",
-        "RANGE_TIGHT": "allow",
-        "RANGE": "block",  # 횡보장 회피
-        "DOWNTREND_WEAK": "block",
-        "DOWNTREND_STRONG": "block",
-        "MIXED": "block",
-    },
-    "strategy_three": {  # Donchian 추세 추종
-        "UPTREND_STRONG": "allow",
-        "UPTREND_WEAK": "allow",
-        "RANGE_TIGHT": "allow",  # 돌파 대기 (에너지 응축 → 큰 변동 임박)
-        "RANGE": "block",
-        "DOWNTREND_WEAK": "block",
-        "DOWNTREND_STRONG": "block",
-        "MIXED": "block",
-    },
-    "strategy_four": {  # Pullback MA (추세 추종)
-        "UPTREND_STRONG": "allow",
-        "UPTREND_WEAK": "allow",
-        "RANGE_TIGHT": "allow_strong_only",  # 돌파 대기, 품질 확인
-        "RANGE": "block",
-        "DOWNTREND_WEAK": "block",
-        "DOWNTREND_STRONG": "block",
-        "MIXED": "block",
-    },
-    "strategy_five": {  # Bull Flag (추세 추종)
-        "UPTREND_STRONG": "allow",
-        "UPTREND_WEAK": "allow",
-        "RANGE_TIGHT": "allow",
-        "RANGE": "block",
-        "DOWNTREND_WEAK": "block",
-        "DOWNTREND_STRONG": "block",
-        "MIXED": "block",
     },
     "strategy_six": {  # 추세선·채널 격자 (레벨 0 상향 돌파 후 리테스트, 추세 추종 계열)
         "UPTREND_STRONG": "allow",
@@ -91,9 +55,20 @@ ENTRY_GATE_POLICY: dict[str, dict[str, GateAction]] = {
         "DOWNTREND_STRONG": "block",
         "MIXED": "block",
     },
+    # 핵심 조합 R1·R5·R3·R4. 판정 엔진의 exclusions 로 이미 걸렀으므로 국면마다 기존 전략 중 가장 관대한 값을 쓴다.
+    # strategy_core_combos 는 게이트를 호출하지 않는다. 미등록 전략으로 전부 차단되는 일을 막기 위한 등록이다.
+    "strategy_core": {
+        "UPTREND_STRONG": "allow",
+        "UPTREND_WEAK": "allow",
+        "RANGE_TIGHT": "allow",
+        "RANGE": "allow",
+        "DOWNTREND_WEAK": "allow",
+        "DOWNTREND_STRONG": "block",
+        "MIXED": "allow_strong_only",
+    },
 }
 
-# Strong setup quality threshold (경계값 캘리브레이션) — 추세 추종 4개 전략 기본값
+# Strong setup quality threshold (경계값 캘리브레이션) — 추세 추종 전략 기본값
 STRONG_SETUP_THRESHOLD = 60
 
 # 평균 회귀 셋업 만점은 70, 추세 추종은 90 이라 같은 기준값을 쓰면 평균 회귀만 과도하게 막힌다.
@@ -103,6 +78,7 @@ MEAN_REV_STRONG_SETUP_THRESHOLD = 50
 # 전략군별 강한 셋업 기준값. 미등록 전략군은 STRONG_SETUP_THRESHOLD 를 쓴다.
 STRONG_SETUP_THRESHOLD_BY_FAMILY: dict[str, int] = {
     "strategy_one": MEAN_REV_STRONG_SETUP_THRESHOLD,
+    "strategy_core": MEAN_REV_STRONG_SETUP_THRESHOLD,
 }
 
 
@@ -114,8 +90,8 @@ def is_strategy_allowed(
     """전략·regime·setup_score 조합으로 entry gate 판정.
 
     Args:
-        strategy_family: "strategy_one_d_v2" / "strategy_two_1h" / ...
-                         (정규화됨: "strategy_one", "strategy_two", ... → prefix match)
+        strategy_family: "strategy_one_d_v2" / "strategy_six_channel_grid_w" / ...
+                         (정규화됨: "strategy_one", "strategy_six", ... → prefix match)
         regime: daily_regime() 결과 (7단계 중 1개)
         setup_score: 1h setup quality score (선택, allow_strong_only 판정용)
 
@@ -145,18 +121,15 @@ def _normalize_family(strategy_id: str) -> str:
     Examples:
         - strategy_one_d_v2 → strategy_one
         - strategy_one_w_v2 → strategy_one
-        - strategy_two_1h → strategy_two
-        - strategy_four_pullback_ma_1h → strategy_four
-        - strategy_five_bull_flag_1h → strategy_five
+        - strategy_six_channel_grid_w → strategy_six
+        - strategy_seven_cfi → strategy_seven
+        - strategy_core_r1 → strategy_core
     """
     for family in (
         "strategy_one",
-        "strategy_two",
-        "strategy_three",
-        "strategy_four",
-        "strategy_five",
         "strategy_six",
         "strategy_seven",
+        "strategy_core",
     ):
         if strategy_id.startswith(family):
             return family

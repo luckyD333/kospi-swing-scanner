@@ -21,6 +21,9 @@ from .price_utils import floor_to_tick, round_to_tick
 # 운영 후 walk-forward 데이터로 audit 재실행해 갱신.
 _FIXED_SCORE_PCT_STRATEGIES: set[str] = {"strategy_one"}
 
+# 청산이 고정 비율(-4%/+8%)인 전략 — ATR 산식으로 덮어쓰지 않는다.
+_FIXED_PLAN_STRATEGIES: set[str] = {"strategy_core"}
+
 
 def _intra_strategy_percentiles(scores: list[float]) -> list[float]:
     """raw scores → 자기 분포 안에서의 percentile [0, 1]. 동률은 평균 rank."""
@@ -58,7 +61,8 @@ def apply_dynamic_trade_plan(
 
     metadata 에 추가 저장:
       - "k_used": 최종 k_adj
-      - "trade_plan_method": "atr_dynamic" (성공) 또는 "legacy_fallback" (skip)
+      - "trade_plan_method": "atr_dynamic" (성공), "legacy_fallback" (skip),
+        "fixed_pct" (고정 비율 청산 전략 — 가격을 바꾸지 않음)
 
     invariant 위반 시 (e.g. stop >= entry) skip — Candidate.__post_init__ 와 일관.
     """
@@ -70,6 +74,11 @@ def apply_dynamic_trade_plan(
         # unknown strategy_id — 모두 legacy
         for c in candidates:
             c.metadata["trade_plan_method"] = "legacy_fallback"
+        return
+
+    if base in _FIXED_PLAN_STRATEGIES:
+        for c in candidates:
+            c.metadata["trade_plan_method"] = "fixed_pct"
         return
 
     use_fixed = base in _FIXED_SCORE_PCT_STRATEGIES

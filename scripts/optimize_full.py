@@ -1,6 +1,6 @@
 """scripts/optimize_full.py — KOSPI Train + KOSDAQ Fresh OOS 통합 파라미터 최적화.
 
-29차원 search space (전략 내부 15 + 랭킹 8 + 앙상블 5 + top_n 1) random search.
+12차원 search space (전략 내부 3 + 랭킹 7 + 앙상블 1 + top_n 1) random search.
 
 Walk-forward:
   - KOSPI train (bars 30-65): 400 random samples → top-50 Sharpe
@@ -35,18 +35,6 @@ from core.decision.regret_scorer import RegretWeights, compute_regret_scores
 import core.decision.regret_scorer as _rs_module
 
 from strategies.strategy_one_d_v2 import StrategyOneDv2, StrategyOneDv2Config
-from strategies.strategy_two_cross_sectional_momentum import (
-    StrategyTwoCrossSectionalMomentum, StrategyTwoConfig,
-)
-from strategies.strategy_three_trend_following import (
-    StrategyThreeTrendFollowing, StrategyThreeConfig,
-)
-from strategies.strategy_four_pullback_ma import (
-    StrategyFourPullbackMa, StrategyFourConfig,
-)
-from strategies.strategy_five_bull_flag import (
-    StrategyFiveBullFlag, StrategyFiveConfig,
-)
 
 logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger(__name__)
@@ -66,19 +54,6 @@ SCAN_STEP_OOS = 3
 MIN_BARS = 30
 SKIP_THRESHOLD = 0.05       # w_s 가 이보다 작으면 strategy skip
 
-# 5 base 전략 name → ensemble weight 매핑 (build_strategies에서 사용)
-_STRATEGY_NAMES = {
-    "strategy_one_d_v2": "w_s1",
-    "strategy_two_cross_sectional_momentum": "w_s2",
-    "strategy_three_trend_following": "w_s3",
-    "strategy_four_pullback_ma": "w_s4",
-    "strategy_five_bull_flag": "w_s5",
-}
-
-# S4+S2/S3 confluence penalty prefix
-_S4_PREFIXES = ("strategy_four_pullback_ma",)
-_S2S3_PREFIXES = ("strategy_two", "strategy_three")
-
 # Aggregator 단일 priority — score 100%
 BASE_WEIGHT_CFG = WeightConfig(
     priorities=[Priority(key="score", weight=100.0, direction="higher_better", label="신호강도")],
@@ -93,22 +68,6 @@ class Config:
     s1_engulf_strict: bool
     s1_db_freshness: int
     s1_db_price_tolerance: float
-    # S2 (3)
-    s2_lookback: int
-    s2_entry_percentile: float
-    s2_rsi_max: float | None
-    # S3 (3)
-    s3_lookback: int
-    s3_atr_filter_multiplier: float
-    s3_atr_stop_mult: float
-    # S4 (3)
-    s4_ma_trend: int
-    s4_pullback_lookback: int
-    s4_min_vol_ratio: float
-    # S5 (3)
-    s5_min_pole_pct: float
-    s5_vol_shrink_ratio: float
-    s5_tight_range_mult: float
     # RegretWeights (4축, sum=1)
     bull_reward: float
     max_drawdown: float
@@ -118,15 +77,9 @@ class Config:
     w_opp: float
     w_pot: float
     w_sig: float
-    # confluence penalty + top_n
-    confluence_penalty: float
     top_n: int
-    # 앙상블 가중치 (5축)
+    # 앙상블 가중치
     w_s1: float
-    w_s2: float
-    w_s3: float
-    w_s4: float
-    w_s5: float
 
 
 def _sample_dirichlet(k: int, alpha: float = 1.0) -> list[float]:
@@ -143,25 +96,10 @@ def sample_config() -> Config:
         s1_engulf_strict=random.choice([True, False]),
         s1_db_freshness=random.choice([2, 3, 4, 5]),
         s1_db_price_tolerance=random.choice([0.02, 0.03, 0.05]),
-        s2_lookback=random.choice([10, 15, 20, 25]),
-        s2_entry_percentile=random.choice([0.65, 0.70, 0.75, 0.80, 0.85]),
-        s2_rsi_max=random.choice([70.0, 80.0, None]),
-        s3_lookback=random.choice([15, 20, 25, 30]),
-        s3_atr_filter_multiplier=random.choice([0.3, 0.5, 0.7, 1.0]),
-        s3_atr_stop_mult=random.choice([1.5, 2.0, 2.5, 3.0]),
-        s4_ma_trend=random.choice([20, 30, 40]),
-        s4_pullback_lookback=random.choice([3, 5, 7]),
-        s4_min_vol_ratio=random.choice([0.6, 0.8, 1.0]),
-        s5_min_pole_pct=random.choice([0.05, 0.07, 0.08]),
-        s5_vol_shrink_ratio=random.choice([0.7, 0.8, 0.9]),
-        s5_tight_range_mult=random.choice([2.0, 2.5, 3.0]),
         bull_reward=rw[0], max_drawdown=rw[1], dist_to_stop=rw[2], signal_freshness=rw[3],
         w_opp=cw[0], w_pot=cw[1], w_sig=cw[2],
-        confluence_penalty=random.choice([0.5, 0.6, 0.75, 0.85, 1.0]),
         top_n=random.choice([3, 5, 10]),
-        w_s1=random.uniform(0.0, 2.0), w_s2=random.uniform(0.0, 2.0),
-        w_s3=random.uniform(0.0, 2.0), w_s4=random.uniform(0.0, 2.0),
-        w_s5=random.uniform(0.0, 2.0),
+        w_s1=random.uniform(0.0, 2.0),
     )
 
 
@@ -169,21 +107,17 @@ def make_default_config() -> Config:
     """현재 default — bb54d17 적용 상태."""
     return Config(
         s1_engulf_strict=False, s1_db_freshness=2, s1_db_price_tolerance=0.03,
-        s2_lookback=20, s2_entry_percentile=0.80, s2_rsi_max=None,
-        s3_lookback=30, s3_atr_filter_multiplier=0.7, s3_atr_stop_mult=2.5,
-        s4_ma_trend=30, s4_pullback_lookback=3, s4_min_vol_ratio=0.8,
-        s5_min_pole_pct=0.07, s5_vol_shrink_ratio=0.9, s5_tight_range_mult=2.5,
         bull_reward=0.55, max_drawdown=0.15, dist_to_stop=0.30, signal_freshness=0.00,
         w_opp=0.70, w_pot=0.20, w_sig=0.10,
-        confluence_penalty=0.75, top_n=5,
-        w_s1=1.0, w_s2=1.0, w_s3=1.0, w_s4=1.0, w_s5=1.0,
+        top_n=5,
+        w_s1=1.0,
     )
 
 
 # ============================ Strategy Build ============================
 
 def build_strategies(c: Config) -> list:
-    """Config → 5 전략 인스턴스 리스트. w_s < SKIP_THRESHOLD 이면 제외."""
+    """Config → 전략 인스턴스 리스트. w_s < SKIP_THRESHOLD 이면 제외."""
     pairs = []
     if c.w_s1 >= SKIP_THRESHOLD:
         pairs.append(("w_s1", StrategyOneDv2(
@@ -191,34 +125,6 @@ def build_strategies(c: Config) -> list:
                 engulf_strict=c.s1_engulf_strict,
                 db_freshness=c.s1_db_freshness,
                 db_price_tolerance=c.s1_db_price_tolerance,
-            ), timeframe="1D")))
-    if c.w_s2 >= SKIP_THRESHOLD:
-        pairs.append(("w_s2", StrategyTwoCrossSectionalMomentum(
-            StrategyTwoConfig(
-                lookback=c.s2_lookback,
-                entry_percentile=c.s2_entry_percentile,
-                rsi_max=c.s2_rsi_max,
-            ), timeframe="1D")))
-    if c.w_s3 >= SKIP_THRESHOLD:
-        pairs.append(("w_s3", StrategyThreeTrendFollowing(
-            StrategyThreeConfig(
-                lookback=c.s3_lookback,
-                atr_filter_multiplier=c.s3_atr_filter_multiplier,
-                atr_stop_mult=c.s3_atr_stop_mult,
-            ), timeframe="1D")))
-    if c.w_s4 >= SKIP_THRESHOLD:
-        pairs.append(("w_s4", StrategyFourPullbackMa(
-            StrategyFourConfig(
-                ma_trend=c.s4_ma_trend,
-                pullback_lookback=c.s4_pullback_lookback,
-                min_vol_ratio=c.s4_min_vol_ratio,
-            ), timeframe="1D")))
-    if c.w_s5 >= SKIP_THRESHOLD:
-        pairs.append(("w_s5", StrategyFiveBullFlag(
-            StrategyFiveConfig(
-                min_pole_pct=c.s5_min_pole_pct,
-                vol_shrink_ratio=c.s5_vol_shrink_ratio,
-                tight_range_mult=c.s5_tight_range_mult,
             ), timeframe="1D")))
     return pairs
 
@@ -322,7 +228,6 @@ def evaluate_config(c: Config, data: dict[str, pd.DataFrame], scan_dates: list) 
 
         # 전략별 스캔 + ensemble weight 적용
         all_cands = []
-        strategy_ids_present = {}  # sid -> set of tickers
         for wkey, strat in strategy_pairs:
             try:
                 cands = strat.scan(ctx, top_n=50)
@@ -332,8 +237,6 @@ def evaluate_config(c: Config, data: dict[str, pd.DataFrame], scan_dates: list) 
             for cand in cands:
                 cand.score *= w
                 all_cands.append(cand)
-            sid = strat.name
-            strategy_ids_present.setdefault(sid, set()).update(c2.ticker for c2 in cands)
 
         if not all_cands:
             continue
@@ -349,22 +252,6 @@ def evaluate_config(c: Config, data: dict[str, pd.DataFrame], scan_dates: list) 
         if not ranked:
             continue
         ranked = compute_regret_scores(ranked, weights=rw)
-
-        # S4+S2/S3 confluence penalty
-        s4_tickers = {t for sid, ts in strategy_ids_present.items()
-                      if any(sid.startswith(p) for p in _S4_PREFIXES) for t in ts}
-        s2s3_tickers = {t for sid, ts in strategy_ids_present.items()
-                        if any(sid.startswith(p) for p in _S2S3_PREFIXES) for t in ts}
-        penalized = s4_tickers & s2s3_tickers
-        if penalized and c.confluence_penalty < 1.0:
-            for rc in ranked:
-                if rc.candidate.ticker in penalized:
-                    old = rc.normalized_metrics.get("composite_score", 0.0)
-                    rc.normalized_metrics["composite_score"] = old * c.confluence_penalty
-            ranked.sort(key=lambda r: (
-                -r.normalized_metrics.get("composite_score", 0.0),
-                -r.final_score, r.candidate.ticker,
-            ))
 
         # top_n 거래 시뮬
         for rc in ranked[:c.top_n]:
@@ -572,14 +459,14 @@ def _write_report(run_dir, results_oos, m_default, pbo, n_train, n_val, n_oos):
                  f"max DD: {m_default['max_dd']:.1f}%, trades: {m_default['n']}\n")
 
     lines.append("## Top-5 OOS (vs default)\n")
-    lines.append("| Rank | top_n | penalty | strategy_weights | KOSDAQ PF | win% | max DD | DSR | 게이트 |")
-    lines.append("|------|-------|---------|------------------|-----------|------|--------|-----|--------|")
+    lines.append("| Rank | top_n | strategy_weights | KOSDAQ PF | win% | max DD | DSR | 게이트 |")
+    lines.append("|------|-------|------------------|-----------|------|--------|-----|--------|")
     for r in results_oos:
         c = r["config"]
         m = r["oos_metrics"]
-        sws = f"s1={c['w_s1']:.1f},s2={c['w_s2']:.1f},s3={c['w_s3']:.1f},s4={c['w_s4']:.1f},s5={c['w_s5']:.1f}"
+        sws = f"s1={c['w_s1']:.1f}"
         gate = "✓" if r["gate"]["passed"] else "✗"
-        lines.append(f"| {r['rank']} | {c['top_n']} | {c['confluence_penalty']:.2f} | {sws} | "
+        lines.append(f"| {r['rank']} | {c['top_n']} | {sws} | "
                      f"{m['pf']:.2f} | {m['win_rate']:.1%} | {m['max_dd']:.1f}% | {r['dsr']:.2f} | {gate} |")
 
     lines.append("\n## RegretWeights / Composite (top-5)\n")
@@ -592,16 +479,12 @@ def _write_report(run_dir, results_oos, m_default, pbo, n_train, n_val, n_oos):
                      f"{c['w_opp']:.2f} | {c['w_pot']:.2f} | {c['w_sig']:.2f} |")
 
     lines.append("\n## 전략 내부 파라미터 (top-5)\n")
-    lines.append("| Rank | S1 strict/fresh/tol | S2 lb/pct/rsi | S3 lb/atrM/stop | S4 ma/lb/vol | S5 pole/shrink/tight |")
-    lines.append("|------|---------------------|---------------|------------------|--------------|----------------------|")
+    lines.append("| Rank | S1 strict/fresh/tol |")
+    lines.append("|------|---------------------|")
     for r in results_oos:
         c = r["config"]
         s1 = f"{c['s1_engulf_strict']}/{c['s1_db_freshness']}/{c['s1_db_price_tolerance']}"
-        s2 = f"{c['s2_lookback']}/{c['s2_entry_percentile']}/{c['s2_rsi_max']}"
-        s3 = f"{c['s3_lookback']}/{c['s3_atr_filter_multiplier']}/{c['s3_atr_stop_mult']}"
-        s4 = f"{c['s4_ma_trend']}/{c['s4_pullback_lookback']}/{c['s4_min_vol_ratio']}"
-        s5 = f"{c['s5_min_pole_pct']}/{c['s5_vol_shrink_ratio']}/{c['s5_tight_range_mult']}"
-        lines.append(f"| {r['rank']} | {s1} | {s2} | {s3} | {s4} | {s5} |")
+        lines.append(f"| {r['rank']} | {s1} |")
 
     accepted = sum(1 for r in results_oos if r["gate"]["passed"])
     lines.append(f"\n## 분석\n- 채택 후보: {accepted} / {len(results_oos)}")

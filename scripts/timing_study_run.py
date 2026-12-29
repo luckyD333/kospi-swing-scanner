@@ -20,10 +20,6 @@ from backtest_engine.timing_study import (
 CACHE_DIR = pathlib.Path(".cache/1D")
 STRATEGIES = [
     "strategy_one",
-    "strategy_two",
-    "strategy_three",
-    "strategy_four",
-    "strategy_five",
 ]
 
 

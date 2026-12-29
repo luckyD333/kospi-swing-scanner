@@ -16,7 +16,7 @@ SAMPLE_SIGNALS = {
         }
     },
     "filters": {
-        "strategies": ["ALL", "STRATEGY TWO"],
+        "strategies": ["ALL", "STRATEGY SIX"],
         "timeframes": ["ALL", "1D"],
         "sort_options": ["score"],
     },
@@ -26,8 +26,8 @@ SAMPLE_SIGNALS = {
             "name": "대원전선",
             "name_en": None,
             "strategy": {
-                "id": "strategy_two_cross_sectional_momentum",
-                "label": "STRATEGY TWO",
+                "id": "strategy_six_channel_grid",
+                "label": "STRATEGY SIX",
                 "category": "MOMENTUM",
                 "timeframe": "1D",
                 "description": None,
@@ -68,7 +68,7 @@ SAMPLE_SIGNALS = {
             },
         }
     ],
-    "stats": {"total_signals": 1, "by_strategy": {"STRATEGY TWO": 1}, "by_rr_band": {"SWEET": 1}},
+    "stats": {"total_signals": 1, "by_strategy": {"STRATEGY SIX": 1}, "by_rr_band": {"SWEET": 1}},
 }
 
 SAMPLE_MARKET = {
@@ -155,8 +155,8 @@ SAMPLE_SIGNALS_WITH_ALL = {
     **SAMPLE_SIGNALS,
     "signals": [
         _make_entry("strategy_one_d_v2", "STRATEGY ONE", "1D", 80.0, 65.5),
-        _make_entry("strategy_two_cross_sectional_momentum",
-                    "STRATEGY TWO", "1D", 70.0, 55.0),
+        _make_entry("strategy_six_channel_grid",
+                    "STRATEGY SIX", "1D", 70.0, 55.0),
         # 'all' 통합 entry (서버 dedup 결과)
         _make_entry("all", "ALL", "MULTI", 95.0, 60.0),
     ],

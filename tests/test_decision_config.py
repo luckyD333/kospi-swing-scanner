@@ -286,11 +286,11 @@ def test_strategy_weights_yaml_roundtrip(tmp_path):
             Priority(key="roe", weight=40.0, direction="higher_better", label="고ROE"),
         ],
         must_have=["per<30"],
-        strategy_weights={"strategy_one_d_v2": 2.0, "strategy_two": 1.0},
+        strategy_weights={"strategy_one_d_v2": 2.0, "strategy_six": 1.0},
     )
     cfg.save(yaml_path)
     loaded = WeightConfig.load(yaml_path)
-    assert loaded.strategy_weights == {"strategy_one_d_v2": 2.0, "strategy_two": 1.0}
+    assert loaded.strategy_weights == {"strategy_one_d_v2": 2.0, "strategy_six": 1.0}
     assert loaded.must_have == ["per<30"]
 
 

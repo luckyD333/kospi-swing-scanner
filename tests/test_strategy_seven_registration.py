@@ -103,13 +103,6 @@ def test_근거_칩_4개가_정해진_순서로_나온다():
     assert chips[3]["status"] == "warn"
 
 
-def test_성과집계_키가_등록되어_있다():
-    from core.strategy_performance import STRATEGY_DEFINITIONS, canonical_strategy_key
-
-    assert STRATEGY_DEFINITIONS[FAMILY]["source_ids"] == (SID,)
-    assert canonical_strategy_key(SID, "1D") == FAMILY
-
-
 def test_holding_추천_키가_양방향으로_연결된다():
     from output.holding_recommender import (
         _BACKTEST_STRATEGY_KEYS,
@@ -118,14 +111,6 @@ def test_holding_추천_키가_양방향으로_연결된다():
 
     assert "S7_CfiReversal" in _BACKTEST_STRATEGY_KEYS
     assert canonical_holding_strategy(SID, "1D") == "S7_CfiReversal"
-
-
-def test_UI_차트_3맵에_등록되어_있다():
-    tsx = (ROOT / "signal-web" / "src" / "components"
-           / "StrategyPerformanceChart.tsx").read_text(encoding="utf-8")
-
-    assert "'strategy_seven'," in tsx
-    assert tsx.count("strategy_seven:") >= 2
 
 
 def test_walk_forward_비교_스크립트에_팩토리가_등록된다():

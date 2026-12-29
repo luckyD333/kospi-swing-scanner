@@ -33,7 +33,7 @@ def mock_recs(tmp_path: Path) -> dict:
                 "NEUTRAL": {"best": 5, "n_trades": 80, "mean_pnl": 0.008},
                 "BEAR":    {"best": 3, "n_trades": 15, "mean_pnl": 0.002},
             },
-            "S2_CrossSectional": {
+            "S6_ChannelGrid": {
                 "BULL":    {"best": 7, "n_trades": 500, "mean_pnl": 0.022},
                 "NEUTRAL": {"best": 5, "n_trades": 300, "mean_pnl": 0.012},
             },
@@ -56,10 +56,10 @@ def test_recommend_normal_case(mock_recs, tmp_path):
     p = tmp_path / "rec.json"
     p.write_text(json.dumps(mock_recs))
     recs = load_recommendations(p)
-    # S2 / BULL primary best=7, modifiers: UPTREND_STRONG=+1, HIGH=-1 → 7+1-1=7
+    # S6 / BULL primary best=7, modifiers: UPTREND_STRONG=+1, HIGH=-1 → 7+1-1=7
     out = recommend_holding(
         recs,
-        strategy="S2_CrossSectional",
+        strategy="S6_ChannelGrid",
         market_regime="BULL",
         fng_label=None,
         per_ticker_regime="UPTREND_STRONG",
@@ -112,10 +112,10 @@ def test_recommend_clamp_to_bounds(mock_recs, tmp_path):
     p = tmp_path / "rec.json"
     p.write_text(json.dumps(mock_recs))
     recs = load_recommendations(p)
-    # S2/BULL primary=7, F&G는 무시, per_ticker=UPTREND_STRONG(+1) → clamp 7
+    # S6/BULL primary=7, F&G는 무시, per_ticker=UPTREND_STRONG(+1) → clamp 7
     out = recommend_holding(
         recs,
-        strategy="S2_CrossSectional",
+        strategy="S6_ChannelGrid",
         market_regime="BULL",
         fng_label="Extreme_Fear",
         per_ticker_regime="UPTREND_STRONG",
@@ -183,7 +183,7 @@ def test_runtime_strategy_id_maps_to_backtest_key(mock_recs, tmp_path):
 
     out = recommend_holding(
         recs,
-        strategy="strategy_two_cross_sectional_momentum",
+        strategy="strategy_six_channel_grid",
         market_regime="NEUTRAL",
         fng_label=None,
         per_ticker_regime="RANGE",
@@ -192,8 +192,8 @@ def test_runtime_strategy_id_maps_to_backtest_key(mock_recs, tmp_path):
     )
 
     assert canonical_holding_strategy(
-        "strategy_two_cross_sectional_momentum", "1D",
-    ) == "S2_CrossSectional"
+        "strategy_six_channel_grid", "1D",
+    ) == "S6_ChannelGrid"
     assert out.status == "OK"
     assert out.recommended_bars == 5
 
@@ -206,7 +206,7 @@ def test_intraday_strategy_id_does_not_reuse_1d_holding(mock_recs, tmp_path):
 
     out = recommend_holding(
         recs,
-        strategy="strategy_two_1h",
+        strategy="strategy_one_1h_v2",
         market_regime="NEUTRAL",
         fng_label=None,
         per_ticker_regime="RANGE",
@@ -214,7 +214,7 @@ def test_intraday_strategy_id_does_not_reuse_1d_holding(mock_recs, tmp_path):
         timeframe="1h",
     )
 
-    assert canonical_holding_strategy("strategy_two_1h", "1h") is None
+    assert canonical_holding_strategy("strategy_one_1h_v2", "1h") is None
     assert out.status == "LOW_CONFIDENCE"
     assert out.recommended_bars is None
 
@@ -230,7 +230,7 @@ def mock_recs_v2(tmp_path: Path) -> dict:
         "min_trades_per_cell": 30,
         "baseline_holding": 5,
         "primary": {
-            "S2_CrossSectional": {
+            "S6_ChannelGrid": {
                 "BULL":    {"best": 5, "n_trades": 200, "mean_pnl": 0.020},
                 "NEUTRAL": {"best": 5, "n_trades": 150, "mean_pnl": 0.012},
                 "BEAR":    {"best": 3, "n_trades": 50, "mean_pnl": 0.005},
@@ -258,7 +258,7 @@ def test_v2_recommend_uses_regime_nested_modifier(mock_recs_v2, tmp_path):
     recs = load_recommendations(p)
     out = recommend_holding(
         recs,
-        strategy="S2_CrossSectional",
+        strategy="S6_ChannelGrid",
         market_regime="BULL",
         fng_label=None,
         per_ticker_regime="UPTREND_STRONG",
@@ -276,7 +276,7 @@ def test_v2_skip_via_nested_modifier(mock_recs_v2, tmp_path):
     recs = load_recommendations(p)
     out = recommend_holding(
         recs,
-        strategy="S2_CrossSectional",
+        strategy="S6_ChannelGrid",
         market_regime="BEAR",
         fng_label=None,
         per_ticker_regime="DOWNTREND_STRONG",
@@ -293,7 +293,7 @@ def test_v2_regime_missing_in_modifier_silent_skip(mock_recs_v2, tmp_path):
     # BEAR primary=3, BEAR/RANGE 키 없음 → 3+0+0=3
     out = recommend_holding(
         recs,
-        strategy="S2_CrossSectional",
+        strategy="S6_ChannelGrid",
         market_regime="BEAR",
         fng_label=None,
         per_ticker_regime="RANGE",  # BEAR 키에 RANGE 없음 → 0

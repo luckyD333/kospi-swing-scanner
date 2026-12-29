@@ -41,6 +41,7 @@ from core.judge_data.collect import (
     RawCache,
     StockInput,
     collect_stock,
+    drop_unconfirmed,
     fetch_index_bars,
     write_json_atomic,
 )
@@ -114,6 +115,7 @@ def build_stock(entry: UniverseEntry, item: StockInput) -> dict[str, Any]:
         "checklist": [asdict(c) for c in comp.score.checklist],
         "supports": [asdict(x) for x in comp.levels.supports],
         "resistances": [asdict(x) for x in comp.levels.resistances],
+        "breakout_line": comp.metrics.breakoutLine,
         "exclusions": comp.exclusions,
         "judges": [
             {
@@ -174,6 +176,13 @@ def build_payload(
         index_bars = dict(zip(
             MARKETS, executor.map(lambda m: fetch_index_bars(client, m, now), MARKETS), strict=True,
         ))
+
+        if index_bars.get("KOSPI"):
+            try:
+                confirmed, _ = drop_unconfirmed(index_bars["KOSPI"], None, now)
+                cache.save("KOSPI", {bar.date: bar.c for bar in confirmed})
+            except (OSError, ValueError) as exc:
+                logger.warning("KOSPI 벤치마크 저장 실패: %s", exc)
 
         def judge(entry: UniverseEntry) -> dict[str, Any] | str:
             """종목 결과 또는 실패 사유."""

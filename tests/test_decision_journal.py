@@ -20,7 +20,7 @@ def _ranked_with_meta() -> RankedCandidate:
     cand = Candidate(
         ticker="005930",
         name="삼성전자",
-        strategy="strategy_two_cross_sectional_momentum",
+        strategy="strategy_six_channel_grid",
         signal_date=pd.Timestamp("2026-05-02"),
         score=720.0,
         entry_price=70000.0,

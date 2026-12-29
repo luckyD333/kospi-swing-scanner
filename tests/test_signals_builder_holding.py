@@ -21,7 +21,7 @@ def mock_rec_file(tmp_path: Path, monkeypatch) -> Path:
         "schema_version": "1.0",
         "min_trades_per_cell": 30,
         "primary": {
-            "S2_CrossSectional": {
+            "S1_MeanReversion": {
                 "BULL":    {"best": 7, "n_trades": 500, "mean_pnl": 0.022},
                 "NEUTRAL": {"best": 5, "n_trades": 300, "mean_pnl": 0.012},
             },
@@ -44,7 +44,7 @@ def test_holding_lookup_normal_case(mock_rec_file):
 
     rec = recommend_holding(
         sb._holding_recs(),
-        strategy="strategy_two_cross_sectional_momentum",
+        strategy="strategy_one_d_v2",
         market_regime="BULL",
         fng_label=None,
         per_ticker_regime="UPTREND_STRONG",
@@ -63,7 +63,7 @@ def test_holding_lookup_skip_downtrend(mock_rec_file):
 
     rec = recommend_holding(
         sb._holding_recs(),
-        strategy="strategy_two_cross_sectional_momentum",
+        strategy="strategy_one_d_v2",
         market_regime="BULL",
         fng_label=None,
         per_ticker_regime="DOWNTREND_STRONG",
@@ -98,7 +98,7 @@ def test_holding_lookup_no_recs_file_low_confidence(tmp_path, monkeypatch):
 
     rec = recommend_holding(
         sb._holding_recs(),
-        strategy="strategy_two_cross_sectional_momentum",
+        strategy="strategy_one_d_v2",
         market_regime="BULL",
         fng_label=None,
         per_ticker_regime="UPTREND_STRONG",
@@ -173,10 +173,10 @@ def test_signals_builder_maps_1d_runtime_strategy_to_holding_rec(mock_rec_file):
     """signals_builder — 운영 strategy id 로 1D 백테스트 holding 추천을 채운다."""
     from output.signals_builder import build_signals_payload
 
-    cand = _candidate("strategy_two_cross_sectional_momentum", timeframe="1D")
+    cand = _candidate("strategy_one_d_v2", timeframe="1D")
     payload = build_signals_payload(
         _snapshot(),
-        {"strategy_two_cross_sectional_momentum": [cand]},
+        {"strategy_one_d_v2": [cand]},
         weight_config=_weight_config(),
         market_regime={"1d": {"regime": "BULL", "score": 80}},
     )
@@ -194,10 +194,10 @@ def test_signals_builder_omits_holding_rec_for_intraday(mock_rec_file):
     """signals_builder — 1h 에는 1D holding 추천을 노출하지 않는다."""
     from output.signals_builder import build_signals_payload
 
-    cand = _candidate("strategy_two_1h", timeframe="1h")
+    cand = _candidate("strategy_one_1h_v2", timeframe="1h")
     payload = build_signals_payload(
         _snapshot(),
-        {"strategy_two_1h": [cand]},
+        {"strategy_one_1h_v2": [cand]},
         weight_config=_weight_config(),
         market_regime={"1d": {"regime": "BULL", "score": 80}},
     )

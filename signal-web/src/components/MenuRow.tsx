@@ -3,6 +3,7 @@ import { ts } from '@/lib/typography';
 const LINKS = [
   { href: '/judge', label: 'AI 추천' },
   { href: '/screen', label: '스크리너' },
+  { href: '/performance', label: '성과' },
 ];
 
 export default function MenuRow({ current, children }: { current?: string; children?: React.ReactNode }) {

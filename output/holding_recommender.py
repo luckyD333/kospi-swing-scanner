@@ -20,7 +20,7 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal
 
 logger = logging.getLogger(__name__)
 
@@ -31,29 +31,30 @@ HOLDING_MAX = 7
 
 _BACKTEST_STRATEGY_KEYS = {
     "S1_MeanReversion",
-    "S2_CrossSectional",
-    "S3_TrendFollowing",
-    "S4_PullbackMA",
-    "S5_BullFlag",
     "S6_ChannelGrid",
     "S7_CfiReversal",
+    # 핵심 조합은 아직 백테스트 집계가 없어 추천 결과가 LOW_CONFIDENCE 로 나온다
+    "Core_R1",
+    "Core_R5",
+    "Core_R3",
+    "Core_R4",
 }
 
 _RUNTIME_TO_BACKTEST_STRATEGY: tuple[tuple[str, str], ...] = (
     ("strategy_one_", "S1_MeanReversion"),
-    ("strategy_two", "S2_CrossSectional"),
-    ("strategy_three", "S3_TrendFollowing"),
-    ("strategy_four", "S4_PullbackMA"),
-    ("strategy_five", "S5_BullFlag"),
     ("strategy_six", "S6_ChannelGrid"),
     ("strategy_seven", "S7_CfiReversal"),
+    ("strategy_core_r1", "Core_R1"),
+    ("strategy_core_r5", "Core_R5"),
+    ("strategy_core_r3", "Core_R3"),
+    ("strategy_core_r4", "Core_R4"),
 )
 
 
 @dataclass
 class HoldingRecommendation:
     """단일 종목에 대한 추천 결과."""
-    recommended_bars: Optional[int]
+    recommended_bars: int | None
     confidence: float
     status: Status
 
@@ -117,9 +118,9 @@ def recommend_holding(
     recs: dict,
     strategy: str,
     market_regime: str,
-    fng_label: Optional[str],
-    per_ticker_regime: Optional[str],
-    atr_bucket: Optional[str],
+    fng_label: str | None,
+    per_ticker_regime: str | None,
+    atr_bucket: str | None,
     timeframe: str | None = None,
 ) -> HoldingRecommendation:
     """결합 규칙 적용 후 추천 결과 반환.
@@ -138,9 +139,8 @@ def recommend_holding(
         return HoldingRecommendation(None, 0.0, "SKIP")
     mod_per_raw = recs.get("modifier_per_ticker", {})
     # nested skip lookup (v2.0) + flat fallback (v1.0)
-    if per_ticker_regime is not None:
-        if _lookup_modifier(mod_per_raw, market_regime, per_ticker_regime) == "skip":
-            return HoldingRecommendation(None, 0.0, "SKIP")
+    if per_ticker_regime is not None and _lookup_modifier(mod_per_raw, market_regime, per_ticker_regime) == "skip":
+        return HoldingRecommendation(None, 0.0, "SKIP")
 
     # 2) primary lookup
     primary = recs.get("primary", {}).get(strategy_key, {}).get(market_regime)

@@ -33,6 +33,7 @@ class UniverseFilter:
     market: str = "KOSPI"
     max_universe_size: int | None = 100  # 일반 주식 거래량 상위 N (None = 무제한)
     max_etf_size: int = 30               # ETF 거래량 상위 N (0 = 제외)
+    allowed_codes: frozenset[str] | None = None  # 지정 시 이 종목만 대상 (상위 N 컷보다 먼저 적용)
 
 
 @dataclass
@@ -64,6 +65,8 @@ def build_universe(
       - 시총 조회 실패 → 필터 없이 전종목 통과 (warning)
     """
     all_tickers = client.get_tickers(filt.market, target_date)
+    if filt.allowed_codes is not None:
+        all_tickers = [t for t in all_tickers if t in filt.allowed_codes]
 
     cap_lookup: dict[str, float] = {}
     name_lookup: dict[str, str] = {}
@@ -92,7 +95,7 @@ def build_universe(
     try:
         etf_list = client.get_etf_list(target_date)
     except Exception as e:
-        logger.warning(f"ETF 명단 fetch 실패, 키워드/prefix 만으로 분류: {e}")
+        logger.warning(f"ETF 명단 fetch 실패, 키워드/prefix 만으로 분류: {e}", exc_info=True)
         etf_list = set()
     product_type_lookup: dict[str, ProductType] = {
         t: classify(t, name_lookup.get(t, ""), etf_list)

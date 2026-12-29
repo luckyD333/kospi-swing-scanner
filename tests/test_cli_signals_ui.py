@@ -5,12 +5,16 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from cli import _handle_signals_ui_format
 
 
+@pytest.mark.parametrize("errors, expected", [({}, 0), ({"strategy_one": "실패"}, 1)])
 def test_signals_ui_ranking_report_does_not_depend_on_fng_loader(
     tmp_path: Path,
     monkeypatch,
+    errors, expected,
 ):
     """정보용 F&G를 읽지 않아도 ranking 보고서를 끝까지 생성한다."""
     monkeypatch.chdir(tmp_path)
@@ -31,10 +35,11 @@ def test_signals_ui_ranking_report_does_not_depend_on_fng_loader(
         top_n=10,
     )
     result = SimpleNamespace(
+        errors=errors,
         candidates_by_strategy_tf={},
         candidates_by_strategy={},
         target_date="20260715",
     )
 
-    assert _handle_signals_ui_format(args, result) == 0
+    assert _handle_signals_ui_format(args, result) == expected
     assert (tmp_path / "output" / "ranking_report.md").exists()

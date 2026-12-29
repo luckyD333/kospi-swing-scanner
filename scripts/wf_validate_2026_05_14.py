@@ -9,10 +9,8 @@ Phase 4 (.claude/plans/active/2026-05-19-backtest-robustness-cpo.md).
   param_stability_score < 0.30  (각 파라미터의 CV ≤ 30%)
   oos_metric_decay      < 0.40  (OOS Sharpe 저하 ≤ 40%)
 
-대상 (현재 step A — Strategy 1 only):
+대상 (Strategy 1):
   S1: engulf_strict (True → False, 2026-05-14)
-
-향후 step B 에서 S2~S5 evaluator 추가 예정.
 
 데이터: .cache_wf/1D/*.parquet (scripts/collect_wf_history.py 로 1년치 수집).
 

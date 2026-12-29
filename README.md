@@ -12,13 +12,14 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3-Job 운영 워크플로우
+### 배치 운영 워크플로우
 
 | Job | 명령어 | 출력 | 주기 |
 |-----|--------|------|------|
 | A: 시장 데이터 수집 | `python scripts/collect.py ...` | `.cache/{tf}/{ticker}.parquet` + `data/market_snapshot.json` | 매일 장 마감 후 1회 |
-| B-일봉 | `python cli.py --format signals_ui ...` | `data/signals.json` (SSOT) | Job A 완료 후 1회 |
-| E: 전략 성과 집계 | `python scripts/aggregate_strategy_performance.py ...` | `data/strategy_performance.json` | Job B 성공 직후 |
+| H: 판정 | `python scripts/build_judge.py` | `data/judge_screen.json` | Job A 성공 직후 |
+| B-일봉 | `python cli.py --format signals_ui ...` | `data/signals.json` (SSOT) | Job H 종료 후 1회 |
+| P: 모의매매 | `python scripts/paper_trade.py` | `data/paper_trading.json` | 마감 Job B 성공 직후 |
 | B-장중 (1h) | `collect.py + cli.py 페어링` | `data/signals.json` | 장 중 30분마다 (09:01, 09:31 …) |
 | C: 실시간 현재가 | `python scripts/collect_live.py` | `data/market_snapshot.json` 부분 갱신 | 장 중 2분마다 (09:00~15:59) |
 
@@ -33,6 +34,12 @@ python scripts/collect.py --market KOSPI --cache-root .cache
 
 출력: `data/market_snapshot.json` — KOSPI 전 종목 시장 데이터 (OHLCV + 펀더멘털 + 매크로)
 
+#### Job H: 수집 직후 판정
+
+```bash
+python scripts/build_judge.py --data-dir data --cache-root .cache
+```
+
 #### Job B: 전략 실행 + 시그널 생성
 
 ```bash
@@ -41,13 +48,7 @@ python cli.py --strategy all --cache-root .cache --format signals_ui --output-di
 
 출력: `data/signals.json` — UI 직접 소비 포맷 (Pydantic 검증 통과)
 
-Job B가 성공한 뒤 성과를 집계합니다:
-
-```bash
-python scripts/aggregate_strategy_performance.py --data-dir data --cache-root .cache --output data/strategy_performance.json
-```
-
-출력: `data/strategy_performance.json` — 최초 노출 시점의 1D 종가 대비 다음 거래일 종가 성과의 최근 6개월 rolling 집계. ABOUT/가이드에서 `/api/strategy-performance`를 통해 표시합니다. 일부 archive가 손상되면 정상 파일 결과는 `partial` 상태로 제공되며, 파일을 복구하고 집계를 다시 실행하면 `ready`로 돌아옵니다.
+마감 신호 생성 후 하루 한 번 `python scripts/paper_trade.py --data-dir data --cache-root .cache`를 실행합니다. 8계좌의 상태는 `data/paper_trading.json`에 누적하며 `/performance`가 `/api/performance`로 조회합니다.
 
 #### Job C: 실시간 현재가 갱신
 
@@ -61,19 +62,7 @@ signal-api는 응답 시 이 값을 `live_quote`에 자동 반영해요.
 
 ### cron 예시
 
-```cron
-# Job A: 장 마감 후 시장 데이터 수집
-0 16 * * 1-5 cd /path/to/project && /path/to/project/.venv/bin/python scripts/collect.py --market KOSPI --cache-root .cache
-
-# Job B + E (일봉): 스캔 성공 직후 같은 lock 안에서 성과 집계
-30 16 * * 1-5 cd /path/to/project && flock -n /tmp/kospi-scanner.lock sh -c '/path/to/project/.venv/bin/python cli.py --strategy all --cache-root .cache --format signals_ui --output-dir data && /path/to/project/.venv/bin/python scripts/aggregate_strategy_performance.py --data-dir data --cache-root .cache --output data/strategy_performance.json'
-
-# Job B (장중): 1h 전략 — bar close + 1분 지연 (09:01, 09:31, …, 15:31)
-1,31 9-15 * * 1-5 cd /path/to/project && /path/to/scripts/run_intraday.sh
-
-# Job C: 실시간 현재가 — 2분 주기 경량 갱신 (09:00~15:59)
-*/2 9-15 * * 1-5 cd /path/to/project && /path/to/project/.venv/bin/python scripts/collect_live.py
-```
+평일 16:10 KST에 같은 lock 안에서 collect → build_judge → cli → paper_trade 순으로 실행합니다. [운영 cron](deploy/crontab.example)과 [배포 및 당일 복구 절차](docs/deploy.md)를 참고하세요.
 
 ---
 
@@ -84,17 +73,15 @@ signal-api는 응답 시 이 값을 `live_quote`에 자동 반영해요.
 | # | 전략 | 진입 패턴 (T 종가 조건) | 청산 logic |
 |---|---|---|---|
 | S1 | Mean Reversion | RSI<30 + BB 하단 터치 + 쌍바닥 + 장악형 양봉 | ATR 기반 손절, Donchian 폭 목표 |
-| S2 | Cross-Sectional Momentum | 15일 percentile rank 상위 20% (Jegadeesh-Titman) | ATR 손절, target = entry + ATR × mult |
-| S3 | Trend Following | Donchian 20일 채널 상단 돌파 + ATR 폭 필터 | max(entry−mult×ATR, channel_low−0.5×ATR) 손절, donchian_width 목표 |
-| S4 | Pullback MA | MA20 상승추세 + MA5 눌림목 회복 | ATR 손절, target = entry + ATR × mult |
-| S5 | Bull Flag | Flagpole +7% → flag 거래량 수축 → 돌파 | ATR 손절, target_pct fallback |
+| S6 | Channel Grid | 하락 추세선 상향 돌파 후 격자선/지지선 리테스트 | 목표가는 상단 격자선 값 |
+| S7 | CFI | 하이킨아시 추세 전환 + 매물대 POC 상단 또는 피보나치 61.8% 밴드 | 추적 손절선(tsl)을 손절 하한으로 사용 |
 
 ### 매수 (BUY) 방법
 
 1. **시점**: 전날 장 마감 후 신호 생성 → 다음 거래일 **T+1 시초가(open) 매수**
 2. **가격**: `trade_plan.entry` (EOD 종가 기준 신호 가격). 시장가 의도일 때는 `max_chase`(신호가 +3%, tick 내림) **상한 지정가** — T+1 시가가 max_chase 초과 갭상승이면 진입 보류 (WF 검증: 갭 추격 trade 는 순손실 집단, `docs/audit/trading_system_audit.md` F6)
 3. **차단**: Detail 페이지에 **"진입 비추천 (강한 하락 추세)"** 표시되면 매수 X (per_ticker_regime = DOWNTREND_STRONG)
-4. **국면 가중치**: `weights.yml` 의 `strategy_weights_by_regime` 매트릭스로 BULL/NEUTRAL/BEAR 자동 조정. BEAR 에서 S5=0.0 자동 차단
+4. **국면 가중치**: `weights.yml` 의 `strategy_weights_by_regime` 매트릭스로 BULL/NEUTRAL/BEAR 자동 조정
 
 ### 매도 (SELL) 방법
 
@@ -166,11 +153,11 @@ UI 직접 소비. `_display` 서브객체로 포매팅 완료.
 
 ### 전략 추가
 
-1. `strategies/strategy_four_xxx.py` 작성
+1. `strategies/strategy_eight_xxx.py` 작성
 2. `strategies/__init__.py`에 2줄 추가:
    ```python
-   from .strategy_four_xxx import StrategyFourXxx
-   REGISTRY["strategy_four_xxx"] = StrategyFourXxx
+   from .strategy_eight_xxx import StrategyEightXxx
+   REGISTRY["strategy_eight_xxx"] = StrategyEightXxx
    ```
 
 ---
@@ -197,11 +184,9 @@ UI 직접 소비. `_display` 서브객체로 포매팅 완료.
    │  strategies/  (Strategy Protocol 구현체들)                 │
    │   ├─ strategy_one_d_v2       Mean Reversion + Confluence  │
    │   │   └─ _r1/_r2 fallback (engulf 완화 → 0건 시 자동)     │
-   │   ├─ strategy_two_cross_...  Cross-sectional Momentum     │
-   │   ├─ strategy_three_trend_.. Donchian 20일 채널 돌파       │
-   │   ├─ strategy_four_pullback_ma  MA20+MA5 눌림목 회복      │
-   │   └─ strategy_five_bull_flag    Flagpole+7% → 압축 돌파   │
-   │   * 모든 전략 1D / 1h 변형 (자동 등록)                     │
+   │   ├─ strategy_six_channel_grid  채널 격자 리테스트        │
+   │   └─ strategy_seven_cfi         하이킨아시 추세 전환      │
+   │   * S1 1D/1W/1h · S6 1D/1W · S7 1D (자동 등록)             │
    └──────────────────────────────────────────────────────────┘
                             │
                             ▼
@@ -252,10 +237,8 @@ kospi-swing-scanner/
 ├── strategies/                       # 전략 구현체 (plug-in)
 │   ├── __init__.py                   # REGISTRY dict + autodiscover + FALLBACKS
 │   ├── strategy_one_d_v2.py          # Mean Reversion (1D/1W/1h + r1/r2)
-│   ├── strategy_two_cross_sectional_momentum.py  # (1D/1h)
-│   ├── strategy_three_trend_following.py         # (1D/1h)
-│   ├── strategy_four_pullback_ma.py              # (1D/1h)
-│   └── strategy_five_bull_flag.py                # (1D/1h)
+│   ├── strategy_six_channel_grid.py  # 채널 격자 (1D/1W)
+│   └── strategy_seven_cfi.py         # CFI 하이킨아시 (1D)
 │
 ├── output/                           # 출력 포맷터
 │   ├── formatters.py                 # table/json/csv/markdown/signals_ui

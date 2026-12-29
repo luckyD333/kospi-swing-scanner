@@ -42,6 +42,7 @@ export interface ScreenStock {
   checklist: { label: string; ok: boolean | null }[];
   supports: Level[];
   resistances: Level[];
+  breakout_line?: number | null; // 이 필드가 생기기 전 배치 결과에는 없다
   exclusions: string[];
   judges: {
     no: number; name: string; group: string; verdict: string;

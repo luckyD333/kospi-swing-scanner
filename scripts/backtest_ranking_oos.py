@@ -3,7 +3,7 @@
 랭킹 적용 OOS 백테스트 그리드 서치.
 
 목적: aggregator + regret_scorer 실제 호출로 랭킹 적용 후 상위 N개만 거래.
-RegretWeights, 3-score 합성 가중치, top-N, S4+S2/S3 페널티 조합 그리드 서치.
+RegretWeights, 3-score 합성 가중치, top-N 조합 그리드 서치.
 """
 from __future__ import annotations
 
@@ -24,10 +24,8 @@ from core.decision.config import Priority, WeightConfig
 from core.decision.regret_scorer import RegretWeights, compute_regret_scores
 from core.strategy_base import ScanContext
 from strategies.strategy_one_d_v2 import StrategyOneDv2
-from strategies.strategy_two_cross_sectional_momentum import StrategyTwoCrossSectionalMomentum
-from strategies.strategy_three_trend_following import StrategyThreeTrendFollowing
-from strategies.strategy_four_pullback_ma import StrategyFourPullbackMa
-from strategies.strategy_five_bull_flag import StrategyFiveBullFlag
+from strategies.strategy_seven_cfi import StrategySevenCfi
+from strategies.strategy_six_channel_grid import StrategySixChannelGrid
 
 import core.decision.regret_scorer as _rs_module
 
@@ -38,13 +36,11 @@ TOP_N_CANDIDATES = 20  # 전략당 스캔 top-N (30 → 20)
 MIN_BARS = 30
 SCAN_STEP = 3  # OOS 내 스캔 간격 (1=매일, 2=격일, 3=3일마다)
 
-# 5개 base 전략 (1D 전용)
+# base 전략 (1D 전용)
 STRATEGIES = [
     StrategyOneDv2(timeframe="1D"),
-    StrategyTwoCrossSectionalMomentum(timeframe="1D"),
-    StrategyThreeTrendFollowing(timeframe="1D"),
-    StrategyFourPullbackMa(timeframe="1D"),
-    StrategyFiveBullFlag(timeframe="1D"),
+    StrategySixChannelGrid(timeframe="1D"),  # 80봉 이상 필요
+    StrategySevenCfi(timeframe="1D"),        # 215봉 이상 필요
 ]
 
 # RegretWeights 그리드 (4가지)
@@ -69,9 +65,6 @@ COMPOSITE_WEIGHTS = {
     "opp_heavy": (0.70, 0.20, 0.10),
 }
 
-# Penalty factor
-PENALTY_FACTORS = [1.0, 0.75]
-
 # Top-N 그리드 (1가지)
 TOP_N_VALUES = [5]
 
@@ -80,7 +73,6 @@ TOP_N_VALUES = [5]
 class GridResult:
     rw_name: str
     composite_name: str
-    penalty_factor: float
     top_n: int
     trade_count: int
     win_count: int
@@ -157,7 +149,6 @@ def run_ranked_backtest(
     w_opp: float,
     w_pot: float,
     w_sig: float,
-    penalty_factor: float,
     top_n: int,
 ) -> list[dict]:
     """랭킹 적용 백테스트 실행."""
@@ -203,24 +194,6 @@ def run_ranked_backtest(
         if not cands_by_strategy:
             continue
 
-        # Identify S4 and S2/S3 strategies
-        s4_ids = {"strategy_four_pullback_ma"}
-        s2s3_ids = {
-            sid for sid in cands_by_strategy
-            if any(x in sid for x in ["strategy_two", "strategy_three"])
-        }
-
-        # Get S4 tickers that also appear in S2/S3
-        s4_tickers = {
-            c.ticker for sid, cs in cands_by_strategy.items()
-            if sid in s4_ids for c in cs
-        }
-        s2s3_tickers = {
-            c.ticker for sid in s2s3_ids
-            for c in cands_by_strategy.get(sid, [])
-        }
-        penalized_tickers = s4_tickers & s2s3_tickers
-
         # Deduplicate by ticker: keep best score candidate
         best: dict[str, object] = {}
         for sid, cs in cands_by_strategy.items():
@@ -234,20 +207,6 @@ def run_ranked_backtest(
             continue
 
         ranked = compute_regret_scores(ranked, weights=rw)
-
-        # Apply penalty
-        if penalty_factor < 1.0:
-            for rc in ranked:
-                if rc.candidate.ticker in penalized_tickers:
-                    old = rc.normalized_metrics.get("composite_score", 0.0)
-                    rc.normalized_metrics["composite_score"] = round(old * penalty_factor, 4)
-            ranked.sort(
-                key=lambda r: (
-                    -r.normalized_metrics.get("composite_score", 0.0),
-                    -r.final_score,
-                    r.candidate.ticker,
-                )
-            )
 
         # Trade top_n candidates
         for rc in ranked[:top_n]:
@@ -306,7 +265,7 @@ def main() -> None:
     # Grid search
     results: list[GridResult] = []
     total_combinations = (
-        len(REGRET_WEIGHTS) * len(COMPOSITE_WEIGHTS) * len(PENALTY_FACTORS) * len(TOP_N_VALUES)
+        len(REGRET_WEIGHTS) * len(COMPOSITE_WEIGHTS) * len(TOP_N_VALUES)
     )
 
     print(f"\n총 {total_combinations} 조합 백테스트 중...\n")
@@ -314,42 +273,39 @@ def main() -> None:
     combo_idx = 0
     for rw_name, rw in REGRET_WEIGHTS.items():
         for comp_name, (w_opp, w_pot, w_sig) in COMPOSITE_WEIGHTS.items():
-            for penalty_factor in PENALTY_FACTORS:
-                for top_n in TOP_N_VALUES:
-                    combo_idx += 1
-                    trades = run_ranked_backtest(
-                        STRATEGIES,
-                        all_data,
-                        scan_dates,
-                        base_cfg,
-                        rw,
-                        w_opp,
-                        w_pot,
-                        w_sig,
-                        penalty_factor,
-                        top_n,
-                    )
+            for top_n in TOP_N_VALUES:
+                combo_idx += 1
+                trades = run_ranked_backtest(
+                    STRATEGIES,
+                    all_data,
+                    scan_dates,
+                    base_cfg,
+                    rw,
+                    w_opp,
+                    w_pot,
+                    w_sig,
+                    top_n,
+                )
 
-                    if not trades:
-                        continue
+                if not trades:
+                    continue
 
-                    win_count = sum(1 for t in trades if t["is_win"])
-                    pnls = [t["pnl_pct"] for t in trades]
-                    pf = compute_pf(pnls)
-                    avg_pnl = mean(pnls) if pnls else 0.0
+                win_count = sum(1 for t in trades if t["is_win"])
+                pnls = [t["pnl_pct"] for t in trades]
+                pf = compute_pf(pnls)
+                avg_pnl = mean(pnls) if pnls else 0.0
 
-                    result = GridResult(
-                        rw_name=rw_name,
-                        composite_name=comp_name,
-                        penalty_factor=penalty_factor,
-                        top_n=top_n,
-                        trade_count=len(trades),
-                        win_count=win_count,
-                        win_pct=100.0 * win_count / len(trades) if trades else 0.0,
-                        avg_pnl=avg_pnl,
-                        pf=pf,
-                    )
-                    results.append(result)
+                result = GridResult(
+                    rw_name=rw_name,
+                    composite_name=comp_name,
+                    top_n=top_n,
+                    trade_count=len(trades),
+                    win_count=win_count,
+                    win_pct=100.0 * win_count / len(trades) if trades else 0.0,
+                    avg_pnl=avg_pnl,
+                    pf=pf,
+                )
+                results.append(result)
 
     # Sort by PF (descending)
     results.sort(key=lambda r: (-r.pf, -r.win_pct, -r.avg_pnl))
@@ -359,31 +315,30 @@ def main() -> None:
     print("  상위 20개 조합 (PF 기준)")
     print("=" * 90)
     print(
-        f"{'rw_name':<15} {'composite':<12} {'penalty':<8} {'topN':<5} | "
+        f"{'rw_name':<15} {'composite':<12} {'topN':<5} | "
         f"{'건수':<6} {'승률':<8} {'avgPnL':<9} {'PF':<8}"
     )
     print("-" * 90)
 
     for i, r in enumerate(results[:20]):
         print(
-            f"{r.rw_name:<15} {r.composite_name:<12} {r.penalty_factor:<8.2f} {r.top_n:<5} | "
+            f"{r.rw_name:<15} {r.composite_name:<12} {r.top_n:<5} | "
             f"{r.trade_count:<6} {r.win_pct:>6.1f}% {r.avg_pnl:>8.2f}% {r.pf:>7.2f}"
         )
 
-    # 현재 기본값 (baseline, default, no_penalty, top5)
+    # 현재 기본값 (baseline, default, top5)
     baseline = next(
         (
             r for r in results
             if r.rw_name == "baseline"
             and r.composite_name == "default"
-            and r.penalty_factor == 1.0
             and r.top_n == 5
         ),
         None,
     )
 
     print("\n" + "─" * 90)
-    print("  현재 기본값 (baseline, default, penalty=1.0, topN=5)")
+    print("  현재 기본값 (baseline, default, topN=5)")
     print("─" * 90)
     if baseline:
         print(
@@ -405,22 +360,8 @@ def main() -> None:
         print("\n최고 성과 조합:")
         print(f"  RegretWeights: {top_result.rw_name}")
         print(f"  Composite:     {top_result.composite_name}")
-        print(f"  Penalty:       {top_result.penalty_factor:.2f}")
         print(f"  Top-N:         {top_result.top_n}")
         print(f"  결과:          {top_result.trade_count}건, {top_result.win_pct:.1f}% 승률, PF={top_result.pf:.2f}")
-
-        # Penalty 효과 분석
-        no_penalty_results = [r for r in results if r.penalty_factor == 1.0]
-        with_penalty_results = [r for r in results if r.penalty_factor == 0.75]
-
-        if no_penalty_results and with_penalty_results:
-            no_penalty_pf = mean([r.pf for r in no_penalty_results])
-            with_penalty_pf = mean([r.pf for r in with_penalty_results])
-            penalty_impact = (with_penalty_pf - no_penalty_pf) / no_penalty_pf * 100 if no_penalty_pf > 0 else 0
-            print("\nPenalty 효과 (0.75 vs 1.0):")
-            print(f"  No penalty (avg PF):    {no_penalty_pf:.2f}")
-            print(f"  With penalty (avg PF):  {with_penalty_pf:.2f}")
-            print(f"  변화:                   {penalty_impact:+.1f}%")
 
         # Top-N 효과
         top5_results = [r for r in results if r.top_n == 5]

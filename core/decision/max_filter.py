@@ -1,7 +1,7 @@
 """MAX effect 가드 — 최근 1~3일 누적 급등·극단 일간 수익률 후보 차단.
 
 근거: 한국 시장 MAX effect (최근 극단 일간수익률 종목의 단기 반전,
-개인투자자 복권 수요 주도). 기존 S3 전일 +30% 가드(PR-E)의 누적 버전.
+개인투자자 복권 수요 주도). 전일 +30% 가드(PR-E)의 누적 버전.
 docs/audit/trading_system_audit.md 후속 논의 참조.
 """
 from __future__ import annotations

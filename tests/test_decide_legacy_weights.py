@@ -50,7 +50,7 @@ must_have:
 strategy_weights:
   strategy_one_d_v2: 1.3
   strategy_one_w_v2: 1.3
-  strategy_three_trend_following: 1.0
+  strategy_six_channel_grid: 1.0
 """, encoding="utf-8")
 
         # WeightConfig.load() 호출

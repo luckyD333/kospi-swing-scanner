@@ -23,8 +23,9 @@ KOSPI 스윙 스캐너의 수집(collect) 및 전략 스캔(strategy scan)을 cr
 
 [장 마감 후]
   Job A (16:10): collect.py (1D 1W 1h) → cache 채우기
-  Job B (16:40): cli.py --strategy all → signals.json + market_snapshot.json 재빌드
-    └─ 성공 직후 Job E: aggregate_strategy_performance.py → strategy_performance.json
+  Job H: build_judge.py → judge_screen.json
+  Job B: cli.py --strategy all → signals.json
+  Job P: paper_trade.py → paper_trading.json
 ```
 
 수집이 먼저 완료되어야 스캔이 최신 데이터를 사용합니다.
@@ -39,13 +40,15 @@ LANG=ko_KR.UTF-8
 LC_ALL=ko_KR.UTF-8
 TZ=Asia/Seoul
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+APP_DIR=/opt/apps/kospi-scanner
+VENV_PYTHON=/opt/apps/kospi-scanner/.venv/bin/python
+LOG_DIR=/opt/apps/logs/kospi-scanner/
 LOCK=/tmp/kospi-scanner.lock
 
-# Job A: 장 마감 후 OHLCV 수집 (평일 16:10 KST)
-10 16 * * 1-5 cd /opt/apps/kospi-scanner && .venv/bin/python scripts/collect.py --market KOSPI --cache-root .cache --timeframes 1D 1W 1h >> /opt/apps/logs/kospi-scanner/collect.log 2>&1
-
-# Job B + E: 일봉 신호 스캔 성공 직후 성과 갱신 (평일 16:40 KST)
-40 16 * * 1-5 cd /opt/apps/kospi-scanner && flock -n $LOCK sh -c ".venv/bin/python cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui >> /opt/apps/logs/kospi-scanner/signals.log 2>&1 && .venv/bin/python scripts/aggregate_strategy_performance.py --data-dir data --cache-root .cache --output data/strategy_performance.json >> /opt/apps/logs/kospi-scanner/performance.log 2>&1"
+# 마감 배치 (평일 16:10 KST) Job A 수집 → H 판정 → B 신호 → P 모의매매
+# 수집 실패 시 중단. 판정 실패 시 스캔은 계속한다. 판정 성공·KST 당일 파일 검증·전략 오류 없는 스캔이 모두 충족돼야 정산한다.
+# 마감 체인 실패 시 cron 메일로 알림. 당일 복구 절차는 docs/deploy.md 참조.
+10 16 * * 1-5 cd "$APP_DIR" && flock "$LOCK" bash deploy/close.sh || { echo "마감 배치 실패: $LOG_DIR 로그 확인 및 당일 복구 필요" >&2; exit 1; }
 
 # Job C: 장중 현재가 경량 갱신 (2분 주기, 09:00-14:58 KST)
 */2 9-14 * * 1-5 cd /opt/apps/kospi-scanner && .venv/bin/python scripts/collect_live.py >> /opt/apps/logs/kospi-scanner/live.log 2>&1
@@ -59,8 +62,9 @@ LOCK=/tmp/kospi-scanner.lock
 | Job | 스케줄 | 역할 |
 |-----|--------|------|
 | A | 평일 16:10 | 장 마감 후 전체 OHLCV 수집 (1D 1W 1h) |
-| B | 평일 16:40 | 일봉 기준 전략 전체 스캔 → signals.json |
-| E | Job B 성공 직후 | 최초 노출 signal의 다음 거래일 종가 성과 집계 → strategy_performance.json |
+| H | A 성공 직후 | 판정 파일 생성 |
+| B | H 종료 직후 | 전체 전략 스캔 → signals.json |
+| P | H·B 성공 및 당일 판정 검증 후 | 8계좌 정산 → paper_trading.json |
 | C | 평일 09:00-14:58, 2분 주기 | 시그널 종목 현재가만 경량 패치 |
 | D | 평일 09:01-15:31, 30분 주기 | 1m 분봉 포함 전체 수집 + 전략 재스캔 |
 
@@ -68,11 +72,7 @@ LOCK=/tmp/kospi-scanner.lock
 - Job C: `collect_live.py` — 네트워크 호출 최소화. 시그널 종목의 현재가·등락률만 갱신
 - Job D: `collect.py` + `cli.py` — 1m 분봉 수집으로 `minute_close` 설정 → `current_price ≠ entry_price` 보장. 30분 주기로 전략 시그널 전체 재계산
 
-**성과 archive 부분 성공과 복구:**
-
-- 읽을 수 없는 `data/archive/signals_*.json`이 있으면 정상 archive만 집계하고 `status: partial`과 `archive_summary.failed_files`를 기록합니다. API는 이 payload를 HTTP 200으로 반환합니다.
-- 실패 파일을 복구하거나 제거한 뒤 Job E 명령을 다시 실행하면 전체 archive를 재검사하며, 실패가 없으면 `ready`로 복구됩니다.
-- Job B와 E는 같은 `flock`과 `&&` 체인에 있으므로 스캔 중 archive를 동시에 읽지 않고, Job B 실패 시 E를 실행하지 않습니다.
+**마감 장애 대응** — cron 메일 수신을 설정하고 paper_trade.log를 확인합니다. deploy/close.sh는 판정 실패 시에도 스캔을 계속합니다. 이번 판정 실패, judge_screen.json의 generated_at이 KST 당일이 아닌 경우, 파일 검증 실패 또는 개별 전략 오류가 있으면 정산을 막고 실패로 종료합니다. judge.log와 signals.log를 확인하고 당일 전체 체인을 재실행하세요. 기존 계좌에서 거래일을 건너뛰면 다음 거래일 실행도 중단되므로 [수동 복구 절차](deploy.md#v5-recovery)를 따르세요.
 
 F&G의 Volatility는 국내 1D 실현변동성이므로, 장중 30분 단위 F&G 갱신은 Job D(30분 full collect) 활성화 시에만 적용된다. Job A 단독 운영 시 F&G는 장 마감 후 1회 갱신된다.
 V-KOSPI도 Job A/D의 full collect에서 증권플러스 일봉 JSON으로 갱신하며, F&G와 합산하거나 후보 순위·차단에 사용하지 않는다.
@@ -227,7 +227,7 @@ Logrotate 설정 (선택):
 
 **매일 평일 수집-스캔 사이클 강제 필수:**
 - Job A (16:10): `collect.py` 실행
-- Job B (16:40): `cli.py --strategy all` 실행
+- 수집 직후 같은 lock에서 build_judge → cli → paper_trade 순으로 실행
 
 **cron miss 시 다음날 전체 1D 신호 STALE 마킹:**
 - signal-api 응답 root `scan_freshness_warning: true` 반환

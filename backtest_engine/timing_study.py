@@ -9,10 +9,6 @@ import pandas as pd
 
 STRATEGY_NAMES: tuple[str, ...] = (
     "strategy_one",
-    "strategy_two",
-    "strategy_three",
-    "strategy_four",
-    "strategy_five",
 )
 MIN_COHORT_SAMPLE: int = 5  # strategy_one 미포함 combo에 대한 표본 가드
 

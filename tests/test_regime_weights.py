@@ -74,10 +74,10 @@ def test_effective_weight_fallback_when_no_regime_table():
     """strategy_weights_by_regime 비어있으면 static strategy_weights 사용."""
     cfg = WeightConfig(
         priorities=_mk_priorities(),
-        strategy_weights={"strategy_one_d_v2": 1.3, "strategy_two": 0.8},
+        strategy_weights={"strategy_one_d_v2": 1.3, "strategy_six": 0.8},
     )
     assert cfg.effective_strategy_weight("strategy_one_d_v2", regime=None, fng_label=None) == 1.3
-    assert cfg.effective_strategy_weight("strategy_two", regime=None, fng_label=None) == 0.8
+    assert cfg.effective_strategy_weight("strategy_six", regime=None, fng_label=None) == 0.8
     # 미등록 전략 → 1.0
     assert cfg.effective_strategy_weight("strategy_unknown", None, None) == 1.0
 
@@ -179,7 +179,7 @@ def test_load_with_regime_and_fng(tmp_path: Path):
         strategy_weights_by_regime:
           UPTREND_STRONG:
             strategy_one_d_v2: 0.5
-            strategy_two: 1.5
+            strategy_six: 1.5
           DOWNTREND_STRONG:
             strategy_one_d_v2: 0.0
         fng_modifier:
@@ -190,7 +190,7 @@ def test_load_with_regime_and_fng(tmp_path: Path):
     p = tmp_path / "weights.yml"
     p.write_text(yaml_text)
     cfg = WeightConfig.load(p)
-    assert cfg.strategy_weights_by_regime["UPTREND_STRONG"]["strategy_two"] == 1.5
+    assert cfg.strategy_weights_by_regime["UPTREND_STRONG"]["strategy_six"] == 1.5
     assert cfg.strategy_weights_by_regime["DOWNTREND_STRONG"]["strategy_one_d_v2"] == 0.0
     assert cfg.fng_modifier["extreme_fear"] == 0.3
 

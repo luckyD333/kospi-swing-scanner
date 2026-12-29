@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from backtest_engine.historical_signals import HistoricalSignalGenerator, SignalRecord
+from backtest_engine.scenarios import ScenarioBuilder
 from backtest_engine.timing_study import (
     EntryWindow,
     MetricsAggregator,
@@ -58,10 +59,14 @@ def make_ohlcv(n: int = 60, seed: int = 42) -> pd.DataFrame:
 
 
 def test_signal_generator_returns_list():
-    ohlcv_map = {"005930": make_ohlcv(60), "000660": make_ohlcv(60, seed=7)}
+    ohlcv_map = {
+        "005930": ScenarioBuilder.perfect_double_bottom(seed=42).df,
+        "000660": make_ohlcv(60, seed=7),
+    }
     gen = HistoricalSignalGenerator(min_lookback=25)
-    signals = gen.extract("strategy_three", ohlcv_map)
+    signals = gen.extract("strategy_one", ohlcv_map)
     assert isinstance(signals, list)
+    assert signals, "쌍바닥 시나리오에서 신호가 1건 이상 나와야 한다"
     for s in signals:
         assert isinstance(s, SignalRecord)
         assert 0.0 <= s.score <= 1.0
@@ -147,16 +152,28 @@ def test_aggregator_win_rate():
 # ── Cohort (전략 조합) ──────────────────────────────────────────────────────
 
 
+@pytest.fixture
+def multi_strategy_names(monkeypatch):
+    """조합 집계 로직 검증용 — 연구 대상 전략이 여러 개인 상황을 만든다.
+
+    현재 STRATEGY_NAMES 는 전략 1 하나라 조합이 생기지 않으므로 가상 전략명을 주입한다.
+    """
+    monkeypatch.setattr(
+        "backtest_engine.timing_study.STRATEGY_NAMES",
+        ("strategy_one", "strat_a", "strat_b", "strat_c", "strat_d"),
+    )
+
+
 def test_build_signal_cohorts_identifies_same_day_signals():
     date = pd.Timestamp("2026-01-10")
     signals = [
-        SignalRecord("strategy_two", "005930", date, 0.8, 70000.0),
-        SignalRecord("strategy_three", "005930", date, 0.9, 70000.0),
-        SignalRecord("strategy_two", "000660", date, 0.7, 80000.0),
+        SignalRecord("strat_a", "005930", date, 0.8, 70000.0),
+        SignalRecord("strat_b", "005930", date, 0.9, 70000.0),
+        SignalRecord("strat_a", "000660", date, 0.7, 80000.0),
     ]
     cohorts = build_signal_cohorts(signals)
-    assert cohorts[("005930", date)] == frozenset({"strategy_two", "strategy_three"})
-    assert cohorts[("000660", date)] == frozenset({"strategy_two"})
+    assert cohorts[("005930", date)] == frozenset({"strat_a", "strat_b"})
+    assert cohorts[("000660", date)] == frozenset({"strat_a"})
 
 
 def _make_cohort_trade(
@@ -176,38 +193,38 @@ def _make_cohort_trade(
     )
 
 
-def test_aggregate_by_cohort_subset_match():
-    cohort_234 = frozenset({"strategy_two", "strategy_three", "strategy_four"})
+def test_aggregate_by_cohort_subset_match(multi_strategy_names):
+    cohort_abc = frozenset({"strat_a", "strat_b", "strat_c"})
     trades = [
-        _make_cohort_trade("strategy_two", cohort_234, 1.0) for _ in range(6)
+        _make_cohort_trade("strat_a", cohort_abc, 1.0) for _ in range(6)
     ]
     agg = MetricsAggregator()
     df = agg.aggregate_by_cohort(trades)
     combos = set(df["combo"].tolist())
-    # query={2,3} 는 cohort {2,3,4} 의 부분집합이므로 포함
-    assert "strategy_three+strategy_two" in combos
-    # query={2,3,4} 도 정확 매칭으로 포함
-    assert "strategy_four+strategy_three+strategy_two" in combos
-    # query={2,5} 는 cohort 에 5 없음 → 제외
-    assert "strategy_five+strategy_two" not in combos
+    # query={a,b} 는 cohort {a,b,c} 의 부분집합이므로 포함
+    assert "strat_a+strat_b" in combos
+    # query={a,b,c} 도 정확 매칭으로 포함
+    assert "strat_a+strat_b+strat_c" in combos
+    # query={a,d} 는 cohort 에 d 없음 → 제외
+    assert "strat_a+strat_d" not in combos
 
 
-def test_aggregate_by_cohort_min_sample_guard():
+def test_aggregate_by_cohort_min_sample_guard(multi_strategy_names):
     # strategy_one 미포함 + sample_n=2 → 가드 적용으로 제외
-    cohort_23 = frozenset({"strategy_two", "strategy_three"})
-    trades = [_make_cohort_trade("strategy_two", cohort_23, 1.0) for _ in range(2)]
+    cohort_ab = frozenset({"strat_a", "strat_b"})
+    trades = [_make_cohort_trade("strat_a", cohort_ab, 1.0) for _ in range(2)]
     df = MetricsAggregator().aggregate_by_cohort(trades)
-    assert df.empty or "strategy_three+strategy_two" not in set(df["combo"].tolist())
+    assert df.empty or "strat_a+strat_b" not in set(df["combo"].tolist())
 
 
-def test_aggregate_by_cohort_strategy_one_bypass():
+def test_aggregate_by_cohort_strategy_one_bypass(multi_strategy_names):
     # strategy_one 포함 combo 는 sample_n=1 이라도 노출
-    cohort_12 = frozenset({"strategy_one", "strategy_two"})
-    trades = [_make_cohort_trade("strategy_one", cohort_12, 5.0)]
+    cohort_1a = frozenset({"strategy_one", "strat_a"})
+    trades = [_make_cohort_trade("strategy_one", cohort_1a, 5.0)]
     df = MetricsAggregator().aggregate_by_cohort(trades)
     combos = set(df["combo"].tolist())
-    assert "strategy_one+strategy_two" in combos
-    row = df[df["combo"] == "strategy_one+strategy_two"].iloc[0]
+    assert "strat_a+strategy_one" in combos
+    row = df[df["combo"] == "strat_a+strategy_one"].iloc[0]
     assert int(row["sample_n"]) == 1
 
 

@@ -1,8 +1,9 @@
 # output/signals_builder.py
 from __future__ import annotations
 
-from dataclasses import dataclass
 import logging
+import math
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
@@ -13,28 +14,41 @@ if TYPE_CHECKING:
 
 from core.decision.order_type_classifier import (
     OrderTypeIntent,
-    classify as classify_order_type,
     korean_label,
 )
+from core.decision.order_type_classifier import classify as classify_order_type
 from core.decision.product_type import (
-    ProductType, to_pool, classify_asset_class,
+    ProductType,
+    classify_asset_class,
+    to_pool,
 )
 from core.decision.signal_status import compute_signal_status
 from core.decision.tradability_filter import (
     FilterThresholds,
-    apply as apply_tradability_filter,
     write_rejection_log,
 )
-from output.models import (
-    Fundamentals, Flow,
-    SignalsPayload, Signal, TradePlan, Ranking, LiveQuote, LiveQuoteDisplay,
-    StrategyContext, MarketSnapshot, MarketIndexDisplay,
-    DecisionFactor, DecisionMeta, RegretFactor,
-)
+from core.decision.tradability_filter import apply as apply_tradability_filter
+from core.judge.definitions import CORE_COMBOS
 from output.holding_recommender import (
     canonical_holding_strategy as _canonical_holding_strategy,
-    load_recommendations as _load_holding_recs,
-    recommend_holding as _recommend_holding,
+)
+from output.holding_recommender import load_recommendations as _load_holding_recs
+from output.holding_recommender import recommend_holding as _recommend_holding
+from output.models import (
+    DecisionFactor,
+    DecisionMeta,
+    Flow,
+    Fundamentals,
+    LiveQuote,
+    LiveQuoteDisplay,
+    MarketIndexDisplay,
+    MarketSnapshot,
+    Ranking,
+    RegretFactor,
+    Signal,
+    SignalsPayload,
+    StrategyContext,
+    TradePlan,
 )
 from output.signal_components import build_signal_components
 from strategies.price_utils import floor_to_tick
@@ -77,22 +91,18 @@ class MarketRankingConfig:
 
     - regret_weights: RegretWeights — 기회 점수 4축 가중치 (합=1.0)
     - composite_weights: (opp, pot, sig) — 3-score 합성 가중치 (합=1.0)
-    - confluence_penalty: float — S4+S2/S3 중복 시 composite_score 배수 (1.0=no-op)
     - strategy_score_weights: base strategy name → score multiplier (앙상블)
     - factor_label_weights: factor key → UI 표시 가중치 (×100, 합=100)
     """
     regret_weights: RegretWeights
     composite_weights: tuple[float, float, float]
-    confluence_penalty: float
     strategy_score_weights: dict[str, float]
     factor_label_weights: dict[str, float]
 
 
 def _base_strategy(sid: str) -> str:
-    """strategy id prefix → base name 매핑 (S1~S7)."""
-    for base in ("strategy_one", "strategy_two", "strategy_three",
-                 "strategy_four", "strategy_five", "strategy_six",
-                 "strategy_seven"):
+    """strategy id prefix → base name 매핑 (S1·S6·S7·핵심 조합)."""
+    for base in ("strategy_one", "strategy_six", "strategy_seven", "strategy_core"):
         if sid.startswith(base):
             return base
     return sid
@@ -107,15 +117,11 @@ def _build_market_configs() -> dict[str, MarketRankingConfig]:
                 bull_reward=0.22, max_drawdown=0.13, dist_to_stop=0.32, signal_freshness=0.33,
             ),
             composite_weights=(0.24, 0.61, 0.15),
-            confluence_penalty=1.0,
             strategy_score_weights={
                 "strategy_one":   0.88,
-                "strategy_two":   0.46,
-                "strategy_three": 1.03,
-                "strategy_four":  0.56,
-                "strategy_five":  0.30,
-                "strategy_six":   0.56,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.38 → S4(-0.30) 바로 아래 등급. S4 값 유지
-                "strategy_seven": 0.46,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.53 최하위 → 기존 최하 등급(S2) 값
+                "strategy_six":   0.56,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.38 기준 등급
+                "strategy_seven": 0.46,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.53 → 최하 등급
+                "strategy_core":  1.0,   # 핵심 조합: 최적화 대상이 아니라 판정 점수를 그대로 쓴다
                 # 이 표는 랭킹 설정 OOS 최적화(8a27f7d) 산출값이라 WF 수치를 직접 대입하지 않고 등급만 옮긴다
             },
             factor_label_weights={
@@ -128,15 +134,11 @@ def _build_market_configs() -> dict[str, MarketRankingConfig]:
                 bull_reward=0.04, max_drawdown=0.61, dist_to_stop=0.31, signal_freshness=0.04,
             ),
             composite_weights=(0.20, 0.23, 0.57),
-            confluence_penalty=1.0,
             strategy_score_weights={
                 "strategy_one":   0.48,
-                "strategy_two":   0.18,
-                "strategy_three": 1.36,
-                "strategy_four":  0.99,
-                "strategy_five":  0.27,
-                "strategy_six":   0.99,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.38 → S4(-0.30) 바로 아래 등급. S4 값 유지
-                "strategy_seven": 0.18,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.53 최하위 → 기존 최하 등급(S2) 값
+                "strategy_six":   0.99,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.38 기준 등급
+                "strategy_seven": 0.18,  # 2026-09-20 서버 WF(게이트 ON, 2년) sharpe -0.53 → 최하 등급
+                "strategy_core":  1.0,   # 핵심 조합: 최적화 대상이 아니라 판정 점수를 그대로 쓴다
                 # 이 표는 랭킹 설정 OOS 최적화(8a27f7d) 산출값이라 WF 수치를 직접 대입하지 않고 등급만 옮긴다
             },
             factor_label_weights={
@@ -181,23 +183,13 @@ _STRATEGY_LABELS: dict[str, tuple[str, str]] = {
     "strategy_one_w_v2_r2":   _STRATEGY_ONE_LABEL,
     "strategy_one_1h_v2_r1":  _STRATEGY_ONE_LABEL,
     "strategy_one_1h_v2_r2":  _STRATEGY_ONE_LABEL,
-    # 전략 2: Cross-sectional Momentum
-    "strategy_two_cross_sectional_momentum": ("STRATEGY TWO", "MOMENTUM"),
-    "strategy_two_1h":  ("STRATEGY TWO", "MOMENTUM"),
-    # 전략 3: Trend Following (Donchian)
-    "strategy_three_trend_following": ("STRATEGY THREE", "TREND FOLLOWING"),
-    "strategy_three_1h":  ("STRATEGY THREE", "TREND FOLLOWING"),
-    # 전략 4: Pullback to MA
-    "strategy_four_pullback_ma":     ("STRATEGY FOUR", "PULLBACK MA"),
-    "strategy_four_pullback_ma_1h":  ("STRATEGY FOUR", "PULLBACK MA"),
-    # 전략 5: Bull Flag
-    "strategy_five_bull_flag":     ("STRATEGY FIVE", "BULL FLAG"),
-    "strategy_five_bull_flag_1h":  ("STRATEGY FIVE", "BULL FLAG"),
     # 전략 6: Channel Grid (추세선·채널 격자)
     "strategy_six_channel_grid": ("STRATEGY SIX", "CHANNEL GRID"),
     "strategy_six_channel_grid_w": ("STRATEGY SIX", "CHANNEL GRID"),
     # 전략 7: CFI Reversal (하이킨아시 추세 전환)
     "strategy_seven_cfi": ("STRATEGY SEVEN", "CFI REVERSAL"),
+    # 핵심 조합 R1·R5·R3·R4: 판정 엔진 정의의 이름을 그대로 쓴다
+    **{f"strategy_core_{d.id.lower()}": (d.name, "CORE COMBO") for d in CORE_COMBOS},
 }
 
 # strategy가 metadata에 저장하는 소문자 값 → Pydantic Literal 대문자 값
@@ -416,7 +408,7 @@ def build_signals_payload(
     snapshot: MarketSnapshot,
     candidates_by_strategy: dict[str, list],
     market_regime: dict | None = None,
-    weight_config: "WeightConfig | None" = None,
+    weight_config: WeightConfig | None = None,
     target_date: str | None = None,
     tradability_filter: bool = False,
     tradability_thresholds: FilterThresholds | None = None,
@@ -588,14 +580,14 @@ def build_signals_payload(
                 _raw = (market_regime or {}).get("1d", {}).get("score")
                 if _raw is not None:
                     # 표시용 score 가 소수로 내려올 수 있으므로 round 로 정규화 (내림 왜곡 방지).
-                    _regime_score_val = int(round(float(_raw)))
+                    _regime_score_val = round(float(_raw))
             except (TypeError, ValueError):
                 _regime_score_val = None
             for ticker, cand in best_per_ticker.items():
                 ws = weighted_scores.get(ticker, 1.0)
                 meta_patch: dict = {
                     "ensemble_score": ws,
-                    "ensemble_count": int(round(ws)),
+                    "ensemble_count": round(ws),
                 }
                 if _regime_score_val is not None:
                     meta_patch["regime_score"] = _regime_score_val
@@ -633,41 +625,9 @@ def build_signals_payload(
                 )
             ranked = list(ranked_stock) + list(ranked_etn_etf)
 
-            # S4+S2/S3 confluence 페널티 — 시장별 penalty (현재 KOSPI/KOSDAQ 모두 1.0)
-            _S4_PREFIXES = ("strategy_four_pullback_ma",)
-            _S2S3_PREFIXES = ("strategy_two", "strategy_three")
-            _CONFLUENCE_PENALTY = _mcfg.confluence_penalty
-            s4_tickers = {
-                c.ticker
-                for sid, cs in filtered_candidates_by_strategy.items()
-                if any(sid.startswith(p) for p in _S4_PREFIXES)
-                for c in cs
-            }
-            s2s3_tickers = {
-                c.ticker
-                for sid, cs in filtered_candidates_by_strategy.items()
-                if any(sid.startswith(p) for p in _S2S3_PREFIXES)
-                for c in cs
-            }
-            penalized_tickers = s4_tickers & s2s3_tickers
-            if penalized_tickers:
-                for rc in ranked:
-                    if rc.candidate.ticker in penalized_tickers:
-                        old_cs = rc.normalized_metrics.get("composite_score", 0.0)
-                        rc.normalized_metrics["composite_score"] = round(old_cs * _CONFLUENCE_PENALTY, 4)
-                        rc.normalized_metrics["confluence_penalty"] = True
-                ranked.sort(key=lambda r: (
-                    -r.normalized_metrics.get("composite_score", 0.0),
-                    -r.final_score,
-                    r.candidate.ticker,
-                ))
-                for _i, rc in enumerate(ranked, start=1):
-                    rc.normalized_metrics["composite_rank"] = _i
-                    rc.normalized_metrics["regret_rank"] = _i
-
             ticker_to_ranked = {rc.candidate.ticker: rc for rc in ranked}
         except Exception as e:
-            logger.warning(f"의사결정 스코어 계산 실패 (생략): {e}")
+            logger.warning(f"의사결정 스코어 계산 실패 (생략): {e}", exc_info=True)
 
     def _build_signal(
         strategy_id: str,
@@ -695,10 +655,12 @@ def build_signals_payload(
         atr_14_raw = meta.get("atr_14")
         atr_14 = int(atr_14_raw) if atr_14_raw else None
         rsi_14_raw = meta.get("rsi_14")
-        rsi_14 = float(rsi_14_raw) if (rsi_14_raw is not None and rsi_14_raw == rsi_14_raw) else None
+        rsi_14 = float(rsi_14_raw) if (rsi_14_raw is not None and not math.isnan(float(rsi_14_raw))) else None
 
         ticker_snap = snapshot.tickers.get(c.ticker)
-        cp   = ticker_snap.current_price if ticker_snap else entry
+        cp = ticker_snap.current_price if ticker_snap else c.current_price
+        if not ticker_snap and (not cp or not math.isfinite(cp) or cp <= 0):
+            cp = entry
         chg  = ticker_snap.change_pct    if ticker_snap else 0.0
         vol  = ticker_snap.volume        if ticker_snap else 0
         mcap = ticker_snap.market_cap_krw if ticker_snap else None
@@ -803,7 +765,7 @@ def build_signals_payload(
                 iso = sig_date.isoformat()
                 if isinstance(iso, str):
                     signal_date_iso = iso
-            except Exception:
+            except (TypeError, ValueError, OverflowError):
                 signal_date_iso = None
 
         # PR-B: ProductType / Pool 메타 — candidate.metadata 에서 추출 후 Signal 노출
@@ -834,7 +796,7 @@ def build_signals_payload(
                 classify_order_type(ref_entry, float(cp))
                 if cp > 0 else OrderTypeIntent.IMMEDIATE
             )
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             order_intent = OrderTypeIntent.IMMEDIATE
         order_label_ko = korean_label(order_intent)
 
@@ -886,13 +848,13 @@ def build_signals_payload(
             ),
             live_quote=LiveQuote(
                 current_price=cp, change_pct=chg, volume=vol, market_cap_krw=mcap,
-                **{"_display": LiveQuoteDisplay(
+                _display=LiveQuoteDisplay(
                     current_price=f"{cp:,}",
                     change=_fmt_pct(chg, positive_prefix="+") or "0.00%",
                     direction=_direction(chg),
                     volume=f"{vol:,}",
                     market_cap=_fmt_krw(mcap),
-                )}
+                )
             ),
             fundamentals=fund,
             flow=flow,
@@ -906,6 +868,7 @@ def build_signals_payload(
             per_ticker_regime=meta.get("per_ticker_regime") or None,
             atr_bucket=meta.get("atr_bucket") or None,
             asset_class=asset_class_value,
+            breakout_line=meta.get("breakout_line"),
             signal_components=signal_components_list,
         )
 

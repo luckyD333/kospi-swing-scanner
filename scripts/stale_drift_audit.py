@@ -21,10 +21,6 @@ from backtest_engine.historical_signals import HistoricalSignalGenerator
 CACHE_DIR = pathlib.Path(".cache/1D")
 STRATEGIES = [
     "strategy_one",
-    "strategy_two",
-    "strategy_three",
-    "strategy_four",
-    "strategy_five",
 ]
 HORIZONS = [1, 2, 3, 4, 5]
 DRIFT_THRESHOLD_PCT = 5.0  # |drift|≥5% 를 "큰 괴리" 로 정의

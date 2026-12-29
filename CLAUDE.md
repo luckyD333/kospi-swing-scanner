@@ -19,12 +19,12 @@ KOSPI/KOSDAQ 일봉 기반 1~7일 보유 단기 스윙 매수 후보 자동 스�
   - 출력/랭킹: regret_scorer·order_type_classifier(주문타입)·signal_status·factors/(momentum_3m·liquidity·signal_freshness)
   - 오프라인: factor_performance(weights.yml 산출, scripts/compute_weights)
   - 미배선(dormant): squeeze
-- `strategies/` — 전략 plug-in (Strategy Protocol). 7개 전략 × 다중 TF + fallback 변형(r1/r2)
+- `strategies/` — 전략 plug-in (Strategy Protocol). 전략 1·6·7 × 다중 TF + fallback 변형(r1/r2) + 핵심 조합 4종(R1·R5·R3·R4)
 - `output/` — 포맷터 (table/json/csv/markdown/**signals_ui**) + signals_builder + snapshot_builder + holding_recommender
 - `backtest_engine/` — Strategy D v2 백테스트 엔진 (core/detectors/strategy/engine/screener)
 - `signal-api/` — FastAPI 서비스 (`/api/signals`, `/api/signals/{ticker}`). signals.json + market_snapshot.json 조인(`services/join.py`)
 - `signal-web/` — Next.js 카탈로그/디테일 UI (`TopNav`, `DetailClient`, RR/점수/ATR/RSI 표시)
-- `scripts/` — collect.py (수집 + ETF + 매크로), backtest_run.py, wf_validate_*.py (WF 검증, wf_validate_s6.py 포함), wf_strategy_compare.py (7 전략 OOS 비교), aggregate_holding_recommendations.py (상황별 holding 집계). 뒤 두 스크립트는 `--lookback-buffer-days` 로 과거 데이터 버퍼를 조절한다 — 기본 150 은 S6 기준이고 S7 은 320 이상 필요(부족하면 그 전략이 집계에서 조용히 빠짐)
+- `scripts/` — collect.py (수집 + ETF + 매크로), backtest_run.py, wf_validate_*.py (WF 검증, wf_validate_s6.py 포함), wf_common.py (WF 공용 로더·S6/S7 팩토리), wf_strategy_compare.py (전략 1·6·7 OOS 비교), aggregate_holding_recommendations.py (상황별 holding 집계). 뒤 두 스크립트는 `--lookback-buffer-days` 로 과거 데이터 버퍼를 조절한다 — 기본 150 은 S6 기준이고 S7 은 320 이상 필요(부족하면 그 전략이 집계에서 조용히 빠짐)
 - `tests/` — 통합 테스트 (네이버 mock, CLI E2E, decision/market_axes/breadth/regret)
 - `docs/` — 전략 스펙, 데이터 소스, 배포(`deploy.md`), cron 가이드
 
@@ -42,8 +42,14 @@ python -m backtest_engine.demo
 # Job A: 시장 데이터 수집 (장 마감 후 1회) — KOSPI/KOSDAQ + ETF + 매크로
 python scripts/collect.py --market KOSPI --cache-root .cache --timeframes 1D 1W 1h
 
+# Job H: 마감 판정 (신호 생성 전)
+python scripts/build_judge.py --data-dir data --cache-root .cache
+
 # Job B: 전략 실행 + UI 직접 소비 포맷 (signals.json 생성, SSOT)
 python cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui
+
+# Job P: 마감 신호 성공 직후 하루 한 번 8계좌 정산 (/api/performance → /performance)
+python scripts/paper_trade.py --data-dir data --cache-root .cache
 
 # 단일 전략 + 결과 파일 저장
 python cli.py --strategy strategy_one_d_v2 --market KOSPI \
@@ -56,12 +62,11 @@ python cli.py --interview
 ## Available Strategies
 - `strategy_one_d_v2` (+ `_w_v2`/`_1h_v2`) — Mean Reversion (RSI+BB+쌍바닥+장악형 양봉)
 - `strategy_one_*_r1` / `_r2` — 동일 전략 fallback 변형(engulf_strict 완화, db_freshness=4). 0건 시 자동 시도
-- `strategy_two_cross_sectional_momentum` (+ `_1h`) — Jegadeesh-Titman 15일 상대 수익률
-- `strategy_three_trend_following` (+ `_1h`) — Donchian 20일 채널 돌파
-- `strategy_four_pullback_ma` (+ `_1h`) — MA20 추세 + MA5 눌림목 회복
-- `strategy_five_bull_flag` (+ `_1h`) — Flagpole +7% → flag 거래량 수축 → 돌파
 - `strategy_six_channel_grid` — 추세선·채널 격자. 고점 2개 하락 추세선(레벨 0) 상향 돌파 후 격자선/상승 지지선을 위에서 리테스트하면 매수. 일봉 + 주봉(`strategy_six_channel_grid_w`, 같은 봉 수 규칙). 주봉 80봉 확보를 위해 일봉 수집·스캔 깊이 2년(`_DAILY_HISTORY_FLOOR_DAYS=760`, runner/cli `lookback_days=600`). HMM 국면 창은 `REGIME_LOOKBACK_DAYS=180` 으로 고정. 목표가는 선 값(`apply_dynamic_trade_plan` 미호출)
 - `strategy_seven_cfi` — CFI 하이킨아시 추세 전환. 하이킨아시 종가가 직전 5봉 하이킨아시 채널 상단을 넘어 추세 방향이 하락에서 상승으로 바뀐 봉에서 매수. 매물대 POC 상단 또는 직전 파동 피보나치 61.8% 밴드 중 하나를 충족해야 통과. 일봉 전용, 매물대 룩백 200봉 때문에 215봉 필요. 손절가는 추적 손절선 tsl 을 `trade_plan_support_floor` 로 넘겨 하한 보장 (원본: TradingView Pine Script "CLUVIC Favorite Indicator" 의 CFI기법)
+- `strategy_core_r1` / `_r5` / `_r3` / `_r4` — 핵심 조합 4종 (R1 저점권 급락 반전, R5 신저가 반등, R3 삼각수렴 돌파+수급, R4 3음봉 후 첫 양봉+수급). 조건을 다시 계산하지 않고 `data/judge_screen.json`(`scripts/build_judge.py` 산출)의 `matched` 를 신호로 바꾼다. `exclusions` 가 있는 종목은 제외. 손절 -4% / 목표 +8% 고정(`trade_plan_method: fixed_pct`). KOSPI 스캔에도 KOSDAQ 종목이 나온다. 파일이 없거나 손상이면 경고 후 0건. 경로는 환경변수 `JUDGE_SCREEN_PATH` 로 변경
+
+스캔 유니버스는 판정 유니버스(거래량 500 ∩ 시총 500, ETF 제외)와의 교집합이다. `judge_screen.json` 이 없거나 손상이면 경고 후 기존 유니버스로 폴백한다. `collect.py` 수집 범위는 제한하지 않는다.
 
 ## Verification
 변경 후: `.venv/bin/python -m pytest backtest_engine/tests/ tests/ -q` 통과 필수. 1313개 이상 통과해야 함.
@@ -73,7 +78,7 @@ python cli.py --interview
 - 외부 네트워크 의존 코드는 mock 테스트 작성 (실제 네이버 호출 금지)
 - `etfItemList` API는 ETN(코드 7xxxxx)을 ETF와 혼합 반환 — `get_tickers("ETF")`는 코드 prefix로 제외, `get_etf_list()`(PR-B 분류기용)는 ETN 포함 유지. `build_universe`에서 ProductType.ETN 추가 필터
 - 타입 힌트는 `dict[str, ...]` 등 Python 3.10+ 내장 타입 사용 (`typing.Dict` 금지)
-- 신규 전략 추가 시 기존 전략 코드 무수정: `strategies/strategy_<n>_xxx.py` 작성(무인자 생성 가능 클래스면 `_autodiscover` 가 REGISTRY 등록) 후 **정책 맵 등록 필수**: `core/decision/entry_gate.py`(`ENTRY_GATE_POLICY` + `_normalize_family`), `core/trade_plan_calc.py`(`STRATEGY_PARAMS` + `_BASE_STRATEGY_RE` 정규식 — 누락 시 `apply_dynamic_trade_plan` 이 조용히 legacy_fallback), `core/runner.py`(`_INVERSE_EXCLUDED_FAMILIES`, 추세 계열이면), `weights.yml` 3표, `output/signals_builder.py`(`_base_strategy`·`strategy_score_weights`·`_STRATEGY_LABELS`), `output/signal_components.py`, `core/strategy_performance.py`, `output/holding_recommender.py`, `signal-web/.../StrategyPerformanceChart.tsx`. 누락 시 대부분 예외 없이 조용히 실패한다(`tests/test_strategy_six_registration.py` 패턴으로 동기 테스트 작성)
+- 신규 전략 추가 시 기존 전략 코드 무수정: `strategies/strategy_<n>_xxx.py` 작성(무인자 생성 가능 클래스면 `_autodiscover` 가 REGISTRY 등록) 후 **정책 맵 등록 필수**: `core/decision/entry_gate.py`(`ENTRY_GATE_POLICY` + `_normalize_family`), `core/trade_plan_calc.py`(`STRATEGY_PARAMS` + `_BASE_STRATEGY_RE` 정규식 — 누락 시 `apply_dynamic_trade_plan` 이 조용히 legacy_fallback), `core/runner.py`(`_INVERSE_EXCLUDED_FAMILIES`, 추세 계열이면), `weights.yml` 3표, `output/signals_builder.py`(`_base_strategy`·`strategy_score_weights`·`_STRATEGY_LABELS`), `output/signal_components.py`, `core/paper_trading.py`, `output/holding_recommender.py`. 누락 시 대부분 예외 없이 조용히 실패한다(`tests/test_strategy_six_registration.py` 패턴으로 동기 테스트 작성)
 
 ## Documentation Index
 전문 작업 시 관련 문서를 먼저 읽으세요:

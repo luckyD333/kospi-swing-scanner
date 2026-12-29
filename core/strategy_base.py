@@ -29,7 +29,6 @@ class ScanContext:
       - regime: dict | None — regime_analysis.json 로드 결과 (없으면 None)
       - per_ticker_regime: ticker → "UPTREND_STRONG"|"RANGE"|... (Task 5a, default={})
       - donchian_1h_by_ticker: ticker → DonchianFrame | None (1h setup quality, Task 5a, default={})
-      - donchian_1d_by_ticker: ticker → DonchianFrame | None (1d 가드레일용, default={})
 
     legacy 호환: `ohlcv` 또는 `ohlcv_by_tf` 중 하나만 채워서 생성하면 다른 쪽이
     `__post_init__` 에서 자동 동기화된다.
@@ -45,7 +44,6 @@ class ScanContext:
     regime: dict | None = None  # regime_analysis.json 로드 결과 (없으면 None)
     per_ticker_regime: dict[str, str] = field(default_factory=dict)  # Task 5a
     donchian_1h_by_ticker: dict = field(default_factory=dict)  # Task 5a
-    donchian_1d_by_ticker: dict = field(default_factory=dict)  # 1d 가드레일용
     meta: dict = field(default_factory=dict)
     """선택 메타. 키: 'manifest_collected_at' (incomplete-bar 가드용 ISO 시각)."""
 

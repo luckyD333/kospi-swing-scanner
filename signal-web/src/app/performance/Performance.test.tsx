@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup as render } from 'react-dom/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Account, PerformanceResponse } from '@/types/performance';
+import Performance, { Details } from './Performance';
+import { rangeStart } from './EquityChart';
+
+const order = {
+  ticker: '000001', name: '테스트주', signal_date: '2026-01-02',
+  entry: null, stop: null, target: null, holding_limit: 10,
+};
+const holding = { ...order, quantity: 10, avg_price: 1000, entry_date: '2026-01-05', holding_days: 2 };
+const account: Account = {
+  id: 'one', label: '전략 1', initial_capital: 50000000, equity: 50001000,
+  return_pct: 0.002, mdd_pct: 0, trade_count: 1, win_rate_pct: 100,
+  positions: [{ ...holding, current_price: 1100, unrealized_pnl: 1000 }],
+  pending_orders: [{ ...order, name: '대기주' }],
+  trades: [{ ...holding, exit_date: '2026-01-06', pnl: 800, reason: 'target' }],
+  equity_curve: [{ date: '2026-01-02', equity: 50000000 }, { date: '2026-01-06', equity: 50001000 }],
+};
+
+describe('가상 매매 성과', () => {
+  it('첫 정산 전과 요청 오류를 구분한다', () => {
+    expect(render(<Performance data={{
+      status: 'empty', started_at: null, last_run_date: null, accounts: [], benchmark_curve: [],
+    }} />)).toContain('첫 정산 후');
+    expect(render(<Performance data={null} />)).toContain('다시 시도');
+  });
+
+  it('기본 화면에 8계좌와 KOSPI 곡선을 표시하고 상세는 숨긴다', () => {
+    const data: PerformanceResponse = {
+      status: 'ok', started_at: '2026-01-02', last_run_date: '2026-01-06',
+      accounts: Array.from({ length: 8 }, (_, i) => ({ ...account, id: String(i), label: '계좌' + i })),
+      benchmark_curve: [{ date: '2026-01-06', normalized: 100 }],
+    };
+    const html = render(<Performance data={data} />);
+    expect(html.match(/<polyline/g)).toHaveLength(9);
+    expect(html).toContain('KOSPI 누적 수익률');
+    expect(html).toContain('50,001,000원');
+    expect(html).not.toContain('테스트주');
+  });
+
+  it('상세에 보유·주문·비용 반영 거래 수익률을 표시한다', () => {
+    const html = render(<Details account={account} />);
+    for (const value of ['1,100원', '대기주', '8.00%', '800원', '목표 도달']) {
+      expect(html).toContain(value);
+    }
+  });
+
+  it('정산일에서 월 단위로 역산하고 월말을 보정한다', () => {
+    expect(rangeStart('2024-03-31', 1)).toBe('2024-02-29');
+    expect(rangeStart('2026-01-31', 3)).toBe('2025-10-31');
+    expect(rangeStart('2026-01-31', 0)).toBe('');
+  });
+});
+
+describe('성과 화면 조작', () => {
+  const container = document.createElement('div');
+  let root: ReturnType<typeof createRoot>;
+  afterEach(() => root.unmount());
+
+  function mount(accounts: Account[], benchmark: PerformanceResponse['benchmark_curve'] = []) {
+    root = createRoot(container);
+    flushSync(() => root.render(<Performance data={{
+      status: 'ok', started_at: accounts[0].equity_curve[0].date,
+      last_run_date: accounts[0].equity_curve.at(-1)!.date,
+      accounts, benchmark_curve: benchmark,
+    }} />));
+  }
+
+  function click(label: string) {
+    const button = Array.from(container.querySelectorAll('button'))
+      .find(b => b.textContent?.replace(/^● /, '') === label);
+    expect(button, label).toBeDefined();
+    flushSync(() => button!.click());
+  }
+
+  const second = { ...account, id: 'two', label: '전략 2', return_pct: 5 };
+  const curves = () => Array.from(container.querySelectorAll('svg'), s => s.getAttribute('aria-label'));
+
+  it('선택한 계좌와 KOSPI만 남기고 전체 복귀 또는 재선택 시 상세를 닫는다', () => {
+    mount([account, second], [{ date: '2026-01-06', normalized: 101 }]);
+    const all = ['전략 1 누적 수익률', '전략 2 누적 수익률', 'KOSPI 누적 수익률'];
+    for (const reset of ['전체 계좌', '전략 2']) {
+      click('전략 2');
+      expect(curves()).toEqual(all.slice(1));
+      expect(container.textContent).toContain('전략 2 상세');
+      click(reset);
+      expect(curves()).toEqual(all);
+      expect(container.querySelector('h3')).toBeNull();
+    }
+  });
+
+  it('수익률 내림차순으로 정렬한 뒤 원래 순서를 복원한다', () => {
+    mount([account, second, { ...account, id: 'three', label: '전략 3', return_pct: -1 }]);
+    const labels = () => Array.from(container.querySelectorAll('tbody button'), b => b.textContent);
+    click('수익률 높은 순');
+    expect(labels()).toEqual(['● 전략 2', '● 전략 1', '● 전략 3']);
+    click('계좌 순');
+    expect(labels()).toEqual(['● 전략 1', '● 전략 2', '● 전략 3']);
+  });
+
+  it('1개월 경계일부터 초기 자본과 KOSPI 기준 100 대비 수익률을 그린다', () => {
+    const dates = ['2024-02-28', '2024-02-29', '2024-03-31'];
+    mount([{ ...account, initial_capital: 400, equity_curve: dates.map((date, i) =>
+      ({ date, equity: [800, 300, 500][i] })) }],
+    dates.map((date, i) => ({ date, normalized: [50, 100, 112.5][i] })));
+    click('1개월');
+    expect(container.textContent).toContain('2024-02-29');
+    expect(container.textContent).toContain('-25.00%');
+    expect(container.textContent).toContain('25.00%');
+    // 축 범위 -25~25%에서 계좌는 -25→25%, KOSPI는 0→12.5%.
+    expect(Array.from(container.querySelectorAll('polyline'), p => p.getAttribute('points')))
+      .toEqual(['1,95 99,5', '1,50 99,27.5']);
+    click('전체');
+    expect(container.querySelector('polyline')?.getAttribute('points')?.split(' ')).toHaveLength(3);
+  });
+
+  it('승률이 null이고 벤치마크가 비어도 계좌 곡선을 유지한다', () => {
+    mount([{ ...account, win_rate_pct: null }]);
+    expect(container.querySelector('tbody td:nth-child(5)')?.textContent).toBe('—');
+    expect(container.textContent).toContain('KOSPI 자료 없음');
+    expect(curves()).toEqual(['전략 1 누적 수익률']);
+  });
+
+  it.each([
+    [1, 'var(--gain)'], [-1, 'var(--loss)'], [-0.0001, ''], [0.0001, ''],
+  ] as const)('요약과 상세의 표시값에 따라 색상을 적용한다 (배율 %s)', (factor, color) => {
+    mount([{ ...account, return_pct: 20 * factor, mdd_pct: 5 * factor,
+      positions: [{ ...account.positions[0], unrealized_pnl: 1000 * factor }],
+      trades: [{ ...account.trades[0], pnl: 800 * factor }],
+    }]);
+    click('전략 1');
+    const check = (table: string, column: number, value: string) => {
+      const node = container.querySelector<HTMLElement>(
+        `table[aria-label="${table}"] tbody td:nth-child(${column}) span`);
+      expect(node?.textContent).toBe(value);
+      expect(node?.style.color).toBe(color);
+    };
+    const sign = factor === -1 ? '-' : '';
+    check('계좌 요약', 3, color ? sign + '20.00%' : '0.00%');
+    check('계좌 요약', 4, color ? sign + '5.00%' : '0.00%');
+    check('보유 종목', 5, color ? sign + '1,000원' : '0원');
+    check('청산 거래', 4, color ? sign + '8.00%' : '0.00%');
+    check('청산 거래', 5, color ? sign + '800원' : '0원');
+  });
+});

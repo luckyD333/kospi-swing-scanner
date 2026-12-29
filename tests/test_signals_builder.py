@@ -207,7 +207,7 @@ def test_all_entry_dedups_tickers_when_weight_config_given():
             _make_cand_for("001", 90.0),
             _make_cand_for("002", 80.0),
         ],
-        "strategy_two_cross_sectional_momentum": [
+        "strategy_six_channel_grid": [
             _make_cand_for("001", 70.0),  # 동일 ticker 등장 — dedup 대상
             _make_cand_for("003", 60.0),
         ],
@@ -242,7 +242,7 @@ def test_all_entry_strategy_label():
     snap = _multi_strategy_snapshot()
     cands = {
         "strategy_one_d_v2": [_make_cand_for("001", 90.0)],
-        "strategy_two_cross_sectional_momentum": [_make_cand_for("002", 80.0)],
+        "strategy_six_channel_grid": [_make_cand_for("002", 80.0)],
     }
     payload = build_signals_payload(snap, cands, weight_config=cfg)
     all_sig = next(s for s in payload.signals if s.strategy.id == "all")
@@ -297,7 +297,7 @@ def test_regret_factors_serialized_with_4_axes():
     snap = _multi_strategy_snapshot()
     cands = {
         "strategy_one_d_v2": [_make_cand_for("001", 90.0), _make_cand_for("002", 80.0)],
-        "strategy_two_cross_sectional_momentum": [_make_cand_for("003", 70.0)],
+        "strategy_six_channel_grid": [_make_cand_for("003", 70.0)],
     }
     payload = build_signals_payload(snap, cands, weight_config=cfg)
     all_signals = [s for s in payload.signals if s.strategy.id == "all"]
@@ -384,7 +384,7 @@ def test_etf_exposure_policy_caps_etf_tickers_but_keeps_stocks():
 
     payload = build_signals_payload(
         snap,
-        {"strategy_two_cross_sectional_momentum": etfs + stocks},
+        {"strategy_six_channel_grid": etfs + stocks},
         weight_config=cfg,
     )
 
@@ -422,7 +422,7 @@ def test_etf_exposure_dedups_brand_and_leverage_variants():
 
     payload = build_signals_payload(
         snap,
-        {"strategy_two_cross_sectional_momentum": etfs},
+        {"strategy_six_channel_grid": etfs},
         weight_config=cfg,
     )
     etf_tickers = {s.ticker for s in payload.signals if s.pool == "ETN_ETF"}
