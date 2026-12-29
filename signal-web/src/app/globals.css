@@ -171,6 +171,10 @@ body {
 }
 .market-info > * + * { margin-top: 6px; }
 .market-info strong { color: var(--ink); }
+/* popover 미지원 브라우저(iOS 16 등)는 닫힌 상세 설명을 숨기지 않으므로 직접 숨긴다 */
+@supports not selector(:popover-open) {
+  .market-info { display: none; }
+}
 @media (max-width: 1450px) {
   .topnav-guide { display: none; }
   .topnav-strip > :is(span, button) { padding: 0 5px; }

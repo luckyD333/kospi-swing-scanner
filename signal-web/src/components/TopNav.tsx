@@ -83,6 +83,8 @@ export default function TopNav({ marketIndices = {}, generatedAtDisplay, targetD
       </a>
       <div className="topnav-strip">
         {marketPhase && <MarketPhaseIndicator data={marketPhase} />}
+        {/* 위험 경고라서 좁은 화면에서도 가로 스크롤 없이 보이도록 가격 지표보다 앞에 둔다 */}
+        {volBadge && <span style={ts('caption-sm', volBadge.color)}>{volBadge.label}</span>}
         {fearGreed && <FearGreedGauge data={fearGreed} />}
         {entries.map(([key, item]) => (
           <span key={key}>
@@ -94,7 +96,6 @@ export default function TopNav({ marketIndices = {}, generatedAtDisplay, targetD
           </span>
         ))}
         {vKospi && <VKospiIndicator data={vKospi} />}
-        {volBadge && <span style={ts('caption-sm', volBadge.color)}>{volBadge.label}</span>}
         {generatedAtDisplay && <span style={{ ...ts('caption-sm', 'var(--warning)'), marginLeft: 'auto' }}>
           갱신 {generatedAtDisplay}
         </span>}

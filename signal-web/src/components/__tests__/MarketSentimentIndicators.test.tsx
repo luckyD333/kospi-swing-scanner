@@ -119,6 +119,17 @@ describe('정보용 시장 심리 지표', () => {
     expect(row).not.toMatch(/후반|거래일|다음 주|90거래일 상대 심리/);
   });
 
+  it('변동성 경고는 좁은 화면에서 밀려나지 않도록 가격 지표보다 앞에 표시한다', () => {
+    const html = renderToStaticMarkup(createElement(TopNav, {
+      marketIndices: {
+        KOSPI: { label: '코스피', value_display: '5,064.32', change_display: '-5.36%', direction: 'down' },
+      },
+      marketAxes: { '1d': { trend_score: 30, volatility_regime: 'CRISIS' } },
+    }));
+
+    expect(html).toMatch(/이벤트 장세.*코스피/);
+  });
+
   it('KOSPI 장세의 큰 흐름, 세부 장세, 진행도와 전환 신호를 표시한다', () => {
     const html = renderToStaticMarkup(createElement(MarketPhaseIndicator, { data: PHASE }));
 

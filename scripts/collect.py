@@ -515,7 +515,9 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
                     cfg.cache_root,
                     market_state_ticker_list,
                     volatility_series=proxy_1d["rolling_std"],
-                    target_date=target_date,
+                    # 공휴일, 장 시작 전, 1D 를 갱신하지 않는 장중 수집에는 target_date 의 종목
+                    # 일봉이 없다. target_date 이하인 종목 일봉의 마지막 날짜를 기준일로 쓴다.
+                    target_date=proxy_1d.loc[:target_dt].index.max().strftime("%Y%m%d"),
                 )
         except Exception as e:
             logger.warning(f"fear/greed 계산 실패 (skip): {e}")

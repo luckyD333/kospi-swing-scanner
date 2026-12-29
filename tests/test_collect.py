@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -740,3 +741,51 @@ def test_collect_writes_market_phase_as_separate_snapshot_field(tmp_path, monkey
 
     snapshot = json.loads((tmp_path / "data" / "market_snapshot.json").read_text())
     assert snapshot["market_phase"] == payload
+
+
+@pytest.mark.parametrize(
+    ("last_bar", "target_date", "index_asof", "expected"),
+    [
+        pytest.param("2026-04-29", "20260430", "2026-04-30", "2026-04-29", id="장중-1D-미갱신"),
+        pytest.param("2026-04-30", "20260501", "2026-04-30", "2026-04-30", id="공휴일"),
+        pytest.param("2026-04-30", "20260430", None, "2026-04-30", id="장마감-지수조회실패"),
+        pytest.param("2026-04-30", "20260428", "2026-04-28", "2026-04-28", id="과거날짜-수집"),
+    ],
+)
+def test_collect_fear_greed_uses_last_stock_daily_bar(
+    tmp_path, monkeypatch, last_bar, target_date, index_asof, expected,
+):
+    """F&G 기준일은 지수 날짜와 관계없이 target_date 이하인 종목 일봉의 마지막 날짜다."""
+    from scripts.collect import CollectConfig, run_collect
+
+    monkeypatch.chdir(tmp_path)
+    cache_root = tmp_path / ".cache"
+    tickers = [f"{i:06d}" for i in range(1, 13)]
+    rng = np.random.default_rng(1)
+    index = pd.bdate_range(end=last_bar, periods=150)
+    for ticker in tickers:
+        _write_parquet(
+            cache_root / "1D" / f"{ticker}.parquet", index,
+            list(1000 * (1 + rng.normal(0, 0.012, len(index))).cumprod()),
+        )
+    client = _make_mock_client(tickers)
+    client.get_etf_list.return_value = ["069500"]
+    cfg = CollectConfig(
+        cache_root=cache_root,
+        max_universe_size=20,
+        base_tfs=["1h"],
+        include_etf=False,
+        min_market_cap_bil=0.0,
+        max_market_cap_bil=999999.0,
+    )
+    with patch("scripts.collect.DataClient", return_value=client), patch(
+        "scripts.collect._fetch_market_indices", return_value={}
+    ), patch("scripts.collect._fetch_vix_history", return_value=None), patch(
+        "scripts.collect._fetch_market_phase",
+        return_value={"asof": index_asof} if index_asof else None,
+    ), patch("core.decision.market_breadth.compute_market_breadth", return_value={}):
+        run_collect(cfg, target_date=target_date)
+
+    snapshot = json.loads((tmp_path / "data" / "market_snapshot.json").read_text())
+    assert snapshot["fear_greed"] is not None
+    assert snapshot["fear_greed"]["history"][-1]["date"] == expected
