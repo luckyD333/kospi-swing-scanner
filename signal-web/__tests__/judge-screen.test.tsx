@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { useSearchParams } from 'next/navigation';
 import JudgeScreen from '@/app/screen/JudgeScreen';
 import { StockRow } from '@/app/screen/Results';
-import { compareStocks, isBatchStale, matches, parseSelection, serializeSelection, readableText } from '@/lib/judge-screen';
+import { compareStocks, conditionName, isBatchStale, matches, parseSelection, serializeSelection, readableText } from '@/lib/judge-screen';
 import type { Algorithm, ScreenData } from '@/types/judge-screen';
 import example from './fixtures/judge-screen.json';
 
@@ -87,7 +87,7 @@ describe('스크리너 화면', () => {
       expanded toggle={() => {}} stock={{ ...stock, missing_inputs: ['news'],
         checklist: [{ label: '수급', ok: null }], judges: [{ ...stock.judges[0], reason: '근거 문장' }] }}
     /></tbody></table>);
-    for (const value of ['시장 분석가', '근거 문장', '확인 불가</span> · 수급', 'K25', '뉴스', '조건 충족도 75', '손익비 2']) {
+    for (const value of ['시장 분석가', '근거 문장', '확인 불가</span> · 수급', '확인 불가 조건 5개', '뉴스', '조건 충족도 75', '손익비 2']) {
       expect(html).toContain(value);
     }
   });
@@ -133,7 +133,7 @@ describe('공유 쿼리 화면', () => {
 
   it('핵심 조합만 선택하면 충족 종목과 근거, 청산 기준을 표시한다', () => {
     const html = screen('a=R1');
-    expect(html).toContain('aria-pressed="true">R1</button>');
+    expect(html).toContain('aria-pressed="true">저점권 급락 후 반전 <b>');
     expect(html).toContain(data.algorithms[0].evidence!);
     expect(html).toContain(data.algorithms[0].exit!);
     expect(html.split('<tbody>')[1]).toContain('나종목');
@@ -161,7 +161,21 @@ it.each([[], ['거래 정지']].map(exclusions => ({ exclusions })))('공시 누
   /></tbody></table>);
   expect(html).toContain((exclusions[0] ?? '확인된 사유 없음') + ' · 악재 공시 확인 불가');
   expect(html).toContain('1-A 하락');
-  expect(html).toContain('충족 알고리즘 · 수급 조건');
+  expect(html).toContain('충족 조건 2개</h3>');
+});
+
+it('표에는 선택한 조건을 먼저 3개까지 이름으로 보여 주고 나머지는 개수로 줄인다', () => {
+  const labels = new Map(['K01', 'K02', 'K03', 'K04', 'K05'].map(id => [id, '이름' + id.slice(2)]));
+  const html = renderToStaticMarkup(<table><tbody><StockRow ids={['K05']} expanded={false} toggle={() => {}}
+    labels={labels} stock={{ ...stock, matched: [...labels.keys()] }} /></tbody></table>);
+  expect(html.match(/이름\d/g)).toEqual(['이름5', '이름1', '이름2']);
+  expect(html).toContain('외 2개');
+  expect(html).not.toMatch(/K0\d/);
+});
+
+it('조건 이름에서 코드를 빼고 모르는 조건은 API 이름을 쓴다', () => {
+  expect(conditionName({ id: 'K02', name: '5·20일선 수렴' })).toBe('5일선과 20일선 수렴');
+  expect(conditionName({ id: 'R9', name: 'R9 새 조합' })).toBe('새 조합');
 });
 
 describe('판정 문장 다듬기', () => {

@@ -20,6 +20,11 @@ const inputLabels: Record<string, string> = {
   finance_annual: '연간 재무', finance_quarter: '분기 재무', index_bars: '지수 일봉',
 };
 
+function ConditionTags({ ids, labels }: Tags) {
+  if (!ids.length) return <>없음</>;
+  return <div className={styles.tags}>{ids.map(id => <span key={id}>{labels.get(id) ?? id}</span>)}</div>;
+}
+
 function Detail({ stock: s, labels }: { stock: ScreenStock; labels: Tags['labels'] }) {
   const missingDisclosure = s.missing_inputs.includes('disclosure');
   return (
@@ -43,8 +48,10 @@ function Detail({ stock: s, labels }: { stock: ScreenStock; labels: Tags['labels
           </p>
         </div>
       </div>
-      <p>충족 알고리즘 · {s.matched.map(id => labels.get(id) ?? id).join(', ') || '없음'}</p>
-      <p>확인 불가 알고리즘 · {s.unknown.map(id => labels.get(id) ?? id).join(', ') || '없음'}</p>
+      <h3>충족 조건 {s.matched.length}개</h3>
+      <ConditionTags ids={s.matched} labels={labels} />
+      <h3>확인 불가 조건 {s.unknown.length}개</h3>
+      <ConditionTags ids={s.unknown} labels={labels} />
       <p>누락 입력 · {s.missing_inputs.map(key => inputLabels[key] ?? key).join(', ') || '없음'}</p>
       <h3>판정단 24명</h3>
       <div className={styles.grid}>
@@ -61,6 +68,8 @@ export function StockRow({ stock: s, ids, labels, expanded, toggle }: Tags & {
   stock: ScreenStock; expanded: boolean; toggle: () => void;
 }) {
   const change = s.pct_change ?? 0;
+  // 표에는 선택한 조건부터 3개만 보여 주고 전체 이름은 펼친 상세에 둔다.
+  const shown = [...s.matched].sort((a, b) => Number(ids.includes(b)) - Number(ids.includes(a))).slice(0, 3);
   return (
     <>
       <tr className={styles.stock} onClick={toggle}>
@@ -75,7 +84,8 @@ export function StockRow({ stock: s, ids, labels, expanded, toggle }: Tags & {
         <td style={ts('numeric-md')}>{s.score ?? '-'}</td>
         <td>{s.stage_name}{s.stage_sub && <p>{s.stage_sub}</p>}</td><td>{s.verdict}</td>
         <td><div className={styles.tags}>
-          {s.matched.map(id => <span key={id} title={labels.get(id)} data-selected={ids.includes(id)}>{id}</span>)}
+          {shown.map(id => <span key={id} data-selected={ids.includes(id)}>{labels.get(id) ?? id}</span>)}
+          {s.matched.length > shown.length && <b>외 {s.matched.length - shown.length}개</b>}
           {!s.matched.length && '-'}
         </div></td>
         <td>{summary(s.votes24)}</td>
@@ -128,7 +138,7 @@ export default function Results({ stocks, ids, labels, unknownCount }: Tags & { 
             <table aria-label="스크리너 결과">
               <thead><tr>
                 <th>종목 / 코드</th>{header('price', '현재가')}{header('pct_change', '등락률')}
-                {header('score', '점수')}<th>단계</th><th>판정</th><th>충족 알고리즘</th>
+                {header('score', '점수')}<th>단계</th><th>판정</th><th>충족 조건</th>
                 {header('votes24', '판정단 24 · 매수')}{header('masters', '거장 12 · 매수')}
                 <th>매매 계획</th>
               </tr></thead>

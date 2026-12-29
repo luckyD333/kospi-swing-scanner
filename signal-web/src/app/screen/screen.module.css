@@ -2,14 +2,13 @@
   max-width: 1440px;
   margin: auto;
   padding: 40px clamp(16px, 4vw, 48px) 80px;
-  font: var(--ts-button);
-  line-height: 1.6;
+  font: var(--ts-body-sm);
   font-variant-numeric: tabular-nums;
   color: var(--body);
   overflow-wrap: anywhere;
 }
 .main header, .main h2, .main h3 { margin: 14px 0; }
-.main h3 { font: var(--ts-button); color: var(--ink); }
+.main h3 { font: var(--ts-title-sm); color: var(--ink); }
 .main > section { border-top: 1px solid var(--hairline); padding: 18px 0; }
 .meta { font: var(--ts-caption); color: var(--muted); }
 .warn, .main [role="alert"] { color: var(--quality-warn); }
@@ -61,15 +60,16 @@
 /* 가로로 밀어도 어느 종목인지 보이도록 첫 열을 고정한다 */
 .scroll thead th:first-child, .stock th { position: sticky; left: 0; z-index: 1; background: var(--canvas); }
 .stock:hover th { background: var(--hairline); }
-.stock button { font: var(--ts-button); margin-bottom: 4px; }
-.tags { width: 320px; gap: 4px; }
-.tags span { padding: 1px 4px; }
+.stock button { font: var(--ts-body-sm); margin-bottom: 4px; }
+.tags { gap: 4px; }
+.stock .tags { width: 320px; }
+.tags span { padding: 1px 6px; }
 .detail {
   position: sticky;
   left: 8px;
   width: calc(100cqw - 16px);
   white-space: normal;
-  line-height: 1.7;
+  font: var(--ts-body-sm);
   padding: 10px 0;
 }
 .grid {
