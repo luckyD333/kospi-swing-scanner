@@ -121,11 +121,25 @@ def fresh_signal(s: dict, day: str) -> bool:
     return True
 
 
-def candidates(state: dict, day: str, signals: list, history: list) -> dict:
+def candidates(
+    state: dict,
+    day: str,
+    signals: list,
+    history: list,
+    stock_codes: frozenset[str] | None = None,
+) -> dict:
+    """계좌별 주문 후보. stock_codes 는 뮤즈 추천에 허용할 주식 코드(판정 유니버스)다.
+
+    추천 페이로드에는 상품 유형이 없어 목록에 있는 코드만 주문한다. 목록이 없으면(None) 뮤즈 주문을
+    모두 막고 추천을 소비하지 않는다. 목록이 복구된 다음 실행에서 다시 검토한다.
+    """
     groups = {key: [] for key in LABELS}
     for s in signals:
         key = account_id(s["strategy"]["id"])
         if key not in groups or key == MUSE or not fresh_signal(s, day):
+            continue
+        # 가상 계좌는 주식만 주문한다. ETF 신호는 화면 표시용이다.
+        if s.get("pool") == "ETN_ETF" or s.get("product_type") in ("ETF", "ETN"):
             continue
         plan, ranking = s["trade_plan"], s["ranking"]
         decision = ranking.get("decision") or {}
@@ -152,7 +166,7 @@ def candidates(state: dict, day: str, signals: list, history: list) -> dict:
     for orders in groups.values():
         orders.sort(key=lambda o: -o["score"])
 
-    if history:
+    if history and stock_codes is not None:
         latest = history[0]  # 전송 API가 generated_at 내림차순으로 저장
         stamp = latest["generated_at"]
         consumed = state["consumed_muse_generated_at"]
@@ -162,6 +176,8 @@ def candidates(state: dict, day: str, signals: list, history: list) -> dict:
         ):
             consumed.append(stamp)
             for p in sorted(latest["picks"], key=lambda p: p["rank"])[:LIMIT]:
+                if p["code"].upper() not in stock_codes:
+                    continue
                 groups[MUSE].append(
                     {
                         "ticker": p["code"],
@@ -248,8 +264,9 @@ def advance(
     signals: list,
     history: list,
     index_close: float | None,
+    stock_codes: frozenset[str] | None = None,
 ) -> None:
-    orders = candidates(state, day, signals, history)
+    orders = candidates(state, day, signals, history, stock_codes)
     for key, account in state["accounts"].items():
         fill(account, day, bars)
         settle(key, account, day, bars)

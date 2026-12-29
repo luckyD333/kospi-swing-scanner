@@ -9,7 +9,7 @@ import type { Algorithm, JudgeScreenResponse, ScreenData } from '@/types/judge-s
 import Results from './Results';
 import styles from './screen.module.css';
 
-const majority = '유보 제외 과반 (매수 > 중립 + 매도)';
+const buyCondition = '매수 > 매도';
 const groups = { core: '핵심 조합', strategy: '조건식', condition: '개별 조건' };
 
 export function algorithmLabel(a: Algorithm) {
@@ -64,7 +64,7 @@ function Scanner({ data, now }: { data: ScreenData; now: number }) {
           <button key={a.id} title={a.name} aria-pressed={!preset && ids.length === 1 && ids.includes(a.id)}
             onClick={() => { setGroup('core'); update({ ids: [a.id], mode: 'and' }); }}>{a.id}</button>)}
         {(Object.keys(presets) as (keyof typeof presets)[]).map(key =>
-          <button key={key} title={key === 'score' ? undefined : majority} aria-pressed={preset === key}
+          <button key={key} title={key === 'score' ? undefined : buyCondition} aria-pressed={preset === key}
             onClick={() => update({ ids: [], mode: 'and', preset: key })}>{presets[key]}</button>)}
       </section>
       <section aria-label="알고리즘">
@@ -91,7 +91,7 @@ function Scanner({ data, now }: { data: ScreenData; now: number }) {
         {ids.map(id => <button key={id} onClick={() => toggle(id)}>{id} ×</button>)}
         <button onClick={() => update({ ids: [], mode: 'and' })}>초기화</button>
       </div>
-      {preset && preset !== 'score' && <p className={styles.meta}>{presets[preset]} · {majority}</p>}
+      {preset && preset !== 'score' && <p className={styles.meta}>{presets[preset]} · {buyCondition}</p>}
       {selected.map(a => <p key={a.id} className={a.computable ? styles.meta : styles.warn}>
         {a.id} · {a.computable ? a.desc : '필요한 공개 데이터가 없어 모든 종목에서 확인할 수 없습니다.'}
         {a.kind === 'core' && a.evidence && <><br />근거 · {a.evidence}</>}

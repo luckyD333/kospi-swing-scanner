@@ -15,7 +15,7 @@ import logging
 import pandas as pd
 
 from .cache.ohlcv_disk import OhlcvDiskCache
-from .data_sources.base import DailyDataSource
+from .data_sources.base import DailyDataSource, EtfListUnavailable
 from .data_sources.naver import NaverSource
 
 logger = logging.getLogger(__name__)
@@ -45,15 +45,26 @@ class DataClient:
         self.ohlcv_sources = ohlcv_sources or [naver]
 
     def get_tickers(self, market: str, target_date: str) -> list[str]:
+        etf_error: EtfListUnavailable | None = None
         for src in self.ticker_list_sources:
             try:
                 tickers = src.get_tickers(market, target_date)
                 if tickers:
                     logger.info(f"  종목 리스트 소스: {src.name} ({len(tickers)}개)")
                     return tickers
+            except EtfListUnavailable as e:
+                etf_error = e  # 소스가 이미 경고했으므로 다시 남기지 않는다
             except Exception as e:
                 logger.warning(f"  {src.name} 실패: {e}")
+        if etf_error is not None:
+            raise etf_error
         raise RuntimeError("모든 종목 리스트 소스 실패")
+
+    def skip_etf_list(self, reason: str) -> None:
+        """ETF 목록을 다시 조회하지 않고 주식만 쓴다. 수집 때 남긴 실패 경고를 반복하지 않기 위함."""
+        logger.info(f"  ETF 목록 조회 생략, 주식만 사용: {reason}")
+        for src in self.ticker_list_sources:
+            src.skip_etf_list(reason)
 
     def get_market_cap(self, market: str, target_date: str) -> pd.DataFrame:
         for src in self.ticker_list_sources:

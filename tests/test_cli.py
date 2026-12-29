@@ -51,11 +51,11 @@ def test_invalid_date_format_errors():
     # 형식 오류는 main 내부에서 검증되므로 parser 단계에서는 통과.
 
 
-def test_max_universe_defaults_to_100():
+def test_max_universe_defaults_to_whole_judge_universe():
     args = cli.build_parser().parse_args([])
     assert args.market == "ALL"
-    assert args.max_universe == 100
-    assert args.max_etf == 30
+    assert args.max_universe is None  # 판정 목록은 자르지 않고, 판정 파일이 없는 단일 시장 폴백만 100개로 자른다
+    assert args.max_etf == 100
 
 
 def test_unknown_strategy_raises_systemexit():
@@ -251,35 +251,26 @@ def test_max_universe_negative_normalized_to_unlimited(capsys):
 
 def test_save_output_oserror_graceful_warning(tmp_path, capsys):
     """
-    Step 7: 읽기 전용 디렉토리 mock → warning 로그 + None 반환.
+    Step 7: 디렉토리를 만들 수 없는 경로 → warning 로그 + None 반환.
     OSError 시 graceful degrade.
     """
-    import os
+    # root 는 chmod 로 막히지 않으므로, 일반 파일을 상위 경로로 써서 실제 OSError 를 낸다
+    blocked = tmp_path / "blocked"
+    blocked.write_text("", encoding="utf-8")
 
-    # 읽기 전용 디렉토리 생성
-    readonly_dir = tmp_path / "readonly"
-    readonly_dir.mkdir()
-    # 모든 쓰기 권한 제거 (Unix only)
-    try:
-        os.chmod(readonly_dir, 0o444)
+    with patch("cli.logger") as mock_logger:
+        result = cli.save_output(
+            body="test",
+            fmt="table",
+            target_date="20260418",
+            strategy_name="strategy_one_d_v2",
+            output_dir=blocked,
+        )
 
-        # 저장 시도 → OSError → warning 로그 + None 반환
-        with patch("cli.logger") as mock_logger:
-            result = cli.save_output(
-                body="test",
-                fmt="table",
-                target_date="20260418",
-                strategy_name="strategy_one_d_v2",
-                output_dir=readonly_dir,
-            )
-
-        # None 반환 확인
-        assert result is None
-        # warning 로그 호출 확인
-        assert mock_logger.warning.called or mock_logger.error.called
-    finally:
-        # 권한 복원
-        os.chmod(readonly_dir, 0o755)  # nosec B103
+    # None 반환 확인
+    assert result is None
+    # warning 로그 호출 확인
+    assert mock_logger.warning.called or mock_logger.error.called
 
 
 def test_verbose_flag_sets_debug_level(capsys):

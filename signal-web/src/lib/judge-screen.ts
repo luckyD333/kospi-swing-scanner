@@ -48,8 +48,8 @@ export function isBatchStale(generated: number, now: number) {
 export function evaluate(stock: ScreenStock, { ids, mode, preset }: Selection) {
   if (preset === 'score' && (stock.score ?? 0) < 60) return false;
   if (preset === 'masters' || preset === 'votes24') {
-    const { buy, neutral, sell } = stock[preset];
-    if (buy <= neutral + sell) return false;
+    const { buy, sell } = stock[preset];
+    if (buy <= sell) return false;
   }
   const hit = (id: string) => stock.matched.includes(id);
   if (!ids.length || (mode === 'and' ? ids.every(hit) : ids.some(hit))) return true;

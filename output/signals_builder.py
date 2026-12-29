@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -206,13 +207,23 @@ _RAW_SIGNAL_DEDUP_GROUP_BY_STRATEGY_ID: dict[str, str] = {
     "strategy_one_1h_v2_r2": "strategy_one_1h_v2",
 }
 
-_ETF_EXPOSURE_TICKER_LIMIT = 5
+_ETF_EXPOSURE_TICKER_LIMIT = 20  # 첫 화면·상세 화면에 나가는 ETF 최대 종목 수
 _ETF_EXPOSURE_RAW_ENTRIES_PER_TICKER = 1
 _ETF_PRODUCT_TYPES = {"ETF", "ETN"}
 
 # ETF 유사종목 dedup: 브랜드/레버리지 변형을 한 그룹으로 묶기 위해 제거하는 토큰.
 # 인버스/곱버스/선물(역방향·구조 상이)은 보존 — 별개 그룹 유지.
 _ETF_DEDUP_STRIP_TOKENS = ("레버리지", "(합성)", "합성", "(H)")
+# 같은 지수의 다른 표기 → 대표 표기. 공백 제거·대문자 변환 후 순서대로 적용한다.
+_ETF_INDEX_SYNONYMS = (
+    (re.compile(r"KOSPI"), "코스피"),
+    (re.compile(r"KOSDAQ"), "코스닥"),
+    (re.compile(r"NASDAQ"), "나스닥"),
+    (re.compile(r"TR$"), ""),  # 총수익(TR) 지수는 배당 처리만 다르다
+    (re.compile(r"^코스피(?=200(?!\d))"), ""),  # 코스피200 → 200 (코스피 종합지수는 그대로)
+    (re.compile(r"^미국(?=S&P500|나스닥100)"), ""),
+    (re.compile(r"^인버스"), "200선물인버스"),  # 지수명이 없는 상품은 코스피200 기준이다
+)
 
 
 def _infer_timeframe_from_id(strategy_id: str) -> str:
@@ -331,7 +342,7 @@ def _rank_sort_key(sig: Signal) -> tuple[int, float, str]:
 
 
 def _normalize_etf_name(name: str | None) -> str:
-    """ETF 이름 → dedup 그룹 키. 첫 토큰(브랜드) + 레버리지/배수 변형 제거.
+    """ETF 이름 → dedup 그룹 키. 첫 토큰(브랜드) + 레버리지/배수 변형 제거 + 지수 동의어 통일.
 
     한국 ETF는 브랜드-선두 명명(TIGER/KODEX/RISE/PLUS/ACE…)이라 첫 공백 토큰을 브랜드로 보고 제거한다.
     인버스/곱버스/선물(역방향·구조 상이)은 보존해 별개 그룹으로 남긴다.
@@ -343,6 +354,10 @@ def _normalize_etf_name(name: str | None) -> str:
     core = ("".join(toks[1:]) if len(toks) > 1 else name).replace(" ", "").upper()
     for token in _ETF_DEDUP_STRIP_TOKENS:
         core = core.replace(token.upper(), "")
+    if not core and "레버리지" in name:
+        return "200"  # 'KODEX 레버리지' 처럼 지수명이 없으면 코스피200 기준이다
+    for pattern, replacement in _ETF_INDEX_SYNONYMS:
+        core = pattern.sub(replacement, core)
     return core
 
 
@@ -350,7 +365,7 @@ def _select_etf_exposure_tickers(
     strategy_signals: list[Signal],
     all_signals: list[Signal],
 ) -> set[str]:
-    """ETF/ETN은 별도 보조 노출: all 랭킹 기준 상위 소수 ticker만 유지.
+    """ETF/ETN은 별도 노출: all 랭킹 기준 상위 _ETF_EXPOSURE_TICKER_LIMIT 개 ticker만 유지.
 
     같은 기초자산의 브랜드/레버리지 변형(_normalize_etf_name 동일 키)은 중복 제거 —
     rank 최상위 1개만 대표로 노출하고, dedup 후 상위 _ETF_EXPOSURE_TICKER_LIMIT 그룹까지 선택.
@@ -455,13 +470,16 @@ def build_signals_payload(
 
     # 전략 레이블 기준 상위 20개 제한
     # TF별 최소 5개 보장 + 나머지 슬롯은 전체 score 상위로 채움
+    # 주식과 ETF 는 따로 센다 — ETF 가 주식 신호(가상 계좌 주문 대상)를 밀어내지 않게 한다
     MAX_PER_STRATEGY = 20
     MIN_PER_TF = 5
 
-    label_to_pairs: dict[str, list[tuple[str, object]]] = {}
+    label_to_pairs: dict[tuple[str, bool], list[tuple[str, object]]] = {}
     for sid, cands in filtered_candidates_by_strategy.items():
         label = _STRATEGY_LABELS.get(sid, (sid.upper(), ""))[0]
-        label_to_pairs.setdefault(label, []).extend((sid, c) for c in cands)
+        for c in cands:
+            is_etf = (getattr(c, "metadata", None) or {}).get("product_type") in _ETF_PRODUCT_TYPES
+            label_to_pairs.setdefault((label, is_etf), []).append((sid, c))
 
     new_filtered: dict[str, list] = {}
     for pairs in label_to_pairs.values():

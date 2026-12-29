@@ -10,7 +10,7 @@ import { tradingViewUrl } from '@/lib/external-links';
 import { confirmationColor, confirmationBg, signalStatusBadge } from '@/lib/signal-colors';
 import MenuRow from '@/components/MenuRow';
 import TopNav from './TopNav';
-import PriceScramble from './PriceScramble';
+import PriceDisplay from './PriceDisplay';
 import Footer from './Footer';
 import AboutOverlay from './AboutOverlay';
 
@@ -23,6 +23,7 @@ interface Props {
   marketAxes?: Record<string, AxesScore> | null;
   fearGreed?: FearGreedSnapshot | null;
   vKospi?: VKospiSnapshot | null;
+  scanFreshnessWarning?: boolean;
   marketPhase?: MarketPhaseSnapshot | null;
 }
 
@@ -146,7 +147,7 @@ function gradeForeign(p: number | null) {
 }
 
 
-export default function DetailClient({ detail, marketIndices, targetDateDisplay, marketRegime, marketBreadth, marketAxes, fearGreed, vKospi, marketPhase }: Props) {
+export default function DetailClient({ detail, marketIndices, targetDateDisplay, marketRegime, marketBreadth, marketAxes, fearGreed, vKospi, marketPhase, scanFreshnessWarning }: Props) {
   const router = useRouter();
   const [aboutOpen, setAboutOpen] = useState(false);
   const onCloseAbout = useCallback(() => setAboutOpen(false), []);
@@ -207,6 +208,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
       <TopNav
         marketIndices={marketIndices}
         generatedAtDisplay={generatedAtDisplay}
+        scanFreshnessWarning={scanFreshnessWarning}
         targetDateDisplay={targetDateDisplay}
         marketPhase={marketPhase}
         marketBreadth={marketBreadth}
@@ -227,7 +229,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
             cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px',
           }}
         >
-          ← BACK TO CATALOG
+          ← 목록으로
         </button>
       </MenuRow>
 
@@ -271,8 +273,8 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
           </div>
         </div>
 
-        {/* 현재가 scramble — direction 기반 색 (한국 관례) */}
-        <PriceScramble
+        {/* 현재가와 등락을 애니메이션 없이 표시하고 direction에 따라 색상 적용 */}
+        <PriceDisplay
           priceDisplay={priceDisplay}
           changeDisplay={changeDisplay}
           direction={direction}
@@ -356,7 +358,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
                 </div>
               )}
               {val != null ? (
-                <PriceScramble
+                <PriceDisplay
                   priceDisplay={val.toLocaleString('ko-KR')}
                   fontSize="24px"
                   color={color}

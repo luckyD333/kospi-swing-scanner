@@ -137,6 +137,7 @@ body {
   cursor: pointer;
   height: 100%;
 }
+.topnav-time { flex: none; margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--hairline); }
 .topnav-strip {
   display: flex;
   flex: 1;
@@ -192,7 +193,9 @@ body {
   .topnav-strip > :is(span, button) { gap: 3px; padding: 0 4px; }
 }
 @media (max-width: 640px) {
-  .topnav { padding: 0 8px; }
+  .topnav { padding: 0 8px; flex-wrap: wrap; height: auto; }
+  .topnav button { min-height: 44px; }
+  .topnav-time { margin-left: 0; width: 100%; text-align: right; padding-bottom: 4px; border: none; }
   .topnav-strip { margin-left: 8px; }
   .topnav-strip > :is(span, button) { gap: 4px; padding: 0 6px; }
   .topnav-greed { display: none; }

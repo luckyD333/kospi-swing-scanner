@@ -164,7 +164,8 @@ def _make_cand_for(ticker, score=80.0, product_type="STOCK", name=None):
         ticker=ticker,
         name=name or f"종목{ticker}",
         strategy="dummy",
-        signal_date=pd.Timestamp.today(),
+        # naive 신호 시각은 KST 로 해석된다. 로컬 시각을 쓰면 UTC 서버에서 9시간 전 신호가 되어 1h 가 만료된다.
+        signal_date=pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None),
         score=score,
         entry_price=7000.0,
         stop_loss=6800.0,
@@ -367,7 +368,7 @@ def test_strategy_one_1h_fallback_variants_skip_duplicate_ticker_in_raw_signals(
 
 
 def test_etf_exposure_policy_caps_etf_tickers_but_keeps_stocks():
-    """signals_ui 기본 출력은 주식 보존 + ETF/ETN 상위 소수 ticker만 보조 노출."""
+    """signals_ui 기본 출력은 주식 보존 + ETF/ETN 상위 20개 ticker만 노출."""
     from collections import Counter
 
     from core.decision.config import Priority, WeightConfig
@@ -379,7 +380,7 @@ def test_etf_exposure_policy_caps_etf_tickers_but_keeps_stocks():
     stocks = [_make_cand_for(f"S{i:03d}", 60.0 + i) for i in range(4)]
     etfs = [
         _make_cand_for(f"E{i:03d}", 90.0 - i, product_type="ETF")
-        for i in range(6)
+        for i in range(25)
     ]
 
     payload = build_signals_payload(
@@ -391,18 +392,18 @@ def test_etf_exposure_policy_caps_etf_tickers_but_keeps_stocks():
     etf_signals = [s for s in payload.signals if s.pool == "ETN_ETF"]
     stock_signals = [s for s in payload.signals if s.pool == "STOCK"]
     assert {s.ticker for s in stock_signals} == {c.ticker for c in stocks}
-    assert len({s.ticker for s in etf_signals}) <= 5
+    assert len({s.ticker for s in etf_signals}) == 20
 
     raw_etf_counts = Counter(
         s.ticker for s in etf_signals if s.strategy.id != "all"
     )
     assert all(count <= 1 for count in raw_etf_counts.values())
-    assert payload.stats["etf_exposure_ticker_limit"] == 5
+    assert payload.stats["etf_exposure_ticker_limit"] == 20
     assert payload.stats["by_pool"]["STOCK"] >= len(stocks)
 
 
 def test_etf_exposure_dedups_brand_and_leverage_variants():
-    """같은 기초자산의 브랜드/레버리지 변형은 1개만, 인버스는 별개, dedup 후 상위 5개 cap."""
+    """같은 기초자산의 브랜드/레버리지 변형은 1개만, 인버스는 별개, dedup 후 상위 20개 cap."""
     from core.decision.config import Priority, WeightConfig
 
     cfg = WeightConfig(
@@ -432,6 +433,6 @@ def test_etf_exposure_dedups_brand_and_leverage_variants():
     assert "E001" in etf_tickers      # 200IT 그룹 대표
     assert "E003" in etf_tickers      # 200 그룹 대표
     assert "E005" in etf_tickers      # 인버스는 역방향이라 별개 그룹 유지
-    # dedup 후 그룹 6개(200IT·200·인버스·반도체·2차전지·S&P500) → 상위 5개 cap
-    assert len(etf_tickers) == 5
-    assert payload.stats["etf_exposure_ticker_limit"] == 5
+    # dedup 후 그룹 6개(200IT·200·인버스·반도체·2차전지·S&P500) → 상한 20개 이내라 모두 유지
+    assert len(etf_tickers) == 6
+    assert payload.stats["etf_exposure_ticker_limit"] == 20

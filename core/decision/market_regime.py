@@ -82,9 +82,23 @@ class RegimeAnalysis:
     state_covars: list = field(default_factory=list)
 
 
+# 대상 목록(allowed_tickers) 없이 manifest 전체를 쓸 때의 시총 상위 상한
+_PROXY_MAX_TICKERS_1D = 500
+_PROXY_MAX_TICKERS_1H = 500
+
+
+def _ticker_limit(
+    max_tickers: int | None, default: int, allowed_tickers: Collection[str] | None,
+) -> int | None:
+    """지표 계산 종목 수 상한. 호출자가 대상을 정했으면 다시 자르지 않는다 (None = 전체)."""
+    if max_tickers is not None:
+        return max_tickers
+    return default if allowed_tickers is None else None
+
+
 def build_market_proxy(
     cache_root: Path,
-    max_tickers: int = 500,
+    max_tickers: int | None = None,
     allowed_tickers: Collection[str] | None = None,
 ) -> pd.DataFrame:
     """시장 전체 동향을 나타내는 마켓 프록시 DataFrame 구축.
@@ -96,7 +110,7 @@ def build_market_proxy(
 
     종목 선택:
         1. manifest.json 읽기 → tickers_meta 시가총액 내림차순
-        2. 상위 max_tickers개 선택
+        2. 상위 max_tickers개 선택 (미지정 시 allowed_tickers 전체, 그것도 없으면 500개)
         3. 각 ticker의 1D OHLCV 캐시 읽기 (실패 시 skip)
         4. log_return 계산 → 날짜별 평균
 
@@ -126,6 +140,9 @@ def build_market_proxy(
             ticker: meta for ticker, meta in tickers_meta.items()
             if ticker in allowed
         }
+    else:
+        etfs = set(manifest.get("etf_tickers") or [])  # 대상 목록이 없어도 ETF 는 지표에서 뺀다
+        tickers_meta = {t: meta for t, meta in tickers_meta.items() if t not in etfs}
 
     # 시가총액 내림차순 정렬 → 상위 max_tickers개
     sorted_tickers = sorted(
@@ -133,7 +150,7 @@ def build_market_proxy(
         key=lambda x: _market_cap_for_sort(x[1]),
         reverse=True,
     )
-    selected = sorted_tickers[:max_tickers]
+    selected = sorted_tickers[:_ticker_limit(max_tickers, _PROXY_MAX_TICKERS_1D, allowed_tickers)]
 
     # 각 ticker의 log_return 수집
     disk = OhlcvDiskCache(root)
@@ -316,7 +333,7 @@ def _fit_hmm_score(proxy: pd.DataFrame) -> tuple[float, float, float, list[dict]
 
 def _build_proxy_1h(
     cache_root: Path,
-    max_tickers: int = 500,
+    max_tickers: int | None = None,
     allowed_tickers: Collection[str] | None = None,
 ) -> pd.DataFrame:
     """1m 캐시에서 1h 리샘플링 → 마켓 프록시. 데이터 부족 시 빈 DataFrame."""
@@ -336,13 +353,16 @@ def _build_proxy_1h(
             ticker: meta for ticker, meta in tickers_meta.items()
             if ticker in allowed
         }
+    else:
+        etfs = set(manifest.get("etf_tickers") or [])  # 대상 목록이 없어도 ETF 는 지표에서 뺀다
+        tickers_meta = {t: meta for t, meta in tickers_meta.items() if t not in etfs}
 
     sorted_tickers = sorted(
         tickers_meta.items(),
         key=lambda x: _market_cap_for_sort(x[1]),
         reverse=True,
     )
-    selected = sorted_tickers[:max_tickers]
+    selected = sorted_tickers[:_ticker_limit(max_tickers, _PROXY_MAX_TICKERS_1H, allowed_tickers)]
 
     disk = OhlcvDiskCache(root)
     returns_list = []

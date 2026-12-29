@@ -34,9 +34,18 @@ describe('스크리너 선택', () => {
   });
 
   it.each(['masters', 'votes24'] as const)('%s 매수 우세는 유보를 제외하고 동률을 거른다', preset => {
-    const votes = { ...stock[preset], buy: 3, neutral: 2, sell: 1, hold: 6 };
+    const votes = { ...stock[preset], buy: 3, neutral: 2, sell: 3, hold: 4 };
     expect(matches({ ...stock, [preset]: votes }, { ...initial, preset })).toBe(false);
     expect(matches({ ...stock, [preset]: { ...votes, buy: 4 } }, { ...initial, preset })).toBe(true);
+  });
+
+  it.each([
+    ['votes24', 11, 3, 9, 1, true],
+    ['votes24', 7, 9, 7, 1, false],
+    ['masters', 5, 1, 6, 0, false],
+  ] as const)('%s 매수 %i 중립 %i 매도 %i 유보 %i', (preset, buy, neutral, sell, hold, expected) => {
+    const votes = { ...stock[preset], buy, neutral, sell, hold };
+    expect(matches({ ...stock, [preset]: votes }, { ...initial, preset })).toBe(expected);
   });
 
   it('공유 URL에서 유효한 선택을 중복 없이 복원한다', () => {
@@ -138,10 +147,10 @@ describe('공유 쿼리 화면', () => {
     expect(html).not.toContain('<table');
   });
 
-  it.each(['masters', 'votes24'])('%s 버튼과 설명에 과반 기준을 표시한다', preset => {
+  it.each(['masters', 'votes24'])('%s 버튼과 설명에 매수 우세 기준을 표시한다', preset => {
     const html = screen('preset=' + preset);
-    expect(html.match(/title="유보 제외 과반/g)).toHaveLength(2);
-    expect(html).toContain('매수 우세 · 유보 제외 과반 (매수 &gt; 중립 + 매도)');
+    expect(html.match(/title="매수 &gt; 매도/g)).toHaveLength(2);
+    expect(html).toContain('매수 우세 · 매수 &gt; 매도');
   });
 });
 

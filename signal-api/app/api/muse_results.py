@@ -100,6 +100,11 @@ def _results_path() -> Path:
     return Path(os.getenv("MUSE_DATA_DIR") or os.getenv("SIGNAL_API_DATA_DIR", "data")) / "muse_results.json"
 
 
+def _dump_result(result: MuseResultsPayload) -> dict[str, Any]:
+    # 대화가 없는 기존 전송의 저장·응답 형식을 유지한다.
+    return result.model_dump(exclude={"discussion"} if not result.discussion else None)
+
+
 def _load_history(path: Path) -> list[dict[str, Any]]:
     """저장된 이력(최신순)을 스키마 전체로 검증해 읽는다. 파일이 없으면 빈 리스트."""
     try:
@@ -109,7 +114,7 @@ def _load_history(path: Path) -> list[dict[str, Any]]:
     # ValueError 는 JSONDecodeError, UnicodeDecodeError, pydantic ValidationError 를 포함한다.
     except (OSError, ValueError, RecursionError) as exc:
         raise MuseResultsMalformedError from exc
-    return stored.model_dump()["history"]
+    return [_dump_result(entry) for entry in stored.history]
 
 
 @contextmanager
@@ -169,7 +174,7 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
         except MuseResultsMalformedError:
             return _malformed_response()
         received_at = datetime.now(KST).isoformat()
-        history.insert(0, {**payload.model_dump(), "received_at": received_at})
+        history.insert(0, {**_dump_result(payload), "received_at": received_at})
         history.sort(key=lambda entry: datetime.fromisoformat(entry["generated_at"]), reverse=True)
         del history[_MAX_HISTORY:]
         _write_atomic(path, {"history": history})

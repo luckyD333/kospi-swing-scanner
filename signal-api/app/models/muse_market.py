@@ -55,4 +55,4 @@ class StoredMuseMarket(MuseMarketPayload):
 
 
 class MuseMarketFile(_StrictModel):
-    history: list[StoredMuseMarket] = Field(max_length=100)
+    history: list[StoredMuseMarket]

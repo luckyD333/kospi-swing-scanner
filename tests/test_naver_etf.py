@@ -13,9 +13,10 @@ _FAKE_ETF_RESPONSE = {
     "resultCode": "success",
     "result": {
         "etfItemList": [
-            {"itemcode": "069500", "itemname": "KODEX 200", "etfTabCode": 1, "marketSum": 10000, "quant": 500},
-            {"itemcode": "360750", "itemname": "TIGER 미국S&P500", "etfTabCode": 1, "marketSum": 5000, "quant": 3000},
-            {"itemcode": "396500", "itemname": "TIGER 반도체TOP10", "etfTabCode": 2, "marketSum": 3000, "quant": 1000},
+            # amonut: 네이버 응답 표기 그대로인 거래대금(백만원) 필드
+            {"itemcode": "069500", "itemname": "KODEX 200", "etfTabCode": 1, "marketSum": 10000, "quant": 500, "amonut": 20},
+            {"itemcode": "360750", "itemname": "TIGER 미국S&P500", "etfTabCode": 1, "marketSum": 5000, "quant": 3000, "amonut": 60},
+            {"itemcode": "396500", "itemname": "TIGER 반도체TOP10", "etfTabCode": 2, "marketSum": 3000, "quant": 1000, "amonut": 30},
         ]
     },
 }
@@ -41,7 +42,7 @@ def _make_json_response(data: dict) -> MagicMock:
 
 
 def test_get_tickers_etf_returns_itemcodes():
-    """get_tickers('ETF') → 거래량 내림차순 itemcode 목록 반환."""
+    """get_tickers('ETF') → 거래대금 내림차순 itemcode 목록 반환."""
     src = NaverSource()
     with patch(
         "core.data_sources.naver.requests.get",
@@ -49,7 +50,7 @@ def test_get_tickers_etf_returns_itemcodes():
     ):
         tickers = src.get_tickers("ETF", "20260503")
 
-    # quant 내림차순: 360750(3000) > 396500(1000) > 069500(500)
+    # 거래대금 내림차순: 360750(60) > 396500(30) > 069500(20)
     assert tickers == ["360750", "396500", "069500"]
 
 
@@ -80,16 +81,16 @@ def test_get_tickers_etf_empty_list():
     assert tickers == []
 
 
-def test_get_tickers_etf_sorted_by_volume():
-    """응답 순서와 무관하게 quant(거래량) 내림차순 정렬 후 반환."""
+def test_get_tickers_etf_sorted_by_trading_value():
+    """거래량 순서와 무관하게 거래대금 내림차순으로 정렬한다."""
     src = NaverSource()
     unsorted_response = {
         "resultCode": "success",
         "result": {
             "etfItemList": [
-                {"itemcode": "C", "quant": 100},
-                {"itemcode": "A", "quant": 9000},
-                {"itemcode": "B", "quant": 500},
+                {"itemcode": "C", "quant": 9000, "amonut": 100},
+                {"itemcode": "A", "quant": 100, "amonut": 9000},
+                {"itemcode": "B", "quant": 500, "amonut": 500},
             ]
         },
     }
@@ -103,10 +104,10 @@ def test_get_tickers_etf_sorted_by_volume():
 
 
 def test_get_tickers_etf_top200_limit():
-    """get_tickers('ETF')는 거래량 상위 200개만 반환한다."""
+    """get_tickers('ETF')는 거래대금 상위 200개만 반환한다."""
     src = NaverSource()
     items = [
-        {"itemcode": str(i).zfill(6), "quant": 1000 - i}
+        {"itemcode": str(i).zfill(6), "quant": 1000 - i, "amonut": 1000 - i}
         for i in range(400)
     ]
     response = {"resultCode": "success", "result": {"etfItemList": items}}
@@ -117,7 +118,7 @@ def test_get_tickers_etf_top200_limit():
         tickers = src.get_tickers("ETF", "20260503")
 
     assert len(tickers) == 200
-    assert tickers[0] == "000000"  # quant 최대값
+    assert tickers[0] == "000000"  # 거래대금 최대값
 
 
 def test_get_tickers_etf_excludes_etn():

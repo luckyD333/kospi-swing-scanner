@@ -42,7 +42,7 @@ python -m backtest_engine.demo
 # Job H: 마감 판정 (신호 생성 전)
 python scripts/build_judge.py --data-dir data --cache-root .cache
 
-# Job A: 시장 데이터 수집 (장 마감 후 1회) — KOSPI/KOSDAQ 500∩500 + 매크로
+# Job A: 시장 데이터 수집 (장 마감 후 1회) — KOSPI/KOSDAQ 500∩500 + ETF + 매크로
 python scripts/collect.py --market ALL --cache-root .cache --timeframes 1D 1W 1h
 
 # Job B: 전략 실행 + UI 직접 소비 포맷 (signals.json 생성, SSOT)
@@ -66,7 +66,9 @@ python cli.py --interview
 - `strategy_seven_cfi` — CFI 하이킨아시 추세 전환. 하이킨아시 종가가 직전 5봉 하이킨아시 채널 상단을 넘어 추세 방향이 하락에서 상승으로 바뀐 봉에서 매수. 매물대 POC 상단 또는 직전 파동 피보나치 61.8% 밴드 중 하나를 충족해야 통과. 일봉 전용, 매물대 룩백 200봉 때문에 215봉 필요. 손절가는 추적 손절선 tsl 을 `trade_plan_support_floor` 로 넘겨 하한 보장 (원본: TradingView Pine Script "CLUVIC Favorite Indicator" 의 CFI기법)
 - `strategy_core_r1` / `_r5` / `_r3` / `_r4` — 핵심 조합 4종 (R1 저점권 급락 반전, R5 신저가 반등, R3 삼각수렴 돌파+수급, R4 3음봉 후 첫 양봉+수급). 조건을 다시 계산하지 않고 `data/judge_screen.json`(`scripts/build_judge.py` 산출)의 `matched` 를 신호로 바꾼다. `exclusions` 가 있는 종목은 제외. 손절 -4% / 목표 +8% 고정(`trade_plan_method: fixed_pct`). KOSPI 스캔에도 KOSDAQ 종목이 나온다. 파일이 없거나 손상이면 경고 후 0건. 경로는 환경변수 `JUDGE_SCREEN_PATH` 로 변경
 
-스캔 유니버스는 판정 유니버스(거래량 500 ∩ 시총 500, ETF 제외)와의 교집합이다. `judge_screen.json` 이 없거나 손상이면 경고 후 기존 유니버스로 폴백한다. `collect.py` 수집 범위는 제한하지 않는다.
+주식 수집·스캔 유니버스는 판정 유니버스(두 시장 합산 거래량 500 ∩ 시총 500, ETF 제외) 전체이며 개수로 다시 자르지 않는다. 운영 명령은 `--market ALL` 이고 판정 → 수집 → 스캔 순으로 실행한다. `ALL` 은 직전 거래일 판정 목록까지 허용하되(핵심 조합 신호는 당일 판정만) 쓸 수 있는 `judge_screen.json` 이 없으면 실패로 끝난다. `--market KOSPI/KOSDAQ` 은 당일 판정 파일이 없으면 경고 후 거래량 상위 종목(수집 200개, 스캔 100개, `--max-universe` 로 변경)으로 폴백한다. 시장 지표는 수집한 주식 유니버스 전체로 계산한다.
+
+ETF 는 판정 목록과 별도로 더한다: `collect.py` 가 커버드콜·ETN 을 뺀 거래대금 상위 100개에서 저변동(0.5% 미만)을 제외해 `.cache/manifest.json` 의 `etf_tickers` 에 남기고, runner 는 기준일(`target_date`)이 같을 때만 그 목록을 그대로 스캔한다. ETF 이름은 `.cache/universe/{시장}_{날짜}.json` 의 `name_lookup` 에서 찾는다. 수집 때 ETF 목록 조회가 실패하면 `etf_list_failed` 를 남기고 스캔은 재조회·재경고 없이 주식만 쓴다. 전략 손절·목표가 후보 전체 분포를 쓰므로 주식과 ETF 는 따로 스캔한다(`core/runner.py::_scan_by_pool`). 화면 노출은 최대 20개·같은 지수 1개, 시장 지표·판정·가상 계좌는 주식만 쓴다.
 
 ## Verification
 변경 후: `.venv/bin/python -m pytest backtest_engine/tests/ tests/ -q` 통과 필수. 1313개 이상 통과해야 함.

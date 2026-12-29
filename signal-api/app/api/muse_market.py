@@ -38,6 +38,10 @@ def _load_history(path: Path) -> list[StoredMuseMarket] | None:
         return None
 
 
+def _recent(history: list[StoredMuseMarket], cutoff: datetime) -> list[StoredMuseMarket]:
+    return [row for row in history if datetime.fromisoformat(row.generated_at) >= cutoff]
+
+
 def _malformed_response() -> JSONResponse:
     return JSONResponse(
         status_code=503,
@@ -63,9 +67,9 @@ def _duplicates(
 
 @router.post("/muse-market")
 def post_muse_market(payload: MuseMarketPayload) -> JSONResponse:
-    if datetime.fromisoformat(payload.generated_at) > datetime.now(KST) + timedelta(
-        minutes=5
-    ):
+    now = datetime.now(KST)
+    generated = datetime.fromisoformat(payload.generated_at)
+    if generated > now + timedelta(minutes=5):
         return JSONResponse(
             status_code=422, content={"error": "generated_at_in_future"}
         )
@@ -75,24 +79,24 @@ def post_muse_market(payload: MuseMarketPayload) -> JSONResponse:
         history = _load_history(path)
         if history is None:
             return _malformed_response()
+        cutoff = now - timedelta(days=30)
+        history = _recent(history, cutoff)
         entry = StoredMuseMarket(
             **payload.model_dump(),
             id=uuid4().hex,
             received_at=datetime.now(KST).isoformat(),
             duplicate_news=_duplicates(payload.news_items, history),
         )
-        history.insert(0, entry)
-        history.sort(
-            key=lambda row: datetime.fromisoformat(row.generated_at), reverse=True
-        )
-        del history[100:]
-        _write_atomic(path, MuseMarketFile(history=history).model_dump())
+        if generated >= cutoff:
+            history.insert(0, entry)
+            history.sort(
+                key=lambda row: datetime.fromisoformat(row.generated_at), reverse=True
+            )
+            _write_atomic(path, MuseMarketFile(history=history).model_dump())
 
     return JSONResponse(
         content={
-            "status": "stored"
-            if any(row.id == entry.id for row in history)
-            else "outside_history",
+            "status": "stored" if generated >= cutoff else "outside_history",
             "history_count": len(history),
             **entry.model_dump(
                 include={"id", "generated_at", "received_at", "duplicate_news"}
@@ -102,10 +106,11 @@ def post_muse_market(payload: MuseMarketPayload) -> JSONResponse:
 
 
 @router.get("/muse-market")
-def get_muse_market(id: str | None = None) -> JSONResponse:
+def get_muse_market(id: str | None = None, date: str | None = None) -> JSONResponse:
     history = _load_history(_results_path().with_name("muse_market.json"))
     if history is None:
         return _malformed_response()
+    history = _recent(history, datetime.now(KST) - timedelta(days=30))
     content = {
         "status": "ok" if history else "empty",
         "latest": history[0].model_dump() if history else None,
@@ -114,6 +119,12 @@ def get_muse_market(id: str | None = None) -> JSONResponse:
             for row in history
         ],
     }
+    if date is not None:
+        if date == "latest" and history:
+            date = history[0].generated_at[:10]
+        content["briefings"] = [
+            row.model_dump() for row in history if row.generated_at[:10] == date
+        ]
     if id is not None:
         content["selected"] = next(
             (row.model_dump() for row in history if row.id == id), None

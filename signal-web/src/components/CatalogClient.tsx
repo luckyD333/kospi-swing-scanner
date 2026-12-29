@@ -169,6 +169,7 @@ export default function CatalogClient({ cards, marketIndices, generatedAtDisplay
     return (
       <div style={{ background: 'var(--canvas)', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <TopNav
+          scanFreshnessWarning={scanFreshnessWarning}
           marketIndices={marketIndices}
           generatedAtDisplay={generatedAtDisplay}
           targetDateDisplay={targetDateDisplay}
@@ -245,6 +246,17 @@ export default function CatalogClient({ cards, marketIndices, generatedAtDisplay
         onTimeframe={setTimeframe}
         onSort={setSortBy}
       />
+
+      {activeCards.length > 0 && visible.length === 0 && (
+        <div role="status" style={{ padding: 32, textAlign: 'center' }}>
+          <p>{hidden.length ? '현재 표시할 수 있는 신호가 없습니다' : '조건에 맞는 신호가 없습니다'}</p>
+          <button style={{ marginTop: 12, color: 'var(--link)' }} onClick={() => {
+            setAssetGroup('ALL');
+            setStrategy('ALL');
+            setTimeframe('ALL');
+          }}>필터 초기화</button>
+        </div>
+      )}
 
       {/* 투명성 라벨 */}
       {hidden.length > 0 && (

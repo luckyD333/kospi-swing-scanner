@@ -12,9 +12,24 @@ import logging
 import pandas as pd
 import requests
 
-from .base import DailyDataSource
+from core.decision.product_type import is_swing_ineligible_product_name
+
+from .base import DailyDataSource, EtfListUnavailable
 
 logger = logging.getLogger(__name__)
+
+
+def _etf_trading_value(item: dict) -> float:
+    """ETF 거래대금 정렬 키 (백만원). 응답 필드명은 네이버 표기 그대로 'amonut' 이다.
+
+    필드가 없으면 현재가 × 거래량으로 추정한다. 둘 다 없으면 0.
+    """
+    for key in ("amonut", "amount"):
+        value = _to_optional_float(item.get(key))
+        if value is not None:
+            return value
+    price = _to_optional_float(item.get("nowVal")) or 0.0
+    return price * (_to_optional_float(item.get("quant")) or 0.0) / 1_000_000
 
 
 def naver_detail_url(ticker: str) -> str:
@@ -116,6 +131,8 @@ class NaverSource(DailyDataSource):
     def __init__(self):
         self._ticker_cache: dict[str, dict] = {}   # ticker → {name, market_cap}
         self._market_cached: dict[str, bool] = {}  # market → cached?
+        self._etf_items: list[dict] | None = None  # ETF 목록 원본 (실행당 1회 조회)
+        self._etf_error: EtfListUnavailable | None = None  # 실패도 기억해 경고를 1건만 남긴다
 
     def get_tickers(self, market: str, target_date: str) -> list[str]:
         """
@@ -126,12 +143,14 @@ class NaverSource(DailyDataSource):
         결과는 _ticker_cache에 저장하여 시총/이름 조회에 재사용.
         """
         if market == "ETF":
-            items = self._get_etf_items(top_n=200, sort_by="quant")
+            # 거래대금 내림차순 상위 200개. ETN·커버드콜을 먼저 빼야 순위 자리를 차지하지 않는다.
+            items = sorted(self._get_etf_items(), key=_etf_trading_value, reverse=True)
             return [
                 item["itemcode"] for item in items
                 if not item["itemcode"].startswith("7")
-                and "ETN" not in item.get("itemname", "")
-            ]
+                and "ETN" not in (item.get("itemname") or "")
+                and not is_swing_ineligible_product_name(item.get("itemname") or "")
+            ][:200]
         self._crawl_market_sum(market)
         return [t for t, info in self._ticker_cache.items() if info["market"] == market]
 
@@ -139,39 +158,50 @@ class NaverSource(DailyDataSource):
         """네이버 etfItemList API → ETF/ETN itemcode 통합 set (PR-B 분류기용).
 
         target_date 는 시그니처 호환용 (네이버 API 는 현재 시점만 반환).
-        실패 시 빈 set + WARN 로그 — 분류기는 이름 키워드/코드 prefix 만으로 동작 가능.
+        실패 시 빈 set (경고는 _get_etf_items 가 남김) — 분류기는 이름 키워드/코드 prefix 만으로 동작 가능.
         """
         try:
-            return {item["itemcode"] for item in self._get_etf_items(top_n=None, sort_by="marketSum")}
-        except Exception as e:
-            logger.warning(f"ETF 명단 fetch 실패: {e}")
+            return {item["itemcode"] for item in self._get_etf_items()}
+        except EtfListUnavailable:
             return set()
 
-    def _get_etf_items(
-        self, top_n: int | None = None, sort_by: str = "marketSum"
-    ) -> list[dict]:
-        """네이버 ETF 목록 API에서 item dict 목록 반환 (ETN 포함 원본).
+    def skip_etf_list(self, reason: str) -> None:
+        self._etf_error = EtfListUnavailable(f"ETF 목록 조회 생략: {reason}")
 
-        sort_by: 정렬 기준 필드 (기본 'marketSum', 거래량 기준 시 'quant')
-        top_n: 상위 N개만 반환 (None이면 전체)
+    def _get_etf_items(self) -> list[dict]:
+        """네이버 ETF 목록 API 원본 item 목록 (ETN 포함, 응답 순서).
+
+        유니버스 구성·상품 분류·ETF 선정이 같은 목록을 쓰도록 인스턴스당 한 번만 조회한다.
+        실패하면 경고 1건을 남기고, 이후 호출에는 조회 없이 같은 예외를 다시 던진다.
         """
-        r = requests.get(
-            self.ETF_LIST_URL,
-            params={"etfType": 0},
-            headers=self.HEADERS,
-            timeout=10,
-        )
-        r.raise_for_status()
-        items = r.json()["result"]["etfItemList"]
-        items = sorted(items, key=lambda x: x.get(sort_by) or 0, reverse=True)
-        if top_n is not None:
-            items = items[:top_n]
-        return items
+        if self._etf_error is not None:
+            raise self._etf_error
+        if self._etf_items is None:
+            try:
+                r = requests.get(
+                    self.ETF_LIST_URL,
+                    params={"etfType": 0},
+                    headers=self.HEADERS,
+                    timeout=10,
+                )
+                r.raise_for_status()
+                self._etf_items = [
+                    item for item in r.json()["result"]["etfItemList"] if item.get("itemcode")
+                ]
+            except Exception as e:
+                logger.warning(f"ETF 목록 조회 실패, 주식만 사용: {e}")
+                self._etf_error = EtfListUnavailable(f"ETF 목록 조회 실패: {e}")
+                raise self._etf_error from e
+        return self._etf_items
 
     def get_ticker_name(self, ticker: str) -> str:
         info = self._ticker_cache.get(ticker)
         if info:
             return info["name"]
+        # 유니버스 캐시 히트로 종목 목록을 조회하지 않은 실행에서도 ETF 이름은 찾아준다
+        for item in self._etf_items or []:
+            if item["itemcode"] == ticker:
+                return (item.get("itemname") or "").strip() or ticker
         return ticker
 
     def get_market_index(self, market: str, target_date: str) -> dict | None:
@@ -196,7 +226,7 @@ class NaverSource(DailyDataSource):
             return None
 
     def get_market_cap(self, market: str, target_date: str) -> pd.DataFrame:
-        """시가총액 DataFrame 반환 (컬럼: 시가총액, 종목명, 거래량)"""
+        """시가총액 DataFrame 반환 (컬럼: 시가총액, 종목명, 거래량, 거래대금). 거래대금은 ETF 만 채운다."""
         self._crawl_market_sum(market)
         rows = {}
         for ticker, info in self._ticker_cache.items():
@@ -206,6 +236,7 @@ class NaverSource(DailyDataSource):
                 "시가총액": info["market_cap"],  # 원 단위
                 "종목명": info["name"],
                 "거래량": info["volume"],
+                "거래대금": info.get("trading_value"),
             }
         if not rows:
             return pd.DataFrame()
@@ -377,7 +408,7 @@ class NaverSource(DailyDataSource):
         per(null 가능) / eps / roe / frgnHoldRate 를 담는다. KOSPI 945, KOSDAQ 1820 건이
         pageSize=3000 한 페이지에 들어온다 (startIdx 는 offset 이 아니라 0 기반 페이지 번호).
 
-        KOSPI 는 구형 페이지처럼 ETF 가 섞여 있어야 runner 경로(max_etf 30)가 그대로
+        KOSPI 는 구형 페이지처럼 ETF 가 섞여 있어야 runner 경로(ETF 이름·시총 조회)가 그대로
         동작하므로 etfItemList 항목을 함께 합친다 (per/roe 없음, 시총 억→원 변환).
 
         0건이면 RuntimeError 를 던진다. 2026-09-10 구형 페이지 폐쇄 당시 "0종목" 이
@@ -455,12 +486,15 @@ class NaverSource(DailyDataSource):
                         "market": market,
                         "market_cap": float(item.get("marketSum") or 0) * 100_000_000,
                         "volume": int(quant) if quant is not None else None,
+                        "trading_value": _etf_trading_value(item),
                         "per": None,
                         "per_negative": False,
                         "roe": None,
                         "foreign_pct": None,
                     }
                     total += 1
+            except EtfListUnavailable:
+                pass  # 경고는 _get_etf_items 가 이미 남겼다. 주식만 사용한다.
             except Exception as e:
                 logger.warning(f"  [네이버] ETF 목록 합치기 실패, 주식만 사용: {e}")
 

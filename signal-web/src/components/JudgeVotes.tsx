@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ts } from '@/lib/typography';
-import type { MusePick, MuseVotesDetail } from '@/types/muse-results';
+import styles from './JudgeVotes.module.css';
+import { notice } from './judgeNotice';
+import type { DiscussionTurn, MusePick, MuseVotesDetail } from '@/types/muse-results';
 
 type Member = NonNullable<MuseVotesDetail[keyof MuseVotesDetail]>[number];
 const periods = { short: '단기', mid: '중기', long: '장기' };
@@ -15,9 +17,6 @@ const line = '1px solid var(--hairline)';
 const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 } as const;
 const caption = ts('caption', 'var(--muted)');
 
-function nameOf(member: Member) {
-  return 'style' in member ? periods[member.style] + ' · ' + member.name : member.name;
-}
 
 function Avatar({ member }: { member: Member }) {
   return (
@@ -29,10 +28,9 @@ function Avatar({ member }: { member: Member }) {
   );
 }
 
-function Supporters({ members }: { members: Member[] }) {
+function Supporters({ members: supporters }: { members: Member[] }) {
   const id = useId();
   const [active, setActive] = useState<number | null>(null);
-  const supporters = members.filter(m => m.stance === 'for' || m.stance === 'buy');
   const current = active == null ? undefined : supporters[active];
   const open = current != null;
   useEffect(() => {
@@ -49,7 +47,7 @@ function Supporters({ members }: { members: Member[] }) {
     <div style={{ ...row, position: 'relative', margin: '6px 0 12px' }}
       onPointerLeave={event => { if (event.pointerType === 'mouse') setActive(null); }} onBlur={() => setActive(null)}>
       {supporters.map((member, i) => (
-        <button key={i} type="button" aria-label={nameOf(member) + ' · ' + labels[member.stance]}
+        <button key={i} type="button" aria-label={member.name + ' · ' + labels[member.stance]}
           aria-describedby={active === i ? id : undefined}
           onPointerEnter={event => { if (event.pointerType === 'mouse') setActive(i); }}
           onFocus={() => setActive(i)}
@@ -59,7 +57,7 @@ function Supporters({ members }: { members: Member[] }) {
             overflowWrap: 'anywhere', cursor: 'pointer', border: line, borderRadius: 'var(--radius-pill)', maxWidth: '100%',
             background: active === i ? 'var(--hairline)' : 'transparent', padding: '4px 10px 4px 4px',
           }}>
-          <Avatar member={member} /><span>{nameOf(member)}</span>
+          <Avatar member={member} /><span>{member.name}</span>
         </button>
       ))}
       {current && (
@@ -69,90 +67,134 @@ function Supporters({ members }: { members: Member[] }) {
           maxHeight: 'min(16rem, 35vh)', overflowY: 'auto', overflowWrap: 'anywhere',
           maxWidth: '100%', lineHeight: 1.6, boxShadow: '0 4px 14px #0006',
         }}>
-          {nameOf(current)} · {labels[current.stance]}{current.reason && ' — ' + current.reason}
+          {current.name} · {labels[current.stance]}{current.reason && ' — ' + current.reason}
         </div>
       )}
     </div>
   );
 }
 
-function Roster({ title, members, total, judges }: { title: string; total: number; members: Member[]; judges: boolean }) {
+
+function Roster({ title, members, total, judges }: {
+  title: string; total: number; members: Member[]; judges?: boolean;
+}) {
   if (!members.length) return null;
-  const basis = members.length < total
-    ? `일부 명단 ${members.length}/${total}명 기준`
-    : `상세 명단 ${members.length}명 기준`;
-  const stances: Member['stance'][] = judges ? ['buy', 'sell', 'neutral', 'hold'] : ['for', 'against', 'neutral', 'hold'];
-  const counts = stances.map(stance => ({
-    stance, count: members.filter(m => m.stance === stance).length,
-    label: judges && stance === 'hold' ? '보유' : labels[stance],
-  }));
   return (
-    <section style={{ borderTop: line, marginTop: 12, paddingTop: 12 }}>
-      <h3 style={ts('button')}>{title} <span style={caption}>{basis}</span></h3>
-      <div role="img" aria-label={title + ' 투표 분포 ' + counts.map(c => c.label + ' ' + c.count).join(', ') + ' · ' + basis}
-        style={{ display: 'flex', height: 7, borderRadius: 4, overflow: 'hidden', margin: '8px 0' }}>
-        {counts.map(({ stance, count }) => (
-          <span key={stance} style={{ flex: count, background: colors[stance] }} />
+    <section>
+      <h3 className={styles.divider}>{title}
+        {members.length < total && <span style={caption}>일부 명단 {members.length}/{total}명 기준</span>}
+      </h3>
+      <ul style={{ listStyle: 'none' }}>
+        {members.map((member, i) => (
+          <li key={i} style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <Avatar member={member} />
+            <div className={styles.bubble}>
+              <strong>{member.name}</strong>
+              {'style' in member && <span style={caption}> · {periods[member.style]}</span>}
+              <span style={ts('caption', colors[member.stance])}>
+                {' · '}{!judges && member.stance === 'hold' ? '보유' : labels[member.stance]}
+              </span>
+              {member.reason && <p style={{ whiteSpace: 'pre-wrap' }}>{member.reason}</p>}
+            </div>
+          </li>
         ))}
-      </div>
-      <div style={{ ...row, ...caption, gap: 10 }}>
-        {counts.map(({ stance, label, count }) => (
-          <span key={stance}><span style={{ color: colors[stance] }}>●</span> {label} {count}</span>
-        ))}
-      </div>
-      {members.map((member, i) => (
-        <div key={i} style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-          <Avatar member={member} />
-          <div style={{ minWidth: 0 }}>
-            {nameOf(member)}　<span style={ts('caption', colors[member.stance])}>
-              {judges && member.stance === 'hold' ? '보유' : labels[member.stance]}
-            </span>
-            {member.reason && <p style={{
-              ...ts('caption', 'var(--body)'), lineHeight: 1.6, marginTop: 4,
-              padding: '6px 10px', border: line, borderRadius: '2px 12px 12px',
-            }}>{member.reason}</p>}
-          </div>
-        </div>
-      ))}
+      </ul>
     </section>
   );
 }
 
 export default function JudgeVotes({ pick }: { pick: MusePick }) {
   const { expert1_votes: experts, expert2_votes: masters, judges24: votes, votes_detail: detail } = pick;
-  const styles = Object.keys(periods) as (keyof typeof periods)[];
-  const activeStyles = styles.filter(style => masters?.[style] != null);
   const groups = [
+    { title: '전문가 회의', total: 6, members: experts == null ? [] : detail?.expert1 ?? [] },
     {
-      title: '전문가 판정1', total: 6, members: experts == null ? [] : detail?.expert1 ?? [],
-      summary: experts != null ? '　' + experts + '/6' : ' 안건 아님',
+      title: '거장 회의', total: Object.values(masters ?? {}).filter(v => v != null).length * 4,
+      members: detail?.masters?.filter(m => masters?.[m.style] != null) ?? [],
     },
-    {
-      title: '거장', total: activeStyles.length * 4,
-      members: detail?.masters?.filter(member => activeStyles.includes(member.style)) ?? [],
-      summary: masters ? '　' + styles.map(style =>
-        periods[style] + ' ' + (masters[style] == null ? '안건 아님' : masters[style] + '/4')
-      ).join(' · ') : ' 안건 아님',
-    },
-    {
-      title: '판정단', total: 24, members: votes ? detail?.judges24 ?? [] : [], judges: true,
-      summary: votes ? ` 24명　매수 ${votes.buy} · 중립 ${votes.neutral} · 매도 ${votes.sell} · 유보 ${votes.hold}` : ' 안건 아님',
-    },
+    { title: '판정단', total: 24, members: votes ? detail?.judges24 ?? [] : [], judges: true },
   ];
+  const members = groups.flatMap<Member>(group => group.members);
+  // 같은 이름이면 마지막 그룹인 판정단의 매수 의견을 우선 표시한다.
+  const supporters = new Map<string, Member>();
+  for (const member of members) {
+    if (member.stance === 'buy' || member.stance === 'for') supporters.set(member.name.trim(), member);
+  }
+  const noSupport = supporters.size === 0 && votes?.buy === 0 && !experts
+    && !Object.values(masters ?? {}).some(count => (count ?? 0) > 0);
+  const summary = votes
+    ? `매수 ${votes.buy} · 중립 ${votes.neutral} · 매도 ${votes.sell} · 유보 ${votes.hold}`
+    : '안건 아님';
   return (
     <div style={{ ...ts('button', 'var(--body-strong)'), lineHeight: 1.7, minWidth: 0 }}>
-      {groups.map(group => (
-        <div key={group.title}>
-          <p>{group.title}{group.summary}</p>
-          <Supporters members={group.members} />
-        </div>
-      ))}
-      {groups.some(g => g.members.length) && (
-        <details style={{ marginTop: 10 }}>
-          <summary style={{ cursor: 'pointer', color: 'var(--link)', padding: '6px 0' }}>투표 상세</summary>
-          {groups.map(group => <Roster key={group.title} {...group} judges={!!group.judges} />)}
-        </details>
+      <p>판정단 {summary}</p>
+      {noSupport ? <p style={caption}>매수 의견 없음</p> : <Supporters members={[...supporters.values()]} />}
+      {!!members.length && (
+        <ChatDialog button="투표 상세" title={pick.name + ' 투표 상세'} summary={summary}>
+          {groups.map(group => <Roster key={group.title} {...group} />)}
+        </ChatDialog>
       )}
     </div>
+  );
+}
+
+function ChatDialog({ button, title, summary, children }: {
+  button: string; title: string; summary?: string; children: React.ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const messages = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <button type="button" className={styles.action} aria-haspopup="dialog" ref={trigger}
+        onClick={() => {
+          dialog.current?.showModal();
+          if (messages.current) messages.current.scrollTop = 0;
+        }}>{button}</button>
+      <dialog className={styles.dialog} ref={dialog} aria-label={title}
+        onCancel={event => { event.preventDefault(); dialog.current?.close(); }}
+        onClose={() => trigger.current?.focus()}>
+        <header>
+          <div style={{ ...row, justifyContent: 'space-between' }}>
+            <h2 style={ts('title-md')}>{title}</h2>
+            <button className={styles.action} type="button" onClick={() => dialog.current?.close()}>닫기</button>
+          </div>
+          <p style={caption}>{notice}</p>
+          {summary && <p>판정단 {summary}</p>}
+        </header>
+        <div ref={messages} className={styles.messages}>
+          {children}
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+export function JudgeDiscussion({ turns, picks }: { turns: DiscussionTurn[]; picks: MusePick[] }) {
+  const names = new Map(picks.map(pick => [pick.code.toUpperCase(), pick.name]));
+  return (
+    <ChatDialog button="추천 논의" title="AI 추천 논의">
+      {turns.map(({ speaker, role, stance, text, code }, i) => {
+        const stock = code?.toUpperCase();
+        const chair = role === '의장';
+        const final = chair && stance === 'final';
+        const label = stance === 'hold' && (role === '전문가' || role === '거장')
+          ? '보유' : stance && stance !== 'final' ? labels[stance] : null;
+        return (
+          <div key={i} className={styles.turn}>
+            {stock !== turns[i - 1]?.code?.toUpperCase() && (
+              <h3 className={styles.divider}>
+                {stock ? [names.get(stock), stock].filter(Boolean).join(' · ') : '전체 논의'}
+              </h3>
+            )}
+            <div className={[styles.bubble, chair && styles.chair, final && styles.final].filter(Boolean).join(' ')}>
+              <strong>{speaker} · {role}</strong>
+              {chair && <strong> · {final ? '최종 합의' : '진행'}</strong>}
+              {label && <span> · {label}</span>}
+              <p style={{ whiteSpace: 'pre-wrap' }}>{text}</p>
+            </div>
+          </div>
+        );
+      })}
+    </ChatDialog>
   );
 }

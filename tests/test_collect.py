@@ -67,12 +67,12 @@ def _make_mock_client(tickers=("005930", "000660"), with_fundamentals=True):
     return client
 
 
-def test_collect_defaults_to_100_stocks_and_30_etfs():
+def test_collect_defaults_to_200_stocks_and_100_etfs():
     from scripts.collect import CollectConfig
 
     cfg = CollectConfig()
-    assert cfg.max_universe_size == 100
-    assert cfg.max_etf_size == 30
+    assert cfg.max_universe_size == 200
+    assert cfg.max_etf_size == 100
 
 
 def test_collect_keeps_enough_daily_history_for_fng(tmp_path):
@@ -820,11 +820,14 @@ def test_판정_전체를_수집하고_계좌_종목은_시세만_추가한다(t
         "accounts": {"a": {"positions": [{"ticker": "111110"}], "pending_orders": []}},
     }))
     client = _make_mock_client()
-    cfg = CollectConfig(market="ALL", max_universe_size=1, base_tfs=["1D"])
+    client.get_tickers.return_value = ["069500"]
+    cfg = CollectConfig(market="ALL", max_universe_size=1, base_tfs=["1D"], min_etf_volatility_pct=0)
     with patch("scripts.collect.DataClient", return_value=client):
         run_collect(cfg, target_date="20260430")
     manifest = json.loads((cfg.cache_root / "manifest.json").read_text())
     assert manifest["tickers"] == ["005930", "000660"]
     assert "111110" in manifest["tickers_meta"]
-    assert not manifest["include_etf"]
-    client.get_tickers.assert_not_called()
+    # 주식 목록은 판정 파일만 쓰고, ETF 는 별도로 고른다.
+    assert manifest["include_etf"]
+    assert manifest["etf_tickers"] == ["069500"]
+    client.get_tickers.assert_called_once_with("ETF", "20260430")

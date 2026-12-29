@@ -1,3 +1,10 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { merge } from "@/app/market/briefing";
+import styles from "@/app/market/market.module.css";
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import Refresh from '@/app/market/Refresh';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import Markdown from '@/app/market/Markdown';
@@ -5,7 +12,8 @@ import MarketPage from '@/app/market/page';
 import Loading from '@/app/market/loading';
 import JudgePage from '@/app/judge/page';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 afterEach(() => { vi.unstubAllGlobals(); });
 
 it('표와 본문 서식을 React 요소로 렌더링한다', () => {
@@ -44,16 +52,18 @@ it('로딩, 빈 이력, 조회 실패를 구분한다', async () => {
 
 it('최신 본문과 KST 날짜별 이력을 표시한다', async () => {
   const html = await page(Response.json(data));
-  for (const value of ['최신 본문', '중복 뉴스 1건', '장전', '장중', '마감', 'Muse', 'KST', '/market?id=old']) {
+  for (const value of ['최신 본문', '장중', 'KST', '/market?id=new', '/market?date=2026-12-28']) {
     expect(html).toContain(value);
   }
-  expect(html.match(/>2026-12-29<\/h3>/g)).toHaveLength(1);
-  expect(html).toContain('>2026-12-28</h3>');
+  expect(html.match(/>2026-12-29<\/a>/g)).toHaveLength(1);
+  expect(html).not.toContain('Muse');
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('?date=latest'), { cache: 'no-store' });
 });
 
 it('선택한 이력의 본문을 조회한다', async () => {
   const html = await page(Response.json({ ...data, selected: old }), 'old');
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/muse-market?id=old'), { cache: 'no-store' });
+  expect(html).toContain(old.title);
   expect(html).toContain('이전 본문');
   expect(html).not.toContain('최신 본문');
 });
@@ -105,5 +115,147 @@ it('시황 조회가 2초 만에 중단되면 링크 없이 추천 화면을 표
     expect(html).not.toContain('시황 · ');
   } finally {
     timeout.mockRestore();
+  }
+});
+
+it('가장 최근 날짜와 삭제된 원문을 구분한다', async () => {
+  const html = await page(Response.json({ latest: old, history: [old], briefings: [old] }));
+  expect(html).toContain('aria-current="date">2026-12-28');
+  expect(html).toContain('이전 본문');
+  expect(await page(Response.json({ status: 'empty', history: [], selected: null }), 'deleted'))
+    .toMatch(/선택한 브리핑을 찾을 수 없습니다.*30일.*삭제/);
+});
+
+it('12/29 장전 해석 4개와 뉴스 8개, 일정 10개만 합치고 원문을 보존한다', async () => {
+  const news_items = Array.from({ length: 8 }, (_, i) => ({ title: '기사' + i, url: 'https://press.test/' + i }));
+  const body_markdown = [
+    '## 📊 최신 동향', '### 핵심 지표', '|지수|값|', '|---|---|', '|코스피|1|',
+    '### 시장 해석', '- 하나', '- 둘', '- 셋', '- 넷',
+    '### 주요 헤드라인', ...news_items.map(a => '- [' + a.title + '](' + a.url + ')'),
+    '### 다가오는 일정', ...Array.from({ length: 10 }, (_, i) => '- 12/29 일정' + i),
+  ].join('\n');
+  const item = { ...latest, kind: 'premarket', source: 'other-app', news_items, body_markdown };
+  document.body.innerHTML = await page(Response.json({ latest: item, history: [item], briefings: [item] }));
+  const sections = document.querySelectorAll('main section');
+  expect(sections[0].querySelectorAll('li')).toHaveLength(4);
+  expect(sections[1].querySelectorAll('li')).toHaveLength(8);
+  expect(sections[2].querySelectorAll('li')).toHaveLength(10);
+  expect(sections[3].querySelector('details')?.open).toBe(false);
+  expect(document.querySelector('pre')?.textContent).toBe(body_markdown);
+  expect(document.querySelector('main table')).toBeNull();
+  expect(document.querySelector('main')?.textContent).not.toContain('other-app');
+});
+
+it('선택일 앱별 최신 해석, 최초 기사와 시각, 일정 순서와 기타를 표시한다', async () => {
+  const row = (source: string, time: string, body: string) => ({
+    ...latest, source, id: time, generated_at: '2026-12-29T' + time + ':00+09:00',
+    body_markdown: '### 시장 해석\n해석 ' + time + '\n' + body,
+  });
+  const briefings = [
+    row('A', '10:00', '### 주요 뉴스\n- [변경](https://a.test/1)\n- [최초](https://a.test/2)\n- [신규](https://b.test/3)'),
+    row('B', '09:30', '### 특징주\n종목\n### 다가오는 일정\n- 미정\n- 2027/01/02\n- 12/30 15:30'),
+    row('A', '09:00', '### 새 뉴스\n- [최초](https://a.test/1)\n### 다가오는 일정\n- 12/29 23:00\n- 12/29 종일'),
+  ];
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...data, briefings })));
+  document.body.innerHTML = render(await MarketPage({ searchParams: Promise.resolve({ date: '2026-12-29' }) }));
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('?date=2026-12-29'), { cache: 'no-store' });
+  const sections = document.querySelectorAll('main section');
+  expect(Array.from(sections[0].querySelectorAll('details'), d => d.open)).toEqual([true, true, false]);
+  const articles = sections[1].querySelectorAll('li');
+  expect(articles).toHaveLength(2);
+  expect(articles[0].textContent).toMatch(/09:00.*a.test.*최초/);
+  expect(articles[1].textContent).toContain('신규');
+  expect(Array.from(sections[2].querySelectorAll('li'), li => li.textContent))
+    .toEqual(['12/29 종일', '12/29 23:00', '12/30 15:30', '2027/01/02', '미정']);
+  expect(sections[3].textContent).toContain('기타특징주');
+});
+
+it('2분마다 갱신하고 이탈하면 중지한다', () => {
+  vi.useFakeTimers();
+  const root = createRoot(document.createElement('div'));
+  try {
+    flushSync(() => root.render(<Refresh />));
+    vi.advanceTimersByTime(119999);
+    expect(refresh).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    root.unmount();
+    vi.advanceTimersByTime(120000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('본문과 표의 부호 있는 등락률만 강조하고 코드와 날짜는 유지한다', () => {
+  const source = '2026-12-29 2026년 3-5% 10% -42 +12 **+1.25%** `-2%`\n|등락|\n|---|\n|-0.8%|\n|−3%|';
+  document.body.innerHTML = render(<Markdown source={source} />);
+  const spans = Array.from(document.querySelectorAll('span'));
+  expect(spans.map(s => s.textContent)).toEqual(['+1.25%', '-0.8%', '−3%']);
+  expect(spans[0].className).not.toEqual(spans[1].className);
+});
+
+function merged(day: string, body_markdown: string) {
+  return merge([{ ...latest, kind: 'intraday', generated_at: day + 'T09:00:00+09:00',
+    received_at: latest.generated_at, news_items: [], duplicate_news: [], body_markdown }]);
+}
+
+it('펜스 내부의 공백과 제목을 보존하고 바깥 수치만 강조한다', () => {
+  const code = '  +2%\n\n### 주요 뉴스\n- -3%';
+  const { analysis } = merged('2026-12-29', '### 시장 해석\n```txt\n' + code + '\n```\n+4%');
+  document.body.innerHTML = render(<Markdown source={analysis[0].body} />);
+  expect(document.querySelector('pre code')?.textContent).toBe(code);
+  expect(Array.from(document.querySelectorAll('span'), s => s.textContent)).toEqual(['+4%']);
+});
+
+it('삼각형 등락률에 부호와 같은 방향색을 적용한다', () => {
+  document.body.innerHTML = render(<Markdown source="▲1.24% / ▼0.36%" />);
+  expect(Array.from(document.querySelectorAll('span'), s => s.className)).toEqual([styles.up, styles.down]);
+});
+
+function schedule(day: string, ...rows: string[]) {
+  return merged(day, '### 다가오는 일정\n- ' + rows.join('\n- ')).events.map(e => e.highlight);
+}
+
+it('지표 소수는 건너뛰고 실제 날짜만 강조한다', () => {
+  expect(schedule('2026-12-29', '미국 CPI 3.2 예상 (12/30)', '10.5만 명', '발표 (12.31)'))
+    .toEqual([{ label: '12/30', tone: 'soon' }, { label: '12.31', tone: 'soon' }, undefined]);
+});
+
+it('지난달과 작년 말 일정을 기준일 앞에 정렬한다', () => {
+  expect(schedule('2026-12-01', '12/01', '11/30')).toEqual([
+    { label: '11/30', tone: 'past' }, { label: '12/01', tone: 'today' }]);
+  expect(schedule('2027-01-02', '01/02', '12/31')).toEqual([
+    { label: '12/31', tone: 'past' }, { label: '01/02', tone: 'today' }]);
+});
+
+it('연말 기준 전날, 당일, 1~3일 뒤, 4일 뒤 경계를 날짜순으로 구분한다', () => {
+  expect(schedule('2026-12-29', '1/2', '1/1', '12/30', '12/29', '12/28')).toEqual([
+    { label: '12/28', tone: 'past' }, { label: '12/29', tone: 'today' },
+    { label: '12/30', tone: 'soon' }, { label: '1/1', tone: 'soon' }, { label: '1/2', tone: 'later' },
+  ]);
+});
+
+it('링크 없는 뉴스에는 출처 배지를 생략한다', async () => {
+  const item = { ...latest, body_markdown: '### 주요 뉴스\n- 단신\n- [기사명](https://www.example.org)' };
+  document.body.innerHTML = await page(Response.json({ ...data, briefings: [item] }));
+  expect(Array.from(document.getElementsByClassName(styles.source), s => s.textContent)).toEqual(['example.org']);
+  expect(document.querySelector('main li')?.textContent).toContain('단신');
+});
+
+it('공용 등락색은 canvas에서 일반 텍스트 AA 대비를 만족한다', () => {
+  const css = readFileSync('src/app/market/market.module.css', 'utf8');
+  const globals = readFileSync('src/app/globals.css', 'utf8');
+  function luminance(token: string) {
+    const hex = globals.match(new RegExp('--' + token + ':\\s*#([a-f0-9]{6})', 'i'))![1];
+    const [r, g, b] = hex.match(/../g)!.map(pair => {
+      const c = parseInt(pair, 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  for (const [name, token] of [['up', 'gain'], ['down', 'loss']]) {
+    expect(css.replace(/\s/g, '')).toContain('.' + name + '{color:var(--' + token + ');}');
+    expect((luminance(token) + 0.05) / (luminance('canvas') + 0.05)).toBeGreaterThanOrEqual(4.5);
   }
 });

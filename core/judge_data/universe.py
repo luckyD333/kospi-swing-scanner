@@ -19,6 +19,14 @@ MARKETS = ("KOSPI", "KOSDAQ")
 PAGES = range(1, 6)
 TOP_N = 500
 MIN_PRICE = 1000
+# 유형(stockEndType)이 빈 응답에만 쓰는 보조 판정. ETF 이름은 "브랜드 + 공백"으로 시작한다.
+# 공백까지 봐야 BNK금융지주 같은 보통주를 지우지 않는다. 새 브랜드가 나오면 추가한다.
+_ETF_NAME = re.compile(
+    r"(?:KODEX|TIGER|RISE|KBSTAR|ACE|KINDEX|SOL|SMART|PLUS|ARIRANG|HANARO|KIWOOM|KOSEF|히어로즈|TIMEFOLIO|TIME"
+    r"|KoAct|WON|WOORI|1Q|KTOP|FOCUS|TREX|마이티|파워|UNICORN|BNK|HK|ITF|VITA|에셋플러스|마이다스|DAISHIN343"
+    r"|TRUSTON|MASTER|아이엠에셋|IBK|KCGI|더제이|HEUNGKUK)\s|.*(?:ETF|ETN)",
+    re.IGNORECASE,
+)
 DEFINITION = "거래량 상위 500 ∩ 시가총액 상위 500 (KOSPI·KOSDAQ 합산), 우선주·ETF·스팩·1,000원 미만 제외"
 
 
@@ -68,7 +76,9 @@ def parse_ranking_page(response: Any, market: str) -> list[UniverseEntry] | None
 
 
 def exclusion_reason(entry: UniverseEntry) -> str | None:
-    if entry.end_type and entry.end_type.lower() != "stock":
+    end_type = entry.end_type.strip().lower()
+    # 빈 유형을 모두 빼면 응답에서 필드가 사라질 때 유니버스가 통째로 비므로 이름으로 ETF 만 거른다
+    if end_type != "stock" and (end_type or _ETF_NAME.match(entry.name)):
         return "etf"
     # 종목코드가 0 으로 끝나는 '1우'·'우B'·전환우선주까지 이름으로 거른다
     if re.search(r"([0-9]우|우[BC])(\(전환\))?\Z", entry.name) or is_preferred(entry.code, entry.name):

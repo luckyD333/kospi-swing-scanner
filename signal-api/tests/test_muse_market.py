@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 
 import pytest
 from app.main import app
@@ -17,6 +18,12 @@ PAYLOAD = {
 
 @pytest.fixture
 async def client(tmp_path, monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2025, 1, 2, 9, tzinfo=tz)
+
+    monkeypatch.setattr("app.api.muse_market.datetime", Clock)
     monkeypatch.setenv("MUSE_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("MUSE_INGEST_TOKEN", "test")
     async with AsyncClient(
@@ -120,10 +127,10 @@ async def test_history_limit_and_window(client):
             },
         )
         assert response.json()["duplicate_news"] == []
-    old = await client.post(URL, json=PAYLOAD)
+    old = await client.post(URL, json=PAYLOAD | {"generated_at": "2024-12-03T08:59:59+09:00"})
     assert old.json()["status"] == "outside_history"
     history = (await client.get(URL)).json()["history"]
-    assert [row["title"] for row in history] == [str(i) for i in range(100, 0, -1)]
+    assert [row["title"] for row in history] == [str(i) for i in range(100, -1, -1)]
 
 
 @pytest.mark.parametrize("broken", ["{", '{"history":[{}]}'])
@@ -147,3 +154,21 @@ async def test_select_history(client):
     assert data["selected"]["body_markdown"] == PAYLOAD["body_markdown"]
     assert (await client.get(URL, params={"id": "missing"})).json()["selected"] is None
     assert "selected" not in (await client.get(URL)).json()
+
+
+async def test_date_and_expiration(client, tmp_path):
+    first = (await client.post(URL, json=PAYLOAD)).json()
+    path = tmp_path / "muse_market.json"
+    stored = json.loads(path.read_text())
+    stored["history"][0]["generated_at"] = "2024-12-02T09:00:00+09:00"
+    path.write_text(json.dumps(stored))
+    await client.post(URL, json=PAYLOAD)
+    assert len(json.loads(path.read_text())["history"]) == 1
+    assert (await client.get(URL, params={"id": first["id"]})).json()["selected"] is None
+    await client.post(URL, json=PAYLOAD | {"generated_at": "2024-12-03T09:00:00+09:00"})
+    for date, day in [("latest", "2025-01-01"), ("2024-12-03", "2024-12-03")]:
+        data = (await client.get(URL, params={"date": date})).json()
+        assert len(data["history"]) == 2
+        [row] = data["briefings"]
+        assert row["generated_at"].startswith(day)
+        assert row["body_markdown"] == PAYLOAD["body_markdown"]

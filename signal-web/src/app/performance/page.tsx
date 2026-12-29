@@ -11,7 +11,7 @@ export default async function PerformancePage() {
   return (
     <>
       {nav}
-      <MenuRow />
+      <MenuRow current="/performance" />
       <Performance data={data} />
     </>
   );

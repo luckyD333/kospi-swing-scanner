@@ -5,7 +5,16 @@ from datetime import date, timedelta
 import pandas as pd
 import pytest
 
-from core.paper_trading import INITIAL, MUSE, ONE, R3, SIX, advance, initial_state
+from core.paper_trading import (
+    INITIAL,
+    MUSE,
+    ONE,
+    R3,
+    SIX,
+    advance,
+    candidates,
+    initial_state,
+)
 from scripts.paper_trade import run
 
 DAY = "2026-06-01"
@@ -98,10 +107,11 @@ def test_muse():
     picks[-1].update(stop=9200, target=12000)
     stamp = DAY + "T15:40:00+09:00"
     history = [{"generated_at": stamp, "picks": picks}]
-    advance(state, DAY, {}, [], history, None)
+    codes = frozenset("123456")
+    advance(state, DAY, {}, [], history, None, codes)
     a = state["accounts"][MUSE]
     assert [p["rank"] for p in a["pending_orders"]] == [1, 2, 3, 4, 5]
-    advance(state, NEXT, {"1": BAR, "2": BAR}, [], history, None)
+    advance(state, NEXT, {"1": BAR, "2": BAR}, [], history, None, codes)
     assert not a["pending_orders"]
     assert state["consumed_muse_generated_at"] == [stamp]
     first, second = a["positions"]
@@ -109,6 +119,59 @@ def test_muse():
     assert second["stop"] == 9609.6 and second["target"] == 10810.8
     advance(state, "2026-06-04", {"1": BAR, "2": BAR}, [], [], None)
     assert len(a["positions"]) == 2
+
+
+def muse_history(*codes):
+    picks = [{"code": c, "name": "종목", "rank": i} for i, c in enumerate(codes, 1)]
+    return [{"generated_at": DAY + "T10:00:00+09:00", "picks": picks}]
+
+
+def test_muse_orders_only_listed_stocks():
+    """허용 목록 밖(ETF)은 빼고, 빈자리를 6위로 채우지 않으며, 추천은 소비한다."""
+    state = initial_state(DAY)
+    history = muse_history("069500", "000001", "0046a0", "000003", "000004", "000005")
+    codes = frozenset({"000001", "0046A0", "000003", "000004", "000005"})
+    orders = candidates(state, DAY, [], history, codes)[MUSE]
+    assert [o["ticker"] for o in orders] == ["000001", "0046a0", "000003", "000004"]
+    assert state["consumed_muse_generated_at"] == [history[0]["generated_at"]]
+
+
+def test_muse_without_stock_list_is_held_until_list_returns():
+    state = initial_state(DAY)
+    history = muse_history("069500", "000001")
+    orders = candidates(state, DAY, [signal()], history)
+    assert orders[MUSE] == [] and len(orders[ONE]) == 1
+    assert state["consumed_muse_generated_at"] == []
+    orders = candidates(state, NEXT, [], history, frozenset({"000001"}))
+    assert [o["ticker"] for o in orders[MUSE]] == ["000001"]
+
+
+@pytest.mark.parametrize(
+    "screen_day,want", [(DAY, ["000001", "000002"]), ("2026-05-29", []), (None, [])]
+)
+def test_batch_muse_uses_same_day_judge_screen(tmp_path, monkeypatch, screen_day, want):
+    """판정에 실패한 종목(failed)도 주식이므로 허용한다. 파일이 없거나 당일이 아니면 전부 보류한다."""
+    monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
+    (tmp_path / "signals.json").write_text(
+        json.dumps({"target_date": DAY, "signals": [signal()]})
+    )
+    (tmp_path / "muse_results.json").write_text(
+        json.dumps({"history": muse_history("069500", "000001", "000002")})
+    )
+    if screen_day:
+        write_screen(tmp_path, screen_day)
+    assert run(DAY, tmp_path, tmp_path)
+    state = json.loads((tmp_path / "paper_trading.json").read_bytes())
+    orders = {k: [o["ticker"] for o in a["pending_orders"]] for k, a in state["accounts"].items()}
+    assert orders[MUSE] == want and orders[ONE] == ["000001"]
+    assert bool(state["consumed_muse_generated_at"]) == bool(want)
+
+
+def write_screen(path, day):
+    (path / "judge_screen.json").write_text(json.dumps({
+        "generated_at": day + "T16:00:00+09:00",
+        "stocks": [{"code": "000001"}], "failed": [{"code": "000002"}],
+    }))
 
 
 def test_batch(tmp_path, monkeypatch):
@@ -136,6 +199,7 @@ def test_batch(tmp_path, monkeypatch):
         "generated_at": DAY + "T15:40:00+09:00",
         "picks": [{"code": "000001", "name": "종목", "rank": 1}],
     }]}))
+    write_screen(tmp_path, DAY)
     assert execute(DAY)
     assert json.loads(path.read_bytes())["accounts"][MUSE]["pending_orders"][0]["ticker"] == "000001"
     original = path.read_bytes()

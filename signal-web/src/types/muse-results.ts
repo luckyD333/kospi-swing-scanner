@@ -14,6 +14,14 @@ export interface MuseVotesDetail {
   judges24?: Vote<JudgeStance>[] | null;
 }
 
+export interface DiscussionTurn {
+  speaker: string;
+  role: '전문가' | '거장' | '판정단' | '의장';
+  stance?: ExpertVote['stance'] | JudgeStance | 'final' | null;
+  text: string;
+  code?: string | null;
+}
+
 export interface MusePick {
   rank: number;
   code: string;
@@ -45,6 +53,6 @@ export interface MuseSummary<T = Pick<MusePick, 'rank' | 'code' | 'name' | 'pric
 
 export interface MuseResultsResponse {
   status: 'ok' | 'empty';
-  latest: (MuseSummary<MusePick> & { schema_version: string; source: string }) | null;
+  latest: (MuseSummary<MusePick> & { schema_version: string; source: string; discussion?: DiscussionTurn[] }) | null;
   history: MuseSummary[];
 }

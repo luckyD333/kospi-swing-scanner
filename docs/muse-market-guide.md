@@ -19,9 +19,9 @@ Muse(주식 판정단)와 같은 포맷을 쓰며, 어느 쪽에서 보내도 �
   "source": "other-app",
   "kind": "premarket",
   "title": "12/29(화) 장전 시황·일정 브리핑",
-  "body_markdown": "## 📊 12/29(화) 장전 시황·일정 브리핑\n...",
+  "body_markdown": "### 시장 해석\n장전 관망세\n\n### 주요 뉴스\n- [헤드라인 제목](https://example.org/articles/123) — 한 줄 요약\n\n### 다가오는 일정\n- 12/29 15:00 발표",
   "news_items": [
-    {"title": "헤드라인 제목", "url": "https://example.org/news"}
+    {"title": "헤드라인 제목", "url": "https://example.org/articles/123"}
   ]
 }
 ```
@@ -55,8 +55,8 @@ Muse(주식 판정단)와 같은 포맷을 쓰며, 어느 쪽에서 보내도 �
   "source": "other-app",
   "kind": "intraday",
   "title": "11시 장중 업데이트",
-  "body_markdown": "### 새 뉴스\n- [헤드라인](https://example.org/news) — 한 줄 요약\n\n### 지수\n- 코스피 0,000 (+0.0%)",
-  "news_items": [{"title": "헤드라인", "url": "https://example.org/news"}]
+  "body_markdown": "### 주요 뉴스\n- [헤드라인](https://example.org/articles/456) — 한 줄 요약\n\n### 시장 해석\n오전 상승세 지속\n\n### 다가오는 일정\n- 12/29 15:00 발표",
+  "news_items": [{"title": "헤드라인", "url": "https://example.org/articles/456"}]
 }
 ```
 
@@ -69,3 +69,14 @@ Muse(주식 판정단)와 같은 포맷을 쓰며, 어느 쪽에서 보내도 �
 같은 요청을 다시 보내면 별도 브리핑으로 처리하므로 중복 표시만 보고 재전송하지 않는다.
 
 오류 처리와 조회 형식은 [API 문서](muse-market-api.md)를 참고한다.
+
+## 날짜별 브리핑 작성
+
+공통 소제목은 `### 시장 해석`, `### 주요 뉴스`, `### 다가오는 일정`을 쓴다.
+뉴스는 한 줄에 한 건씩 `- [기사 제목](https://example.org/articles/123) — 요약` 형식으로 작성한다.
+본문 링크와 `news_items`에 동일한 제목과 **개별 기사 주소**를 사용한다. 언론사 홈이나 목록 주소를 공유하면 서로 다른 뉴스도 한 건으로 표시된다.
+일정은 한 줄에 하나씩 KST로 적고 연도가 바뀌면 연도도 쓴다(예시 `- 2027/01/02 15:30 행사`).
+기존 형식도 수신하며 핵심 지표 표를 포함한 원문은 보존한다.
+
+`generated_at` 기준 최근 30일 전송분을 건수 제한 없이 조회할 수 있다.
+30일을 초과한 전송은 `outside_history`로 저장하지 않으며 기존 만료분은 새 브리핑 저장 시 파일에서 삭제한다.

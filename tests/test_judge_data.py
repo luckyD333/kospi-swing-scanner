@@ -121,6 +121,12 @@ def test_universe_requires_both_rankings() -> None:
     ({"price": 999}, "low_price"),
     ({"price": 1000}, None),
     ({"end_type": ""}, None),
+    ({"code": "069500", "name": "KODEX 200", "end_type": ""}, "etf"),
+    ({"name": "TIGER 미국S&P500", "end_type": " "}, "etf"),
+    ({"name": "신한 레버리지 WTI원유 선물 ETN(H)", "end_type": ""}, "etf"),
+    ({"code": "138930", "name": "BNK금융지주", "end_type": ""}, None),
+    ({"code": "010120", "name": "LS ELECTRIC", "end_type": ""}, None),
+    ({"name": "KODEX 이름의 주식", "end_type": "stock"}, None),  # 유형이 있으면 이름을 보지 않는다
     ({"code": "006800", "name": "미래에셋대우"}, None),  # '우' 로 끝나는 보통주
 ])
 def test_exclusion_rules(overrides: dict, reason: str | None) -> None:
@@ -128,6 +134,17 @@ def test_exclusion_rules(overrides: dict, reason: str | None) -> None:
     universe = select_universe(rows, rows)
     assert {k for k, v in universe.excluded.items() if v} == ({reason} if reason else set())
     assert len(universe.entries) == (0 if reason else 1)
+
+
+def test_missing_end_type_field_keeps_stocks_and_drops_etf() -> None:
+    """응답에서 stockEndType 이 통째로 사라져도 유니버스가 비지 않는다."""
+    stocks = [ranking_row(CODE, "가나"), ranking_row("069500", "KODEX 200"), ranking_row("005930", "삼성전자")]
+    for row in stocks:
+        del row["stockEndType"]
+    with ThreadPoolExecutor(2) as executor:
+        universe = fetch_universe(FakeNaver(stocks), executor)
+    assert {e.code for e in universe.entries} == {CODE, "005930"}
+    assert universe.excluded["etf"] == 1
 
 
 def test_ranking_page_parsing() -> None:

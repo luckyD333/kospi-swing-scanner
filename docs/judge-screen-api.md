@@ -51,7 +51,7 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
 | `count` | int | 제외 규칙까지 적용한 종목 수. `stocks`와 `failed` 길이의 합과 같다 |
 | `intersection_count` | int | 제외 규칙 적용 전 교집합 종목 수 |
 | `excluded_count` | int | 제외된 종목 수 (`intersection_count - count`) |
-| `excluded` | object | 사유별 제외 수: `etf`(주식이 아닌 상품 전체), `preferred`, `spac`, `low_price`(1,000원 미만). 한 종목은 이 순서에서 처음 걸린 사유로만 센다 |
+| `excluded` | object | 사유별 제외 수: `etf`(주식이 아닌 상품 전체. 응답의 종목 유형이 비면 ETF 브랜드 이름으로 판정), `preferred`, `spac`, `low_price`(1,000원 미만). 한 종목은 이 순서에서 처음 걸린 사유로만 센다 |
 | `partial` | bool | `true`면 순위 페이지 일부가 실패해 순위와 종목 구성이 평소와 다를 수 있다 |
 
 ### algorithms 항목

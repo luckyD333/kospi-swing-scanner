@@ -104,6 +104,20 @@ class VotesDetail(_StrictModel):
         return masters
 
 
+class DiscussionTurn(_StrictModel):
+    speaker: ShortText = Field(pattern=r"\S")
+    role: Literal["전문가", "거장", "판정단", "의장"]
+    stance: Literal["for", "against", "neutral", "hold", "buy", "sell", "final"] | None = None
+    text: LongText = Field(pattern=r"\S")
+    code: Annotated[str, Field(pattern=r"^[0-9A-Za-z]{6}$")] | None = None
+
+    @model_validator(mode="after")
+    def check_final(self) -> DiscussionTurn:
+        if self.stance == "final" and self.role != "의장":
+            raise ValueError("최종 선정은 의장만 표시할 수 있습니다")
+        return self
+
+
 class MusePick(_StrictModel):
     rank: int = Field(ge=1)
     code: str = Field(pattern=r"^[0-9A-Za-z]{6}$")
@@ -131,6 +145,7 @@ class MuseResultsPayload(_StrictModel):
     source: str = "muse"
     generated_at: IsoDateTimeStr
     market_summary: LongText = ""
+    discussion: list[DiscussionTurn] = Field(default_factory=list, max_length=500)
     picks: list[MusePick] = Field(min_length=1, max_length=10)
 
     @field_validator("picks")

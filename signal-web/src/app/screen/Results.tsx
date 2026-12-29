@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { formatChange, formatPrice } from '@/lib/judge';
 import { compareStocks, readableText, type SortKey } from '@/lib/judge-screen';
 import { ts } from '@/lib/typography';
@@ -94,7 +94,20 @@ export function StockRow({ stock: s, ids, labels, expanded, toggle }: Tags & {
 
 export default function Results({ stocks, ids, labels, unknownCount }: Tags & { stocks: ScreenStock[]; unknownCount: number }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [atEnd, setAtEnd] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'score', desc: true });
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  function syncAtEnd() {
+    const el = scrollRef.current;
+    if (el) setAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 1);
+  }
+
+  useLayoutEffect(() => {
+    syncAtEnd();
+    window.addEventListener('resize', syncAtEnd);
+    return () => window.removeEventListener('resize', syncAtEnd);
+  }, [stocks]);
 
   function header(key: SortKey, title: string) {
     const active = key === sort.key;
@@ -109,21 +122,24 @@ export default function Results({ stocks, ids, labels, unknownCount }: Tags & { 
     <section>
       <h2 aria-live="polite" style={ts('title-md')}>결과 {stocks.length}종목</h2>
       {!stocks.length ? <p>선택한 조건을 충족하는 종목이 없습니다. 확인 불가로 제외된 종목은 {unknownCount}개입니다.</p> :
-        <div className={styles.scroll}>
-          <table aria-label="스크리너 결과">
-            <thead><tr>
-              <th>종목 / 코드</th>{header('price', '현재가')}{header('pct_change', '등락률')}
-              {header('score', '점수')}<th>단계</th><th>판정</th><th>충족 알고리즘</th>
-              {header('votes24', '판정단 24 · 매수')}{header('masters', '거장 12 · 매수')}
-              <th>매매 계획</th>
-            </tr></thead>
-            <tbody>
-              {[...stocks].sort(compareStocks(sort.key, sort.desc)).map(s =>
-                <StockRow key={s.code} stock={s} ids={ids} labels={labels} expanded={open === s.code}
-                  toggle={() => setOpen(open === s.code ? null : s.code)} />)}
-            </tbody>
-          </table>
-        </div>}
+        <>
+          <p className={styles.hint}>옆으로 밀어 보기</p>
+          <div ref={scrollRef} className={styles.scroll} data-at-end={atEnd} onScroll={syncAtEnd}>
+            <table aria-label="스크리너 결과">
+              <thead><tr>
+                <th>종목 / 코드</th>{header('price', '현재가')}{header('pct_change', '등락률')}
+                {header('score', '점수')}<th>단계</th><th>판정</th><th>충족 알고리즘</th>
+                {header('votes24', '판정단 24 · 매수')}{header('masters', '거장 12 · 매수')}
+                <th>매매 계획</th>
+              </tr></thead>
+              <tbody>
+                {[...stocks].sort(compareStocks(sort.key, sort.desc)).map(s =>
+                  <StockRow key={s.code} stock={s} ids={ids} labels={labels} expanded={open === s.code}
+                    toggle={() => setOpen(open === s.code ? null : s.code)} />)}
+              </tbody>
+            </table>
+          </div>
+        </>}
     </section>
   );
 }

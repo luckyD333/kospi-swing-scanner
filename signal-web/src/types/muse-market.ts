@@ -9,7 +9,7 @@ export interface MarketSummary {
 
 type News = { title: string; url: string };
 
-interface Briefing extends MarketSummary {
+export interface Briefing extends MarketSummary {
   body_markdown: string;
   news_items: News[];
   duplicate_news: News[];
@@ -18,6 +18,7 @@ interface Briefing extends MarketSummary {
 export interface MuseMarketResponse {
   status: 'ok' | 'empty';
   latest: Briefing | null;
+  briefings?: Briefing[];
   selected?: Briefing | null;
   history: MarketSummary[];
 }

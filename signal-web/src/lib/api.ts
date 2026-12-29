@@ -44,8 +44,8 @@ export async function fetchJudgeScreen(): Promise<JudgeScreenResponse> {
   return res.json() as Promise<JudgeScreenResponse>;
 }
 
-export async function fetchMuseMarket(id?: string, signal?: AbortSignal): Promise<MuseMarketResponse> {
-  const query = id ? `?id=${encodeURIComponent(id)}` : '';
+export async function fetchMuseMarket(id?: string, signal?: AbortSignal, date?: string): Promise<MuseMarketResponse> {
+  const query = id ? `?id=${encodeURIComponent(id)}` : date ? `?date=${encodeURIComponent(date)}` : '';
   const res = await fetch(`${API_BASE_URL}/api/muse-market${query}`, { cache: 'no-store', signal });
   if (!res.ok) throw new Error(`API ${res.status}: /api/muse-market`);
   return res.json();

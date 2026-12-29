@@ -15,9 +15,10 @@ core/runner.py — 멀티 전략 + 멀티 타임프레임 스캔 오케스트레
 """
 from __future__ import annotations
 
+import json
 import logging
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ import pandas as pd
 
 from .cache.ohlcv_disk import OhlcvDiskCache
 from .cache.resampler import resample_to
+from .cache.universe_cache import UniverseCache
 from .data_fetch import DataClient, OhlcvCache
 from .data_sources.naver import naver_detail_url
 from .dates import latest_business_day
@@ -39,7 +41,7 @@ from .decision.product_type import ProductType, is_inverse_product_name
 from .decision.tradability_filter import enrich_metadata as _enrich_tradability
 from .judge_screen_file import load_judge_screen
 from .strategy_base import Candidate, ScanContext, Strategy
-from .universe import UniverseFilter, build_universe, from_judge_screen
+from .universe import UniverseFilter, UniverseResult, build_universe, from_judge_screen
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +79,60 @@ def _drop_inverse_for_trend(
     return [c for c in candidates if not is_inverse_product_name(c.name)]
 
 
+def _load_collected_etfs(
+    cache_root: Path | None, target_date: str,
+) -> tuple[dict[str, str] | None, bool]:
+    """collect.py 의 ETF 선정 결과: (ticker → 종목명 (거래대금 순), 수집 때 목록 조회 실패 여부).
+
+    빈 dict 는 "수집 때 고른 ETF 가 없다"는 뜻이라 주식만 스캔한다. 목록 자체를 알 수 없으면
+    (캐시 없음, 기준일이 다른 수집 결과) None 을 돌려주고 스캔이 같은 기준으로 직접 고른다.
+    종목명은 수집이 함께 저장한 유니버스 캐시(.cache/universe)에서 찾고, 없으면 빈 문자열이다.
+    """
+    if cache_root is None:
+        return None, False
+    try:
+        manifest = json.loads((Path(cache_root) / "manifest.json").read_text(encoding="utf-8"))
+        if manifest.get("target_date") != target_date:
+            return None, False
+        market = manifest["market"]  # ETF 목록은 시장과 무관하다. 이름은 수집이 저장한 시장 파일에서 찾는다
+        tickers = list(manifest["etf_tickers"])
+        list_failed = bool(manifest.get("etf_list_failed"))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        logger.debug(f"수집 ETF 목록 로드 실패: {e}")
+        return None, False
+    names: dict[str, str] = {}
+    try:
+        cached = UniverseCache(cache_root).load(market, target_date) or {}
+        names = cached.get("name_lookup") or {}
+    except (OSError, ValueError, AttributeError) as e:
+        logger.debug(f"ETF 종목명 로드 실패: {e}")
+    return {ticker: names.get(ticker, "") for ticker in tickers}, list_failed
+
+
+def _scan_by_pool(
+    strat: Strategy, ctx: ScanContext, top_n: int, etfs: frozenset[str],
+) -> list[Candidate]:
+    """주식과 ETF 를 따로 스캔해 합친다.
+
+    전략은 후보 전체의 점수 분포로 손절·목표를 정하고 상위 top_n 만 남긴다. 한 번에 스캔하면
+    ETF 때문에 주식 신호와 가격이 달라지므로 나눠서 부른다. 핵심 조합은 판정 결과(주식)만 쓴다.
+    """
+    if not etfs:
+        return strat.scan(ctx, top_n)
+    stock_ctx = replace(ctx, universe=tuple(t for t in ctx.universe if t not in etfs))
+    candidates = list(strat.scan(stock_ctx, top_n))
+    if strat.name.startswith("strategy_core"):
+        return candidates
+    trend = strat.name.startswith(_INVERSE_EXCLUDED_FAMILIES)
+    etf_universe = tuple(
+        t for t in ctx.universe
+        if t in etfs and not (trend and is_inverse_product_name(ctx.names.get(t, "")))
+    )
+    if etf_universe:
+        candidates += strat.scan(replace(ctx, universe=etf_universe), top_n)
+    return candidates
+
+
 def _none_if_nan(value):
     """pandas NaN을 JSON 호환 None으로 정규화. 일반 값은 그대로 통과."""
     if value is None:
@@ -107,6 +163,10 @@ def _realized_volatility_pct(df: pd.DataFrame | None) -> float | None:
     return float(returns.std(ddof=0) * 100)
 
 
+# 판정 파일이 없어 기존 유니버스로 폴백할 때의 주식 상한 (거래량 상위 N)
+_FALLBACK_UNIVERSE_SIZE = 100
+
+
 @dataclass
 class RunnerConfig:
     """Runner 실행 설정."""
@@ -116,8 +176,9 @@ class RunnerConfig:
     min_daily_volume: int = 100_000
     lookback_days: int = 600  # 1W 전략 80봉 = 약 560 캘린더일
     top_n: int = 20
-    max_universe_size: int = 100
-    max_etf_size: int = 30
+    # 판정 목록은 자르지 않는다. 판정 파일이 없는 단일 시장 폴백에만 적용한다 (None 이면 _FALLBACK_UNIVERSE_SIZE)
+    max_universe_size: int | None = None
+    max_etf_size: int = 100
     min_etf_volatility_pct: float = 0.5
     timeframes: list[str] = field(default_factory=lambda: ["1D"])
     cache_root: Path | None = None  # 주어지면 .cache/ohlcv/ 디스크 영속
@@ -206,12 +267,18 @@ class ScanRunner:
             screen = load_judge_screen(self.config.judge_screen_path, target_date=target_date, allow_previous=True)
             if screen is None:
                 raise RuntimeError("500∩500 판정 유니버스 없음")
+        collected_etfs, etf_list_failed = _load_collected_etfs(self.config.cache_root, target_date)
+        if etf_list_failed:
+            self.client.skip_etf_list("수집 때 조회 실패")
+        max_stocks = self.config.max_universe_size or _FALLBACK_UNIVERSE_SIZE
         if screen:
             univ = from_judge_screen(screen)
             for market in ("KOSPI", "KOSDAQ"):
                 caps = self.client.get_market_cap(market, target_date)
                 if "시가총액" in caps:
                     univ.cap_lookup.update(caps["시가총액"].to_dict())
+            # 판정 목록에는 ETF 가 없으므로 수집 때 고른 ETF 를 별도로 더한다.
+            self._add_etfs(univ, target_date, collected_etfs)
         else:
             logger.warning("판정 유니버스 없음 → 단일 시장 폴백")
             univ = build_universe(
@@ -222,8 +289,9 @@ class ScanRunner:
                     max_market_cap_bil=self.config.max_market_cap_bil,
                     min_daily_volume=self.config.min_daily_volume,
                     market=self.config.market,
-                    max_universe_size=self.config.max_universe_size,
+                    max_universe_size=max_stocks,
                     max_etf_size=self.config.max_etf_size,
+                    etf_names=collected_etfs,
                 ),
             )
         logger.info(f"📊 유니버스: {len(univ.tickers)}종목")
@@ -241,7 +309,7 @@ class ScanRunner:
         funnel: dict[str, Any] = {
             "universe_size": len(univ.tickers),
             "pre_cap_limit_size": univ.pre_cap_limit_size,
-            "universe_cap_limit": 500 if screen else self.config.max_universe_size or 0,
+            "universe_cap_limit": 500 if screen else max_stocks,
             "fetch_success": 0,
             "fetch_failed": 0,
             "short_bars": 0,
@@ -334,13 +402,18 @@ class ScanRunner:
 
         # 3b-2) ATR% universe 분포 — holding_recommender modifier 입력
         # (holding feature spec: warm-percolating-cosmos.md)
-        atr_distribution: dict[str, float] = {}
+        # ETF 가 섞이면 주식의 변동성 구간이 바뀌므로 분포를 따로 만든다
+        etfs = frozenset(
+            t for t in univ.tickers if univ.product_type_lookup.get(t) == ProductType.ETF
+        )
+        stock_atr: dict[str, float] = {}
+        etf_atr: dict[str, float] = {}
         for ticker, df_1d in ohlcv_1d.items():
             if not {"high", "low", "close"}.issubset(df_1d.columns):
                 continue
             pct = compute_atr_pct(df_1d, period=14)
             if not pd.isna(pct):
-                atr_distribution[ticker] = pct
+                (etf_atr if ticker in etfs else stock_atr)[ticker] = pct
 
         # 3c) ScanContext 1회 생성 (모든 TF 포함)
         legacy_ohlcv = ohlcv_by_tf.get("1D", {})
@@ -388,7 +461,7 @@ class ScanRunner:
         for strat in strategies:
             tf = getattr(strat, "timeframe", "1D")
             try:
-                candidates = strat.scan(ctx, self.config.top_n)
+                candidates = _scan_by_pool(strat, ctx, self.config.top_n, etfs)
                 # 펀더멘털 사후 주입 — 전략 코드 무수정 원칙 (CLAUDE.md).
                 # 전략은 metadata에 자체 키를 넣을 수 있고 보존된다 (update 만 함).
                 for cand in candidates:
@@ -418,6 +491,7 @@ class ScanRunner:
                     cand.metadata["per_ticker_regime"] = per_ticker_regime.get(
                         cand.ticker, "MIXED",
                     )
+                    atr_distribution = etf_atr if cand.ticker in etfs else stock_atr
                     cand.metadata["atr_bucket"] = bucket_atr(
                         atr_distribution.get(cand.ticker), atr_distribution,
                     )
@@ -432,17 +506,27 @@ class ScanRunner:
                     result.candidates_by_strategy[strat.name] = candidates
                 logger.info(f"✅ {strat.name}/{tf}: 후보 {len(candidates)}개")
 
-                # fallback: 0개면 완화 버전 순차 시도
-                if not candidates and fallbacks and strat.name in fallbacks:
+                # fallback: 주식 후보가 0개면 완화 버전 순차 시도. ETF 후보만 있어도 주식은 다시 찾는다.
+                # ETF 후보를 이미 찾았으면 완화 버전은 주식만 스캔한다 (같은 ETF 중복 신호 방지).
+                etf_found = any(c.ticker in etfs for c in candidates)
+                stock_found = any(c.ticker not in etfs for c in candidates)
+                if not stock_found and fallbacks and strat.name in fallbacks:
+                    stock_ctx = replace(ctx, universe=tuple(t for t in ctx.universe if t not in etfs))
                     for fb_strat in fallbacks[strat.name]:
                         fb_tf = getattr(fb_strat, "timeframe", "1D")
                         try:
-                            fb_candidates = fb_strat.scan(ctx, self.config.top_n)
+                            fb_candidates = (
+                                list(fb_strat.scan(stock_ctx, self.config.top_n)) if etf_found
+                                else _scan_by_pool(fb_strat, ctx, self.config.top_n, etfs)
+                            )
                             for cand in fb_candidates:
                                 cand.metadata.update(fundamentals_lookup.get(cand.ticker, {
                                     "per": None, "roe": None, "foreign_pct": None,
                                     "naver_url": naver_detail_url(cand.ticker),
                                 }))
+                                # ETF 표시가 없으면 가상 계좌가 주식으로 오인한다
+                                if cand.ticker in etfs:
+                                    cand.metadata["product_type"] = ProductType.ETF.value
                                 _fb_ohlcv_1d = ohlcv_by_tf.get("1D", {}).get(cand.ticker)
                                 _enrich_tradability(cand, _fb_ohlcv_1d)
                                 cand.metadata["momentum_3m"] = _compute_momentum_3m(_fb_ohlcv_1d)
@@ -453,6 +537,7 @@ class ScanRunner:
                                 cand.metadata["per_ticker_regime"] = per_ticker_regime.get(
                                     cand.ticker, "MIXED",
                                 )
+                                atr_distribution = etf_atr if cand.ticker in etfs else stock_atr
                                 cand.metadata["atr_bucket"] = bucket_atr(
                                     atr_distribution.get(cand.ticker), atr_distribution,
                                 )
@@ -463,7 +548,8 @@ class ScanRunner:
                             if fb_tf == "1D":
                                 result.candidates_by_strategy[fb_strat.name] = fb_candidates
                             logger.info(f"  ↳ fallback {fb_strat.name}/{fb_tf}: 후보 {len(fb_candidates)}개")
-                            if fb_candidates:
+                            etf_found = etf_found or any(c.ticker in etfs for c in fb_candidates)
+                            if any(c.ticker not in etfs for c in fb_candidates):
                                 break
                         except Exception as e:
                             logger.exception(f"❌ fallback {fb_strat.name}/{fb_tf} 실패")
@@ -473,6 +559,38 @@ class ScanRunner:
                 result.errors[strat.name] = str(e)
 
         return result
+
+    def _add_etfs(
+        self, univ: UniverseResult, target_date: str, collected_etfs: dict[str, str] | None,
+    ) -> None:
+        """판정 주식 목록에 ETF 를 더한다. 실패해도 주식 스캔은 계속한다."""
+        if self.config.max_etf_size <= 0:
+            return
+        try:
+            # 네이버 ETF 는 KOSPI 목록에 합쳐져 있다. 빈 allowed_codes 로 주식을 모두 뺀다.
+            etfs = build_universe(
+                self.client,
+                target_date,
+                UniverseFilter(
+                    market="KOSPI",
+                    max_etf_size=self.config.max_etf_size,
+                    allowed_codes=frozenset(),
+                    etf_names=collected_etfs,
+                ),
+            )
+        except Exception as e:  # noqa: BLE001 - 외부 조회·파싱 오류 종류와 무관하게 주식 스캔은 계속한다
+            logger.warning(f"ETF 유니버스 구성 실패, 주식만 스캔: {e}")
+            return
+        known = set(univ.tickers)
+        for ticker in etfs.tickers:
+            if ticker in known:
+                continue
+            univ.tickers.append(ticker)
+            univ.name_lookup[ticker] = etfs.name_lookup.get(ticker, ticker)
+            univ.product_type_lookup[ticker] = ProductType.ETF
+            if ticker in etfs.cap_lookup:
+                univ.cap_lookup[ticker] = etfs.cap_lookup[ticker]
+        univ.pre_cap_limit_size += etfs.pre_cap_limit_size
 
     def _collect_fundamentals(
         self, tickers: list[str], target_date: str, market: str,

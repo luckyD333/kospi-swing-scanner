@@ -88,12 +88,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="DEBUG 로그 출력",
     )
     parser.add_argument(
-        "--max-universe", type=int, default=100,
-        help="일반 주식 거래량 상위 N개로 유니버스 제한",
+        "--max-universe", type=int, default=None,
+        help="판정 파일이 없는 단일 시장 스캔에서 주식 거래량 상위 N개로 제한 (기본: 100). 판정 목록은 자르지 않는다",
     )
     parser.add_argument(
-        "--max-etf", type=int, default=30,
-        help="ETF 거래량 상위 N개로 유니버스 제한. 0이면 제외",
+        "--max-etf", type=int, default=100,
+        help="ETF 최대 N개. 수집 때 고른 목록(거래대금 상위)을 그대로 쓴다. 0이면 제외",
     )
     parser.add_argument(
         "--min-etf-volatility-pct", type=float, default=0.5,
@@ -539,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.interview:
         return _run_interview(args)
 
-    # max-universe: 음수 가드
+    # max-universe: 0·음수는 기본 동작으로 정규화
     cap_limit = args.max_universe if args.max_universe and args.max_universe > 0 else None
 
     req_timeframes = args.timeframes or None
@@ -570,7 +570,7 @@ def main(argv: list[str] | None = None) -> int:
             min_daily_volume=args.min_volume,
             lookback_days=args.lookback_days,
             top_n=args.top,
-            max_universe_size=cap_limit or 100,
+            max_universe_size=cap_limit,
             max_etf_size=max(args.max_etf, 0),
             min_etf_volatility_pct=args.min_etf_volatility_pct,
             timeframes=runner_timeframes,

@@ -96,7 +96,7 @@ export default function FearGreedGauge({ data }: Props) {
     <>
       <button popoverTarget={id} style={ts('caption')}>
         F&amp;G <strong style={{ color }}>{data.score}</strong>
-        <span className="topnav-greed" style={{ color }}>{data.label}</span>
+        <span className="topnav-greed" style={{ color }}>{LABEL_KO[data.label]}</span>
         <span aria-hidden="true">▾</span>
       </button>
       <div id={id} popover="auto" className="market-info">

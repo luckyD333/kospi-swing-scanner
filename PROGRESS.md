@@ -30,3 +30,20 @@
 - W1 `a138ee0`: POST/GET /api/muse-market, 이력 100건, dedup duplicate_news 메타 기록, docs/muse-market-api.md·guide.md. signal-api 163 passed.
 - W2 `7a120ba`: /market 페이지(날짜 그룹 이력, 배지, 자체 마크다운 렌더러 HTML 차단), MenuRow 시황, /judge 상단 링크. vitest 124, tsc, build 통과.
 - 작성·검토 모두 Codex(Claude 한도 소진, 검토 새 세션). push·병합·배포 미실행.
+
+## v8 PR1~PR5 (2026-12-29)
+- PR1 표시 개선, PR2 ETF 스캔, PR3 AI 추천 이름표·채팅·보유정보 정리 준비, PR4 시황 합치기·30일 보관, PR5 논의 대화 턴 완료. 브랜치 feat/spec-pr1-pr4, push·배포·데이터 정리 실행은 부모 처리.
+- ETF mock 측정: 206개 기준 최대 4.9분(요청당 200ms 가정), 운영 실측은 docs/intraday_measurement.md 명령으로.
+
+## origin/main 병합 충돌 해결 (2026-12-29)
+- 충돌 42건을 스냅샷 커밋 09721f8(로컬 ccce7c7과 같은 내용) 기준 3-way로 해결했다. PR1~PR5와 main 신규 4커밋(500∩500 공통 적용, 16:10 배치, F&G 추세·5일 평균, 타 사이트 지수)을 모두 유지한다. 주식은 판정 목록 전체를 쓰고 ETF는 `--market ALL`에서도 별도로 더하며, 시장 지표는 주식만으로 계산한다. 전략 2~5는 삭제 상태다. 해결 파일은 stage만 했고 커밋·push·배포는 하지 않았다.
+
+## 2026-12-29 시황 페이지 색상
+
+/market 전용 CSS로 네 섹션 제목, 날짜 선택·hover·focus, 뉴스 출처와 종류 배지, 브리핑 기준 일정 날짜를 구분했다. 본문과 표의 부호 있는 등락률을 상승 빨강·하락 파랑으로 표시하고 날짜·범위·코드 오탐 방지 테스트를 추가했다. WCAG 상대 휘도로 색상 대비를 확인했고 signal-web의 npm test 164개, npx tsc --noEmit, npm run build가 통과했다. Chromium에서 mock 데이터로 1440px와 390px 화면을 확인하고 ~/workspace/stock-judge/spec-pr/에 market-color-1440.png와 market-color-390.png를 저장했다.
+
+### 2026-12-29 /market 색상 검토 후속 수정
+
+코드 펜스 안의 원문을 보존하고 ▲·▼ 등락률에 공용 --gain·--loss를 적용했다. --canvas 대비는 각각 5.10:1, 5.38:1로 AA를 충족한다. 링크 없는 뉴스는 출처 배지를 생략한다. 연도 없는 점 표기는 괄호 또는 일 접미사가 있을 때만 날짜로 인식하고, 기준일과 가장 가까운 연도의 날짜로 정렬과 색상을 함께 결정한다.
+
+회귀 테스트 7건에 지난달·연말연초 정렬과 일정 4구분 경계를 포함했다. signal-web npm test 171개, npx tsc --noEmit, npm run build 통과. 기존 Chromium mock으로 ~/workspace/stock-judge/spec-pr/의 market-color-1440.png와 market-color-390.png를 갱신하고 화면 넘침, 날짜 focus·hover, 해석 펼침과 모바일 표 스크롤을 확인했다.

@@ -35,7 +35,7 @@ signal-web은 signal-api를 통해 신호, 시장 데이터, 판정 결과와 �
 ```
 [cron Job H] 16:10 KST   scripts/build_judge.py        → data/judge_screen.json
 [cron Job A] 판정 직후   scripts/collect.py            → .cache/{tf}/<ticker>.parquet  (OHLCV)
-                                                         + data/market_snapshot.json    (KOSPI/KOSDAQ 500∩500 + 매크로)
+                                                         + data/market_snapshot.json    (KOSPI/KOSDAQ 500∩500 + ETF + 매크로)
 [cron Job B] 수집 종료 후   cli.py --format signals_ui    → data/signals.json             ★ 전략 SSOT
 [cron Job P] 판정·신호 성공 및 당일 검증 후 scripts/paper_trade.py → data/paper_trading.json
              09:01,31~   동일 (intraday 30분 간격, collect → cli 페어링)
@@ -362,7 +362,7 @@ LOCK=/tmp/kospi-scanner.lock
 | Job G | 토 02:00 | `collect_wf_history.py --years 2` — WF 검증용 장기 일봉 수집 (`.cache_wf/1D/*.parquet`) |
 | Job F | Job G 직후 (`&&`) | `aggregate_holding_recommendations.py --lookback-buffer-days 320` — 입력은 `.cache` 가 아니라 `.cache_wf`. Job G 가 먼저 돌아야 새 시장 구간이 반영된다. 산출물은 `data/holding_recommendations.json` |
 
-마감 배치는 같은 `flock` 안에서 판정 → 수집 → 스캔 → 정산 순으로 실행하며 실패 시 중단한다. `--market ALL`은 두 시장 합산 거래량 상위 500 ∩ 시가총액 상위 500에서 제외 규칙을 적용한 판정 목록을 사용한다. 장중에는 직전 거래일 목록까지 허용하되 핵심 조합 신호는 당일 판정에서만 생성한다. 계좌 종목은 목록에서 빠져도 시세를 수집한다. API가 별도 경로에 Muse 이력을 저장하면 cron에도 동일한 `MUSE_DATA_DIR`을 지정한다.
+마감 배치는 같은 `flock` 안에서 판정 → 수집 → 스캔 → 정산 순으로 실행하며 실패 시 중단한다. `--market ALL`은 두 시장 합산 거래량 상위 500 ∩ 시가총액 상위 500에서 제외 규칙을 적용한 판정 목록을 사용하고, ETF(커버드콜·ETN 제외 거래대금 상위 100개 중 저변동 제외)를 별도로 더한다. 시장 지표는 주식만으로 계산한다. 장중에는 직전 거래일 목록까지 허용하되 핵심 조합 신호는 당일 판정에서만 생성한다. 계좌 종목은 목록에서 빠져도 시세를 수집한다. API가 별도 경로에 Muse 이력을 저장하면 cron에도 동일한 `MUSE_DATA_DIR`을 지정한다.
 
 **Job C30과 Job B14의 분리 이유**: C30은 1h만 수집해 속도를 높이고, 14:00에는 1D도 함께 갱신해 오늘 시가·현재가를 일봉에 반영해요. 오늘 날짜의 1D 수집은 캐시 마지막 봉부터 다시 받아 미완료 종가를 교체합니다.
 

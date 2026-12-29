@@ -152,7 +152,7 @@ def test_build_universe_limits_stocks_and_etfs_separately():
             return set(etfs)
 
     stocks = [f"S{i:03d}" for i in range(120)]
-    etfs = [f"E{i:03d}" for i in range(40)]
+    etfs = [f"E{i:03d}" for i in range(120)]
     tickers = stocks + etfs
     mock = _SplitSource(
         tickers=tickers,
@@ -162,7 +162,7 @@ def test_build_universe_limits_stocks_and_etfs_separately():
     )
     res = build_universe(_client_with_mock(mock), "20260418", UniverseFilter())
     assert len([t for t in res.tickers if t.startswith("S")]) == 100
-    assert len([t for t in res.tickers if t.startswith("E")]) == 30
+    assert len([t for t in res.tickers if t.startswith("E")]) == 100
 
 
 def test_build_universe_no_limit_when_below_threshold():

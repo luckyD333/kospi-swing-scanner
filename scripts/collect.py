@@ -2,7 +2,7 @@
 scripts/collect.py — OHLCV 데이터 수집 Job.
 
 사용:
-    python scripts/collect.py --market ALL \\
+    python scripts/collect.py --market ALL --max-etf 100 \\
         --cache-root .cache --timeframes 1D 1W 1h
 
 TF 매핑: 1D/1W → base_tf=1D, 1h/2h/4h → base_tf=1m
@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.cache.ohlcv_disk import OhlcvDiskCache
 from core.cache.universe_cache import UniverseCache
 from core.data_fetch import DataClient, OhlcvCache
+from core.data_sources.base import EtfListUnavailable
 from core.data_sources.naver import naver_detail_url
 from core.dates import latest_business_day
 from core.decision.product_type import is_swing_ineligible_product_name
@@ -76,8 +77,8 @@ _DAILY_HISTORY_FLOOR_DAYS = 760
 class CollectConfig:
     market: str = "KOSPI"
     cache_root: Path = Path(".cache")
-    max_universe_size: int = 100
-    max_etf_size: int = 30
+    max_universe_size: int = 200  # 판정 파일이 없을 때의 거래량 상위 N. 시장 지표는 수집한 주식 전체로 계산한다
+    max_etf_size: int = 100  # 거래대금 상위 N (주식과 별도)
     min_etf_volatility_pct: float = 0.5
     # 1D+1W는 base 1D로, 1h는 base 1m으로 저장 후 리샘플링
     base_tfs: list[str] = field(default_factory=lambda: ["1D", "1m"])
@@ -219,8 +220,10 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
     uc = UniverseCache(cfg.cache_root)
     cached = uc.load(cfg.market, target_date)
     screen = load_judge_screen(target_date=target_date, allow_previous=cfg.market == "ALL")
+    market = "ALL" if screen else cfg.market
     if screen:
         univ = from_judge_screen(screen)
+        universe_cache_tickers = univ.tickers
     elif cfg.market == "ALL":
         raise RuntimeError("500∩500 판정 유니버스 없음")
     elif (
@@ -254,6 +257,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
                 f"  캐시 스윙 부적합 상품명 재필터: "
                 f"{len(_etn_filtered) - len(_eligible)}건 제외"
             )
+        universe_cache_tickers = cached["tickers"]
         univ = UniverseResult(
             tickers=_eligible[:cfg.max_universe_size],
             cap_lookup=cached["cap_lookup"],
@@ -272,6 +276,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
                 max_etf_size=0,
             ),
         )
+        universe_cache_tickers = univ.tickers
         uc.save(
             market=cfg.market,
             date=target_date,
@@ -289,18 +294,27 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
             client, target_date, univ.tickers
         )
         if market_state_ticker_list is None:
-            logger.warning("시장 상태용 ETF/ETN 분류 실패: F&G 계산 생략")
+            # 조회 실패 경고는 데이터 소스가 이미 남긴다 (경고 1건 유지)
+            logger.info("시장 상태용 ETF/ETN 분류 불가: F&G 계산 생략")
     except Exception as e:
         logger.warning(f"시장 상태용 ETF/ETN 분류 실패: {e}")
+    # 국면·상승 비율은 주식만으로 계산한다. 분류에 실패해도 수집 목록(ETF·신호 종목 포함)
+    # 전체로 넓히지 않고 주식 유니버스(ETF 미포함으로 구성됨)를 쓴다.
+    indicator_tickers = (
+        univ.tickers if market_state_ticker_list is None else market_state_ticker_list
+    )
 
-    # ETF 전종목 별도 fetch
+    # ETF 별도 선정: 거래대금 순 → 커버드콜 제외 → 상위 N → 저변동 제외 (빈자리는 채우지 않음)
     etf_tickers: list[str] = []
-    if cfg.include_etf and not screen:
+    # 스캔이 같은 실패를 다시 경고하지 않도록 manifest 에 남긴다
+    etf_list_failed = market_state_ticker_list is None
+    if cfg.include_etf:
         try:
             etf_tickers = client.get_tickers("ETF", target_date)
+            etf_list_failed = False
+            etf_tickers = _filter_swing_ineligible_etfs(client, etf_tickers)
             if cfg.max_etf_size > 0:
                 etf_tickers = etf_tickers[:cfg.max_etf_size]
-            etf_tickers = _filter_swing_ineligible_etfs(client, etf_tickers)
             etf_tickers = _filter_low_volatility_etfs(
                 client,
                 etf_tickers,
@@ -308,9 +322,31 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
                 target_date,
                 cfg.min_etf_volatility_pct,
             )
-            logger.info(f"ETF 유니버스: {len(etf_tickers)}개 (상위 {cfg.max_etf_size}개 제한)")
+            logger.info(f"ETF 유니버스: {len(etf_tickers)}개 (거래대금 상위 {cfg.max_etf_size}개 제한)")
+        except EtfListUnavailable:
+            etf_tickers = []
+            etf_list_failed = True
+            logger.info("ETF 없이 주식만 수집한다")
         except Exception as e:
-            logger.warning(f"ETF 유니버스 수집 실패 (skip): {e}")
+            etf_tickers = []
+            etf_list_failed = True
+            logger.warning(f"ETF 유니버스 수집 실패, 주식만 수집: {e}")
+
+    # 스캔은 ETF 이름을 유니버스 캐시에서 찾는다. 캐시를 만들 때 ETF 목록 조회가 실패했거나
+    # KOSDAQ 처럼 목록에 ETF 가 섞이지 않는 시장이면 이름이 빠져 있으므로 채운다.
+    missing_names = {
+        t: name for t in etf_tickers
+        if not univ.name_lookup.get(t) and (name := client.get_ticker_name(t)) != t
+    }
+    if missing_names:
+        univ.name_lookup.update(missing_names)
+        uc.save(
+            market=market,
+            date=target_date,
+            tickers=universe_cache_tickers,
+            cap_lookup=univ.cap_lookup,
+            name_lookup=univ.name_lookup,
+        )
 
     # 주식 + ETF 합산 (중복 제거, 순서 유지)
     combined_tickers = list(dict.fromkeys(univ.tickers + etf_tickers))
@@ -405,7 +441,6 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
         _save_timestamps(cfg.cache_root, timestamps)
 
     # 펀더멘털 (PER/ROE/외인비율/naver_url) 1회 수집 — UI 인덱스용
-    market = "ALL" if screen else cfg.market
     fundamentals = _collect_fundamentals(client, market, target_date, combined_tickers)
     fundamentals_collected_at = datetime.now().isoformat()
 
@@ -418,12 +453,14 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
     manifest = {
         "collected_at": datetime.now().isoformat(),
         "market": market,
-        "include_etf": cfg.include_etf and not screen,
+        "include_etf": cfg.include_etf,
         "stock_count": len(univ.tickers),
         "etf_count": len(etf_tickers),
         "target_date": target_date,
+        # 판정 목록을 쓰면 주식만 남긴다 (신호·계좌용 추가 종목은 tickers_meta 에만 있다)
         "tickers": univ.tickers if screen else combined_tickers,
-        "etf_tickers": etf_tickers,
+        "etf_tickers": etf_tickers,  # 스캔(core/runner)이 이 목록을 그대로 쓴다
+        "etf_list_failed": etf_list_failed,
         "base_tfs": cfg.base_tfs,
         "tickers_meta": tickers_meta,
         "fundamentals_collected_at": fundamentals_collected_at,
@@ -442,7 +479,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
         from core.decision.market_regime import save_regime_analysis
         save_regime_analysis(
             Path(cfg.cache_root),
-            allowed_tickers=market_state_ticker_list,
+            allowed_tickers=indicator_tickers,
         )
         _patch_manifest(manifest_path, {"regime_collected_at": datetime.now().isoformat()})
     except Exception as e:
@@ -500,13 +537,15 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
                 build_market_proxy,
             )
 
-            breadth_1d = compute_market_breadth(cfg.cache_root, tf="1D")
+            breadth_1d = compute_market_breadth(
+                cfg.cache_root, tf="1D", allowed_tickers=indicator_tickers,
+            )
             if breadth_1d:
                 breadth_payload = {"1d": breadth_1d}
 
             proxy_1d = build_market_proxy(
                 cfg.cache_root,
-                allowed_tickers=market_state_ticker_list,
+                allowed_tickers=indicator_tickers,
             )
             # HMM 과 같은 180일 창. compute_volatility_regime_with_vix 백분위가 전체
             # 시계열 기준이라 캐시 깊이에 따라 라벨이 움직이는 것을 막는다.
@@ -968,8 +1007,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="OHLCV 수집 Job")
     parser.add_argument("--market", default="ALL", choices=["KOSPI", "KOSDAQ", "ALL"])
     parser.add_argument("--cache-root", default=".cache")
-    parser.add_argument("--max-universe", type=int, default=100)
-    parser.add_argument("--max-etf", type=int, default=30, help="ETF 상위 N개 제한 (0=전종목, 기본: 30)")
+    parser.add_argument(
+        "--max-universe", type=int, default=200, help="판정 파일이 없는 단일 시장 수집에서 주식 거래량 상위 N개 (기본: 200)",
+    )
+    parser.add_argument(
+        "--max-etf", type=int, default=100,
+        help="커버드콜을 뺀 ETF 거래대금 상위 N개 제한 (0=제한 없음, 기본: 100)",
+    )
     parser.add_argument(
         "--min-etf-volatility-pct", type=float, default=0.5,
         help="ETF 1D 수익률 표준편차 최소값(%%). 미만이면 수집 제외 (기본: 0.5, 0=비활성화)",

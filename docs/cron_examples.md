@@ -74,6 +74,16 @@ LOCK=/tmp/kospi-scanner.lock
 
 **마감 장애 대응** — cron 메일 수신을 설정하고 paper_trade.log를 확인합니다. deploy/close.sh는 판정 실패 시 중단합니다. 이번 판정 실패, judge_screen.json의 generated_at이 KST 당일이 아닌 경우, 파일 검증 실패 또는 개별 전략 오류가 있으면 정산을 막고 실패로 종료합니다. judge.log와 signals.log를 확인하고 당일 전체 체인을 재실행하세요. 기존 계좌에서 거래일을 건너뛰면 다음 거래일 실행도 중단되므로 [수동 복구 절차](deploy.md#v5-recovery)를 따르세요.
 
+**장중 실행 시간 측정 (제한 30분)** — Job D와 같은 명령을 한 번 실행하고 수집·스캔 시간을 출력한다. 30분을 넘거나 실패하면 종료 코드 1이다. 다른 Job과 겹치지 않게 잠금을 잡고 실행한다.
+
+```bash
+flock -n /tmp/kospi-scanner.lock .venv/bin/python scripts/measure_intraday.py
+# 네트워크 없이 주식 116개 + ETF 90개 기준 시간을 추정 (표본 외삽 + 요청 수 × 200ms, 1분 이내)
+.venv/bin/python scripts/measure_intraday.py --mock --latency-ms 200
+```
+
+모의 측정 결과와 가정은 [intraday_measurement.md](intraday_measurement.md)에 기록했다.
+
 F&G의 Volatility는 국내 1D 실현변동성이므로, 장중 30분 단위 F&G 갱신은 Job D(30분 full collect) 활성화 시에만 적용된다. Job A 단독 운영 시 F&G는 장 마감 후 1회 갱신된다.
 V-KOSPI도 Job A/D의 full collect에서 증권플러스 일봉 JSON으로 갱신하며, F&G와 합산하거나 후보 순위·차단에 사용하지 않는다.
 
@@ -90,9 +100,9 @@ V-KOSPI도 Job A/D의 full collect에서 증권플러스 일봉 JSON으로 갱�
 | `--timeframes` | `1D 1W 1h 1m` | 수집할 타임프레임. 장중 수집 시 `1m` 포함 필수 |
 | `--lookback-days` | `90` | 과거 몇 일까지 수집할지 (기본: 90) |
 | `--no-smart-skip` | flag | smart-skip 비활성화 (기본: 활성화) |
-| `--max-universe` | `500` | 시총 상위 N개만 수집 (빠른 수집용) |
+| `--max-universe` | `200` | 판정 파일이 없는 단일 시장 수집에서 주식 거래량 상위 N개 (기본: 200). `--market ALL` 에는 적용되지 않는다 |
 
-운영 기본값 `--market ALL`은 판정 파일의 KOSPI·KOSDAQ 합산 목록을 사용한다.
+운영 기본값 `--market ALL`은 판정 파일의 KOSPI·KOSDAQ 합산 목록을 사용하고 ETF를 별도로 더한다.
 
 **smart-skip (기본 활성화) 동작:**
 - 1D는 마지막 수집 이후 20시간 이상, 1h는 1시간 이상 경과 후 재수집
@@ -262,7 +272,7 @@ tail -50 /opt/apps/logs/kospi-scanner/collect.log
 **해결:**
 - 네트워크 확인 (네이버 금융 접근 가능한지)
 - `--lookback-days 7` 로 범위 축소 후 테스트
-- `--max-universe 100` 으로 수집 종목 수 축소
+- `--max-etf 30` 으로 ETF 수집 종목 수 축소 (주식은 판정 목록 전체를 수집)
 
 ### 현재가 = 진입가 (current_price == entry_price)
 
@@ -304,7 +314,7 @@ journalctl -u cron --since "1 hour ago"
 
 **해결:**
 - `--lookback-days 7` (3개월 → 1주로 축소)
-- `--max-universe 100` (전체 → 상위 100개로 축소)
+- `--max-etf 30` (ETF 상위 100개 → 30개로 축소)
 
 ---
 

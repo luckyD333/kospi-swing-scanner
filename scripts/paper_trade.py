@@ -15,6 +15,7 @@ from core.cache.ohlcv_disk import OhlcvDiskCache
 from core.data_fetch import DataClient, OhlcvCache
 from core.dates import is_same_trading_day, trading_days_since
 from core.judge_data.collect import MARKET_CLOSE, RawCache, write_json_atomic
+from core.judge_screen_file import judge_universe, load_judge_screen
 from core.paper_trading import KST, account_tickers, advance, initial_state, validate_state
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,13 @@ def run(day: str, data_dir: Path, cache_root: Path) -> bool:
     history = (
         json.loads(muse.read_text(encoding="utf-8"))["history"] if muse.exists() else []
     )
+    stock_codes = judge_universe(
+        load_judge_screen(
+            data_dir / "judge_screen.json", target_date=current.strftime("%Y%m%d")
+        )
+    )
+    if history and stock_codes is None:
+        logger.warning("%s 당일 판정 목록 없음, 뮤즈 추천 주문 보류", day)
     close = (
         RawCache(data_dir / "judge_cache").load("KOSPI").get(current.strftime("%Y%m%d"))
     )
@@ -82,6 +90,7 @@ def run(day: str, data_dir: Path, cache_root: Path) -> bool:
         payload["signals"],
         history,
         close,
+        stock_codes,
     )
     validate_state(state)
     write_json_atomic(path, state)

@@ -472,3 +472,35 @@ async def test_malformed_file_returns_503_and_is_preserved(results_path, content
         assert response.json() == {"error": "muse_results_malformed"}
     assert got.headers["cache-control"] == "no-cache"
     assert results_path.read_bytes() == content
+
+
+_TURN = {"speaker": "김위원", "role": "전문가", "text": "수급 개선", "code": "000001"}
+
+
+async def test_discussion_round_trip(results_path):
+    turns = [_TURN, {"speaker": "사회자", "role": "의장", "stance": "final", "text": "선정 근거"}]
+    async with _client() as client:
+        response = await client.post(URL, json=_payload(discussion=turns), headers=HEADERS)
+        assert response.is_success
+        result = (await client.get(URL)).json()
+    saved = json.loads(results_path.read_text())["history"][0]["discussion"]
+    assert saved == result["latest"]["discussion"] == [
+        dict(_TURN, stance=None), dict(turns[1], code=None)
+    ]
+    assert "discussion" not in result["history"][0]
+
+
+@pytest.mark.parametrize("changes", [
+    {"text": " "}, {"text": "가" * 2001}, {"speaker": "a" * 101}, {"speaker": ""},
+    {"role": "기타"}, {"stance": "final"}, {"stance": "기타"}, {"code": "123"}, {"extra": 1},
+])
+async def test_invalid_discussion_turn(changes):
+    async with _client() as client:
+        response = await client.post(URL, json=_payload(discussion=[_TURN | changes]), headers=HEADERS)
+    assert response.status_code == 422
+
+
+def test_discussion_limit():
+    assert len(MuseResultsPayload(**_payload(discussion=[_TURN] * 500)).discussion) == 500
+    with pytest.raises(ValueError):
+        MuseResultsPayload(**_payload(discussion=[_TURN] * 501))

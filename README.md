@@ -38,7 +38,7 @@ python scripts/build_judge.py --data-dir data --cache-root .cache
 python scripts/collect.py --market ALL --cache-root .cache
 ```
 
-출력: `data/market_snapshot.json` — 500∩500 종목 시장 데이터 (OHLCV + 펀더멘털 + 매크로)
+출력: `data/market_snapshot.json` — 500∩500 종목 + ETF 시장 데이터 (OHLCV + 펀더멘털 + 매크로)
 
 #### Job B: 전략 실행 + 시그널 생성
 
@@ -291,7 +291,7 @@ kospi-swing-scanner/
 | 종류 | 소스 | 비고 |
 |------|------|------|
 | 종목 리스트 + 시총 + PER/ROE/외인비율 | 네이버 `stock.naver.com` 주식 목록 JSON | KOSPI/KOSDAQ, 시장별 1회 호출 |
-| ETF 유니버스 | 네이버 `etfItemList.nhn` JSON | 거래대금 상위 200 |
+| ETF 유니버스 | 네이버 `etfItemList.nhn` JSON | 커버드콜·ETN 제외 거래대금 상위 100 → 일간 수익률 표준편차 0.5% 미만 제외. 스캔은 수집 때 고른 목록을 그대로 사용 |
 | 일봉/분봉 OHLCV | 네이버 `siseJson` API (수정주가) | timeframe=day 또는 minute |
 | 1h / 4h | 네이버 1m → 리샘플링 | core/runner.py 내부 처리 |
 | 시장 지수 | 네이버 `m.stock` `index/{code}/basic` JSON | KOSPI/KOSDAQ |

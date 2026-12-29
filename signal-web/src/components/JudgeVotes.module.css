@@ -1,0 +1,54 @@
+.action {
+  color: var(--link);
+  background: transparent;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+  cursor: pointer;
+  padding: 8px 14px;
+  font: inherit;
+}
+.dialog {
+  margin: auto;
+  width: min(600px, 92vw);
+  max-height: 85dvh;
+  background: var(--canvas);
+  color: var(--body-strong);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog::backdrop { background: #000b; }
+.dialog header { padding: 16px 20px; border-bottom: 1px solid var(--hairline); }
+.dialog header p { margin-top: 8px; }
+.messages { overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 12px; }
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 20px 0;
+  font-size: 14px;
+}
+.divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--hairline); }
+.bubble {
+  background: var(--hairline);
+  border-radius: 2px 14px 14px;
+  padding: 8px 14px;
+  max-width: 90%;
+  overflow-wrap: anywhere;
+}
+.bubble p { margin-top: 4px; color: var(--body); }
+@media (max-width: 640px) {
+  .dialog { width: 100%; max-width: none; height: 100dvh; max-height: none; border: none; border-radius: 0; }
+}
+.turn { margin: 14px 0; }
+.chair {
+  margin-left: auto;
+  border-radius: 14px 2px 14px 14px;
+  border: 1px solid var(--hairline-strong);
+}
+.final {
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  padding: 14px;
+}

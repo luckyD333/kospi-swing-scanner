@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Collection
 from pathlib import Path
 
 import numpy as np
@@ -20,9 +21,13 @@ logger = logging.getLogger(__name__)
 def compute_market_breadth(
     cache_root: Path,
     tf: str = "1D",
-    max_tickers: int = 500,
+    max_tickers: int | None = None,
+    allowed_tickers: Collection[str] | None = None,
 ) -> dict:
     """시총 상위 max_tickers 종목의 breadth 지표 계산.
+
+    allowed_tickers 를 주면 그 종목만 센다 (수집 목록에 섞인 ETF 제외용).
+    max_tickers 미지정 시 allowed_tickers 전체를 쓰고, 그것도 없으면 500개로 제한한다.
 
     반환:
         {
@@ -46,11 +51,20 @@ def compute_market_breadth(
     except Exception:
         return {}
 
+    if allowed_tickers is not None:
+        allowed = set(allowed_tickers)
+        tickers_meta = {t: meta for t, meta in tickers_meta.items() if t in allowed}
+    else:
+        etfs = set(manifest.get("etf_tickers") or [])  # 대상 목록이 없어도 ETF 는 지표에서 뺀다
+        tickers_meta = {t: meta for t, meta in tickers_meta.items() if t not in etfs}
+
     sorted_tickers = sorted(
         tickers_meta.items(),
         key=lambda x: x[1].get("market_cap_bil") or 0,
         reverse=True,
     )
+    if max_tickers is None and allowed_tickers is None:
+        max_tickers = 500
     selected = sorted_tickers[:max_tickers]
 
     disk = OhlcvDiskCache(root)

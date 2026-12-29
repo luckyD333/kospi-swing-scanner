@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup as render } from 'react-dom/server';
+import { afterEach, expect, it, vi } from 'vitest';
+import PerformancePage from '@/app/performance/page';
+import NotFound from '@/app/not-found';
+import Results from '@/app/screen/Results';
+import CatalogClient from '@/components/CatalogClient';
+import DetailClient from '@/components/DetailClient';
+import FearGreedGauge from '@/components/FearGreedGauge';
+import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
+import type { Signal } from '@/types/signal';
+import type { ScreenData } from '@/types/judge-screen';
+import example from './fixtures/judge-screen.json';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
+vi.mock('@/lib/api', () => ({ fetchPerformance: async () => null, fetchSignals: async () => null }));
+
+const host = document.createElement('div');
+let root: ReturnType<typeof createRoot> | undefined;
+function mount(element: React.ReactNode) {
+  root = createRoot(host);
+  flushSync(() => root!.render(element));
+}
+afterEach(() => {
+  root?.unmount();
+  root = undefined;
+  host.innerHTML = '';
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('성과 링크에만 현재 위치와 밑줄을 표시한다', async () => {
+  host.innerHTML = render(await PerformancePage());
+  const current = host.querySelectorAll('a[aria-current="page"]');
+  expect(current).toHaveLength(1);
+  expect(current[0].textContent).toBe('성과');
+  expect([...host.querySelectorAll('nav a')].filter(a => a.getAttribute('style')?.includes('border-bottom:1px solid var(--ink)'))).toEqual([current[0]]);
+});
+
+const match = {
+  strategy: { id: 'custom', label: '테스트전략', timeframe: '1D' },
+  trade_plan: { entry: 3835, stop: 3600, target_1: 4200 },
+};
+const props = { marketIndices: {}, generatedAtDisplay: '16:40 KST' };
+
+it('ETF 0건에서 세 필터를 초기화하고 가격 정렬을 유지한다', () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
+  const cards = ['가나다', '라마바'].map((name, i) => ({
+    ...adaptSignal({ ...match, ticker: String(i), name, product_type: 'STOCK' } as Signal, ''),
+    entry: 4000 - i,
+  }));
+  mount(<CatalogClient {...props} cards={cards} />);
+  const click = (label: string) => flushSync(() =>
+    [...host.querySelectorAll('button')].find(b => b.textContent === label)!.click());
+  ['가격', cards[0].strategyLabel, '1D', 'ETF'].forEach(click);
+  expect(host.textContent).toContain('조건에 맞는 신호가 없습니다');
+  expect(host.textContent).not.toContain('가나다');
+  click('필터 초기화');
+  expect(host.textContent).toMatch(/라마바[\s\S]*가나다/);
+  expect(host.textContent).not.toContain('조건에 맞는 신호가 없습니다');
+  expect([...host.querySelectorAll('button')].filter(b => b.textContent === 'ALL' &&
+    b.getAttribute('style')?.includes('border-bottom: 1px solid var(--ink)'))).toHaveLength(3);
+});
+
+it('ETF 탭은 ETF 20개를 모두 표시하고 주식은 숨긴다', () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
+  const card = (ticker: string, name: string, product_type: string) =>
+    adaptSignal({ ...match, ticker, name, product_type } as Signal, '');
+  const etfs = Array.from({ length: 20 }, (_, i) => `지수상품${String(i).padStart(2, '0')}`);
+  const cards = [card('000100', '일반주식', 'STOCK'), ...etfs.map((name, i) => card(`40000${i}`, name, 'ETF'))];
+  mount(<CatalogClient {...props} cards={cards} />);
+  expect(host.textContent).toContain('일반주식');
+  flushSync(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'ETF')!.click());
+  for (const name of etfs) expect(host.textContent).toContain(name);
+  expect(host.textContent).not.toContain('일반주식');
+});
+
+it('진입가는 첫 HTML과 마운트 후 모두 3,835이며 애니메이션을 예약하지 않는다', () => {
+  const detail = adaptDetailV2({ ticker: '000001', name: '테스트', matches: [match], live_quote: { current_price: 3900 } });
+  const page = <DetailClient detail={detail} marketIndices={{}} />;
+  expect(render(page)).toContain('>3,835<');
+  const raf = vi.spyOn(window, 'requestAnimationFrame');
+  mount(page);
+  expect(host.textContent).toContain('← 목록으로');
+  expect(host.textContent).toMatch(/진입가\s*3,835/);
+  expect(raf).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('갱신 경고 %s에 따라 시각 색상을 표시한다', warning => {
+  host.innerHTML = render(<CatalogClient {...props} cards={[]} scanFreshnessWarning={warning} />);
+  const time = host.querySelector('.topnav-time')!;
+  expect(time.textContent).toContain('16:40 KST');
+  expect(time.getAttribute('style')).toContain(warning ? 'var(--warning)' : 'var(--muted)');
+});
+
+it.each([
+  ['Extreme Fear', '극단적 공포'], ['Fear', '공포'], ['Neutral', '중립'],
+  ['Greed', '탐욕'], ['Extreme Greed', '극단적 탐욕'],
+] as const)('%s 구간을 한국어로 표시한다', (label, ko) => {
+  host.innerHTML = render(<FearGreedGauge data={{ label, score: 50, history: [], status: 'informational',
+    components: { momentum: 50, breadth: 50, volatility: 50 } }} />);
+  expect(host.querySelector('.topnav-greed')?.textContent).toBe(ko);
+  expect(host.textContent).not.toContain(label);
+});
+
+it('없는 페이지에서 첫 화면으로 이동할 수 있다', () => {
+  host.innerHTML = render(<NotFound />);
+  expect(host.textContent).toContain('페이지를 찾을 수 없습니다');
+  expect(host.querySelector('a')?.getAttribute('href')).toBe('/');
+});
+
+it('표 스크롤과 데이터 변경, 0건 후 재표시 시 오른쪽 흐림을 갱신한다', () => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390);
+  const width = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(1200);
+  const stocks = (example as ScreenData).stocks;
+  const results = (rows: ScreenData['stocks']) =>
+    <Results stocks={rows} ids={[]} labels={new Map()} unknownCount={0} />;
+  mount(results(stocks));
+  expect(host.textContent).toContain('옆으로 밀어 보기');
+  const scroller = host.querySelector('table')!.parentElement!;
+  expect(scroller.dataset.atEnd).toBe('false');
+  for (const left of [810, 400, 810]) {
+    scroller.scrollLeft = left;
+    act(() => { scroller.dispatchEvent(new Event('scroll')); });
+    expect(scroller.dataset.atEnd).toBe(String(left === 810));
+  }
+  width.mockReturnValue(1400);
+  flushSync(() => root!.render(results([...stocks])));
+  expect(scroller.dataset.atEnd).toBe('false');
+  width.mockReturnValue(1200);
+  flushSync(() => root!.render(results(stocks)));
+  expect(scroller.dataset.atEnd).toBe('true');
+
+  flushSync(() => root!.render(results([])));
+  expect(host.querySelector('table')).toBeNull();
+  flushSync(() => root!.render(results(stocks)));
+  expect(host.querySelector('table')!.parentElement!.dataset.atEnd).toBe('false');
+});
+
+it('필터 결과가 모두 만료되면 안내와 초기화 버튼을 표시한다', () => {
+  const card = {
+    ...adaptSignal({ ...match, ticker: '000001', name: '만료종목', product_type: 'STOCK' } as Signal, ''),
+    signalFreshness: { bars_since_trigger: 10, price_drift_pct: null, plan_expired: true },
+  };
+  mount(<CatalogClient {...props} cards={[card]} />);
+  expect(host.textContent).toContain('현재 표시할 수 있는 신호가 없습니다');
+  expect(host.textContent).toContain('신호 1개 중 0개 표시');
+  expect(host.querySelector('[role="status"] button')?.textContent).toBe('필터 초기화');
+});

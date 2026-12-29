@@ -1,4 +1,5 @@
-import JudgeVotes from './JudgeVotes';
+import { notice } from './judgeNotice';
+import JudgeVotes, { JudgeDiscussion } from './JudgeVotes';
 import type { CSSProperties } from 'react';
 import { formatChange, formatKST, formatPrice, isStale, timestamp } from '@/lib/judge';
 import { ts } from '@/lib/typography';
@@ -101,9 +102,13 @@ export default function JudgeList({ data, now }: { data: MuseResultsResponse | n
       ...ts('button', 'var(--body)'), maxWidth: 1040, margin: 'auto', padding: '40px clamp(16px, 5vw, 40px) 80px',
       overflowWrap: 'anywhere', lineHeight: 1.5, fontVariantNumeric: 'tabular-nums',
     }}>
+      <p style={{ ...muted, position: 'sticky', top: 44, zIndex: 2, background: 'var(--canvas)', padding: '10px 0' }}>{notice}</p>
       <header style={{ marginBottom: 24 }}>
         <div style={row}>
           <h1 style={ts('display-md')}>AI 추천{latest?.picks.length ? ` ${latest.picks.length}종목` : ''}</h1>
+          {!!latest?.discussion?.length && (
+            <JudgeDiscussion turns={latest.discussion} picks={latest.picks} />
+          )}
           {latest && <span style={muted}>생성 {formatKST(latest.generated_at)}</span>}
           {latest && isStale(latest.generated_at, now) && (
             <span style={{ ...chip, color: 'var(--quality-warn)' }}>오래된 추천 · 생성 후 2시간 초과</span>

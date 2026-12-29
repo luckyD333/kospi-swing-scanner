@@ -10,6 +10,10 @@ from abc import ABC, abstractmethod
 import pandas as pd
 
 
+class EtfListUnavailable(RuntimeError):
+    """ETF 목록 조회 실패. 소스가 이미 경고를 남겼으므로 호출부는 다시 경고하지 않는다."""
+
+
 class DailyDataSource(ABC):
     """일봉 데이터 소스 인터페이스"""
     name: str = "base"
@@ -56,3 +60,7 @@ class DailyDataSource(ABC):
         prefix 만으로 동작 (UNKNOWN 폴백 빈도 ↑).
         """
         return set()
+
+    def skip_etf_list(self, reason: str) -> None:
+        """이번 실행에서 ETF 목록을 조회하지 않게 한다. ETF 목록이 없는 소스는 할 일이 없다."""
+        return
