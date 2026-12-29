@@ -32,7 +32,11 @@ def _load_json(path: Path) -> dict:
 
 def _load_signal_tickers() -> list[str]:
     data = _load_json(SIGNALS_PATH)
-    return list({s["ticker"] for s in data.get("signals", [])})
+    from core.paper_trading import account_tickers
+
+    state = _load_json(DATA_DIR / "paper_trading.json")
+    held = account_tickers(state) if state else set()
+    return sorted(held | {s["ticker"] for s in data.get("signals", [])})
 
 
 def _fetch_market_indices(today: str) -> dict[str, dict]:
@@ -88,18 +92,17 @@ def main() -> None:
     today = now.strftime("%Y%m%d")
     logger.info(f"collect_live 시작 — {now.isoformat()}")
 
+    indices = _fetch_market_indices(today)
+    tickers = _load_signal_tickers()
+    prices = _fetch_current_prices(tickers)
     snapshot = _load_json(SNAPSHOT_PATH)
     if not snapshot:
-        snapshot = {"market_indices": {}, "tickers": {}, "source": {}}
-
-    indices = _fetch_market_indices(today)
+        logger.warning("전체 snapshot 없음, 부분 갱신 생략")
+        return
     if indices:
         snapshot.setdefault("market_indices", {}).update(indices)
         logger.info(f"  시장 지수 갱신: {list(indices.keys())}")
 
-    tickers = _load_signal_tickers()
-    logger.info(f"  시그널 종목 {len(tickers)}개 현재가 수집 중...")
-    prices = _fetch_current_prices(tickers)
     existing_tickers = snapshot.setdefault("tickers", {})
     updated = 0
     for ticker, data in prices.items():

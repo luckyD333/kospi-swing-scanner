@@ -1,5 +1,5 @@
 import MenuRow from '@/components/MenuRow';
-import TopNav from '@/components/TopNav';
+import fetchMarketNav from '@/components/MarketNav';
 import { fetchMuseMarket } from '@/lib/api';
 import { formatKST } from '@/lib/judge';
 import { ts } from '@/lib/typography';
@@ -49,11 +49,14 @@ type Props = { searchParams: Promise<{ id?: string }> };
 
 export default async function MarketPage({ searchParams }: Props) {
   const { id } = await searchParams;
-  const data = await fetchMuseMarket(id).catch(() => null);
+  const [data, nav] = await Promise.all([
+    fetchMuseMarket(id).catch(() => null),
+    fetchMarketNav(),
+  ]);
   const item = id ? data?.selected : data?.latest;
   return (
     <>
-      <TopNav />
+      {nav}
       <MenuRow current="/market" />
       <main className={styles.market} style={ts('body-md')}>
         <h1 style={ts('display-md')}>시황·뉴스</h1>

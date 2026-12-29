@@ -129,7 +129,15 @@ def test_batch(tmp_path, monkeypatch):
     (tmp_path / "judge_cache/KOSPI.json").write_text(
         '{"20260601":3000,"20260602":3300}'
     )
+    muse = tmp_path / "muse"
+    muse.mkdir()
+    monkeypatch.setenv("MUSE_DATA_DIR", str(muse))
+    (muse / "muse_results.json").write_text(json.dumps({"history": [{
+        "generated_at": DAY + "T15:40:00+09:00",
+        "picks": [{"code": "000001", "name": "종목", "rank": 1}],
+    }]}))
     assert execute(DAY)
+    assert json.loads(path.read_bytes())["accounts"][MUSE]["pending_orders"][0]["ticker"] == "000001"
     original = path.read_bytes()
     assert not json.loads(original)["accounts"][ONE]["positions"]
 

@@ -1,13 +1,16 @@
 import MenuRow from '@/components/MenuRow';
-import TopNav from '@/components/TopNav';
+import fetchMarketNav from '@/components/MarketNav';
 import { fetchJudgeScreen } from '@/lib/api';
 import JudgeScreen from './JudgeScreen';
 
 export default async function ScreenPage() {
-  const data = await fetchJudgeScreen().catch(() => null);
+  const [data, nav] = await Promise.all([
+    fetchJudgeScreen().catch(() => null),
+    fetchMarketNav(),
+  ]);
   return (
     <>
-      <TopNav />
+      {nav}
       <MenuRow current="/screen" />
       <JudgeScreen data={data} now={Date.now()} />
     </>

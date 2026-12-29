@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 서비스 전체 배포 스크립트.
-# 실행 순서: git pull -> collect.py -> build_judge.py -> cli.py -> signal-web build -> api/web restart.
+# 실행 순서: git pull -> build_judge.py -> collect.py -> cli.py -> signal-web build -> api/web restart.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="${APP_DIR:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 VENV_PYTHON="${VENV_PYTHON:-$APP_DIR/.venv/bin/python}"
 
-MARKET="${MARKET:-KOSPI}"
+MARKET="${MARKET:-ALL}"
 CACHE_ROOT="${CACHE_ROOT:-.cache}"
 OUTPUT_DIR="${OUTPUT_DIR:-data}"
 COLLECT_TIMEFRAMES="${COLLECT_TIMEFRAMES:-1D 1W 1h}"
@@ -77,6 +77,10 @@ fi
 
 (
   flock 9
+  log "judge_screen.json 생성"
+  "$VENV_PYTHON" scripts/build_judge.py --data-dir "$OUTPUT_DIR" --cache-root "$CACHE_ROOT"
+
+  export JUDGE_SCREEN_PATH="$OUTPUT_DIR/judge_screen.json"
   log "시장 데이터 수집"
   read -r -a TF_ARGS <<< "$COLLECT_TIMEFRAMES"
   COLLECT_CMD=(
@@ -90,11 +94,8 @@ fi
   fi
   "${COLLECT_CMD[@]}"
 
-  log "judge_screen.json 생성"
-  "$VENV_PYTHON" scripts/build_judge.py --data-dir "$OUTPUT_DIR" --cache-root "$CACHE_ROOT" || log "WARNING: 판정 실패, 스캔 계속"
-
   log "signals.json 생성"
-  JUDGE_SCREEN_PATH="$OUTPUT_DIR/judge_screen.json" "$VENV_PYTHON" cli.py \
+  "$VENV_PYTHON" cli.py --market "$MARKET" \
     --strategy all \
     --cache-root "$CACHE_ROOT" \
     --output-dir "$OUTPUT_DIR" \

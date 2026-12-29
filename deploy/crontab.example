@@ -14,20 +14,20 @@ VENV_PYTHON=/opt/apps/kospi-scanner/.venv/bin/python
 LOG_DIR=/opt/apps/logs/kospi-scanner/
 LOCK=/tmp/kospi-scanner.lock
 
-# 마감 배치 (평일 16:10 KST) Job A 수집 → H 판정 → B 신호 → P 모의매매
-# 수집 실패 시 중단. 판정 실패 시 스캔은 계속한다. 판정 성공·KST 당일 파일 검증·전략 오류 없는 스캔이 모두 충족돼야 정산한다.
+# 마감 배치 (평일 16:10 KST) Job H 판정 → A 수집 → B 신호 → P 모의매매
+# 판정 또는 수집 실패 시 중단한다. 판정 성공·KST 당일 파일 검증·전략 오류 없는 스캔이 모두 충족돼야 정산한다.
 # 마감 체인 실패 시 cron 메일로 알림. 당일 복구 절차는 docs/deploy.md 참조.
 10 16 * * 1-5 cd "$APP_DIR" && flock "$LOCK" bash deploy/close.sh || { echo "마감 배치 실패: $LOG_DIR 로그 확인 및 당일 복구 필요" >&2; exit 1; }
 
 # Job C30 (장중 1h 신호): 30분 간격 collect(1h) → cli 페어링
 # flock -n: 이미 실행 중이면 skip (Job B14와 충돌 방지)
 # weights.yml 존재 시 후회값 자동 계산 (signals.json ranking.decision.max_regret)
-1,31 9-15 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON scripts/collect.py --market KOSPI --cache-root .cache --timeframes 1h >> $LOG_DIR/collect_intraday.log 2>&1 && $VENV_PYTHON cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals_intraday.log 2>&1"
+1,31 9-15 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON scripts/collect.py --market ALL --cache-root .cache --timeframes 1h >> $LOG_DIR/collect_intraday.log 2>&1 && $VENV_PYTHON cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals_intraday.log 2>&1"
 
 # Job B14 (14:00 1D 포함 전체 갱신): 오늘 14:00 현재가를 1D close로 반영
 # smart-skip 없이 1D 강제 갱신. flock으로 C30(14:01)과 직렬화
 # weights.yml 존재 시 후회값 자동 계산 (signals.json ranking.decision.max_regret)
-0 14 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON scripts/collect.py --market KOSPI --cache-root .cache --timeframes 1D 1h --no-smart-skip >> $LOG_DIR/collect_intraday.log 2>&1 && $VENV_PYTHON cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals_intraday.log 2>&1"
+0 14 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON scripts/collect.py --market ALL --cache-root .cache --timeframes 1D 1h --no-smart-skip >> $LOG_DIR/collect_intraday.log 2>&1 && $VENV_PYTHON cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals_intraday.log 2>&1"
 
 # Job C (실시간 현재가): 시장 지수 + 시그널 종목 현재가만 갱신 (2분 주기, 08:00-19:59)
 */2 8-19 * * 1-5 cd $APP_DIR && $VENV_PYTHON scripts/collect_live.py >> $LOG_DIR/live.log 2>&1

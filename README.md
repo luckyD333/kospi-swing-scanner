@@ -17,8 +17,8 @@ pip install -r requirements.txt
 | Job | 명령어 | 출력 | 주기 |
 |-----|--------|------|------|
 | A: 시장 데이터 수집 | `python scripts/collect.py ...` | `.cache/{tf}/{ticker}.parquet` + `data/market_snapshot.json` | 매일 장 마감 후 1회 |
-| H: 판정 | `python scripts/build_judge.py` | `data/judge_screen.json` | Job A 성공 직후 |
-| B-일봉 | `python cli.py --format signals_ui ...` | `data/signals.json` (SSOT) | Job H 종료 후 1회 |
+| H: 판정 | `python scripts/build_judge.py` | `data/judge_screen.json` | 평일 16:10 |
+| B-일봉 | `python cli.py --format signals_ui ...` | `data/signals.json` (SSOT) | Job A 종료 후 1회 |
 | P: 모의매매 | `python scripts/paper_trade.py` | `data/paper_trading.json` | 마감 Job B 성공 직후 |
 | B-장중 (1h) | `collect.py + cli.py 페어링` | `data/signals.json` | 장 중 30분마다 (09:01, 09:31 …) |
 | C: 실시간 현재가 | `python scripts/collect_live.py` | `data/market_snapshot.json` 부분 갱신 | 장 중 2분마다 (09:00~15:59) |
@@ -26,24 +26,24 @@ pip install -r requirements.txt
 > **TF별 재계산 필요 주기**: 1D/1W 전략은 장 마감 후 1회로 충분. 1h 전략은 새 캔들이 확정되는 시점마다 재실행이 필요해요.
 > 1h 파일은 디스크에 캐시되지 않고 매 실행마다 `.cache/1m/` parquet에서 리샘플링해 즉석 생성돼요.
 
-#### Job A: 시장 데이터 수집
-
-```bash
-python scripts/collect.py --market KOSPI --cache-root .cache
-```
-
-출력: `data/market_snapshot.json` — KOSPI 전 종목 시장 데이터 (OHLCV + 펀더멘털 + 매크로)
-
-#### Job H: 수집 직후 판정
+#### Job H: 마감 판정 및 공통 유니버스 확정
 
 ```bash
 python scripts/build_judge.py --data-dir data --cache-root .cache
 ```
 
+#### Job A: 시장 데이터 수집
+
+```bash
+python scripts/collect.py --market ALL --cache-root .cache
+```
+
+출력: `data/market_snapshot.json` — 500∩500 종목 시장 데이터 (OHLCV + 펀더멘털 + 매크로)
+
 #### Job B: 전략 실행 + 시그널 생성
 
 ```bash
-python cli.py --strategy all --cache-root .cache --format signals_ui --output-dir data
+python cli.py --market ALL --strategy all --cache-root .cache --format signals_ui --output-dir data
 ```
 
 출력: `data/signals.json` — UI 직접 소비 포맷 (Pydantic 검증 통과)
@@ -62,7 +62,7 @@ signal-api는 응답 시 이 값을 `live_quote`에 자동 반영해요.
 
 ### cron 예시
 
-평일 16:10 KST에 같은 lock 안에서 collect → build_judge → cli → paper_trade 순으로 실행합니다. [운영 cron](deploy/crontab.example)과 [배포 및 당일 복구 절차](docs/deploy.md)를 참고하세요.
+평일 16:10 KST에 같은 lock 안에서 build_judge → collect → cli → paper_trade 순으로 실행합니다. [운영 cron](deploy/crontab.example)과 [배포 및 당일 복구 절차](docs/deploy.md)를 참고하세요.
 
 ---
 

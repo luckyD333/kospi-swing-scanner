@@ -186,11 +186,11 @@ def _load_momentum_history(cache_root: Path) -> pd.Series:
 
 
 def _load_universe_closes(
-    cache_root: Path, tickers: list[str], top_n: int = 100
+    cache_root: Path, tickers: list[str]
 ) -> pd.DataFrame:
-    """주식 universe 선두 최대 100개 ticker의 1D close를 로드한다."""
+    """주식 universe 전체 ticker의 1D close를 로드한다."""
     closes: dict[str, pd.Series] = {}
-    for ticker in tickers[:top_n]:
+    for ticker in tickers:
         path = cache_root / "1D" / f"{ticker}.parquet"
         if not path.exists():
             continue

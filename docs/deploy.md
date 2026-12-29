@@ -10,7 +10,7 @@
 - [ ] `crontab -e`로 구 집계와 분리된 마감 작업을 제거하고 [운영 예시](../deploy/crontab.example)의 환경변수와 평일 16:10 KST 체인 하나를 적용합니다. `crontab -l`로 중복이 없는지 확인합니다.
 - [ ] cron의 `MAILTO`에 운영자 주소를 지정하고 서버 메일 전달과 수신을 시험합니다. 메일을 쓸 수 없으면 외부 모니터에서 거래일 마감 배치 종료 후 `last_run_date`가 당일인지 검사해 지연을 알립니다.
 - [ ] 아래 standalone 빌드 절차로 signal-web을 재빌드하고 정적 파일 복사 후 `sudo systemctl restart signal-api signal-web`을 실행합니다.
-- [ ] 첫 거래일 마감에 collect → build_judge → cli(signals) → paper_trade 순서를 로그로 확인합니다. 특히 judge.log에 오류가 없고 당일 judge_screen.json이 signals.json보다 먼저 생성됐는지 봅니다.
+- [ ] 첫 거래일 마감에 build_judge → collect → cli(signals) → paper_trade 순서를 로그로 확인합니다. 특히 judge.log에 오류가 없고 당일 judge_screen.json이 signals.json보다 먼저 생성됐는지 봅니다.
 - [ ] 아래 검사로 data/paper_trading.json 생성과 8계좌 동시 시작을 확인합니다. `/api/performance`와 `/performance`에서 8계좌와 시작일을 대조합니다.
 
 ```bash
@@ -24,7 +24,7 @@ jq -e --arg day "$(TZ=Asia/Seoul date +%F)" '
 <a id="v5-recovery"></a>
 ### 마감 실패 알림과 수동 복구
 
-1. 마감 체인이 실패하면 cron이 stderr 출력을 메일로 보냅니다. collect.log, judge.log, signals.log, paper_trade.log 순으로 원인을 확인합니다. 판정 실패, 판정 파일 검증 실패 또는 개별 전략 오류가 있으면 정산 전에 실패로 종료합니다.
+1. 마감 체인이 실패하면 cron이 stderr 출력을 메일로 보냅니다. judge.log, collect.log, signals.log, paper_trade.log 순으로 원인을 확인합니다. 판정 실패, 판정 파일 검증 실패 또는 개별 전략 오류가 있으면 정산 전에 실패로 종료합니다.
 2. **당일 KST 자정 전**에 당일 신호와 마감 후 저장된 확정 일봉을 확인합니다. 원인을 해결한 뒤 프로젝트 루트에서 cron과 같은 VENV_PYTHON과 LOG_DIR를 export하고 `flock /tmp/kospi-scanner.lock bash deploy/close.sh`를 실행하고 last_run_date를 확인합니다. 이미 정산한 날은 변경 없이 종료합니다.
 3. **기존 계좌에서 거래일을 건너뛰면 다음 거래일 실행도 중단됩니다.** 자동 실행을 잠시 중지하고 계좌 파일과 입력을 백업합니다. 별도 복구 디렉터리에 직전 정상 상태와 누락일의 signals.json, 뮤즈 이력, judge_cache 및 확정 일봉 캐시를 복원합니다. 해당 날짜별 입력으로 `.venv/bin/python scripts/paper_trade.py --date YYYY-MM-DD --data-dir 복구/data --cache-root 복구/.cache`를 거래일 순으로 실행합니다. 최신 거래일까지 계좌와 거래 내역을 검증한 뒤 복구한 paper_trading.json을 운영에 반영하고 cron을 재개합니다. 입력을 확보할 수 없으면 운영자 검토가 필요합니다. 날짜를 임의 수정하거나 계좌를 삭제하지 마세요.
 
@@ -33,10 +33,10 @@ jq -e --arg day "$(TZ=Asia/Seoul date +%F)" '
 signal-web은 signal-api를 통해 신호, 시장 데이터, 판정 결과와 모의매매 계좌를 조회합니다.
 
 ```
-[cron Job A] 16:10 KST   scripts/collect.py            → .cache/{tf}/<ticker>.parquet  (OHLCV)
-                                                         + data/market_snapshot.json    (KOSPI/KOSDAQ + ETF + 매크로)
-[cron Job H] 수집 직후   scripts/build_judge.py        → data/judge_screen.json
-[cron Job B] 판정 종료 후   cli.py --format signals_ui    → data/signals.json             ★ 전략 SSOT
+[cron Job H] 16:10 KST   scripts/build_judge.py        → data/judge_screen.json
+[cron Job A] 판정 직후   scripts/collect.py            → .cache/{tf}/<ticker>.parquet  (OHLCV)
+                                                         + data/market_snapshot.json    (KOSPI/KOSDAQ 500∩500 + 매크로)
+[cron Job B] 수집 종료 후   cli.py --format signals_ui    → data/signals.json             ★ 전략 SSOT
 [cron Job P] 판정·신호 성공 및 당일 검증 후 scripts/paper_trade.py → data/paper_trading.json
              09:01,31~   동일 (intraday 30분 간격, collect → cli 페어링)
 [cron Job C] */2 09-15   scripts/collect_live.py        → data/market_snapshot.json    (현재가 + 시장지수 부분 갱신)
@@ -292,8 +292,8 @@ cp -r public .next/standalone/public
 sudo systemctl restart signal-web
 ```
 
-또는 전체 배포 스크립트를 사용합니다. 이 스크립트는 최신 코드 반영, `collect.py`,
-`build_judge.py`, `cli.py --format signals_ui`, web 재빌드, api/web 재시작을 수행합니다. 수집부터 스캔까지 cron과 같은 `/tmp/kospi-scanner.lock`을 잡고 CLI에 `JUDGE_SCREEN_PATH=$OUTPUT_DIR/judge_screen.json`을 지정합니다. 정산은 마감 cron에서만 실행합니다.
+또는 전체 배포 스크립트를 사용합니다. 이 스크립트는 최신 코드 반영, `build_judge.py`,
+`collect.py`, `cli.py --format signals_ui`, web 재빌드, api/web 재시작을 수행합니다. 판정부터 스캔까지 cron과 같은 `/tmp/kospi-scanner.lock`을 잡고 CLI에 `JUDGE_SCREEN_PATH=$OUTPUT_DIR/judge_screen.json`을 지정합니다. 정산은 마감 cron에서만 실행합니다.
 
 ```bash
 cd "$APP_DIR"
@@ -328,18 +328,18 @@ VENV_PYTHON=/opt/apps/kospi-scanner/.venv/bin/python
 LOG_DIR=/opt/apps/logs/kospi-scanner/
 LOCK=/tmp/kospi-scanner.lock
 
-# 마감 배치 (평일 16:10 KST) Job A 수집 → H 판정 → B 신호 → P 모의매매
-# 수집 실패 시 중단. 판정 실패 시 스캔은 계속한다. 판정 성공·KST 당일 파일 검증·전략 오류 없는 스캔이 모두 충족돼야 정산한다.
+# 마감 배치 (평일 16:10 KST) Job H 판정 → A 수집 → B 신호 → P 모의매매
+# 판정 또는 수집 실패 시 중단한다. 판정 성공·KST 당일 파일 검증·전략 오류 없는 스캔이 모두 충족돼야 정산한다.
 # 마감 체인 실패 시 cron 메일로 알림. 당일 복구 절차는 docs/deploy.md 참조.
 10 16 * * 1-5 cd "$APP_DIR" && flock "$LOCK" bash deploy/close.sh || { echo "마감 배치 실패: $LOG_DIR 로그 확인 및 당일 복구 필요" >&2; exit 1; }
 
 # Job C30 (장중 1h 신호): 30분 간격 collect(1h) → cli 페어링
 # flock -n: 이미 실행 중이면 skip (Job B14와 충돌 방지)
-1,31 9-15 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON scripts/collect.py --market KOSPI --cache-root .cache --timeframes 1h >> $LOG_DIR/collect_intraday.log 2>&1 && $VENV_PYTHON cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals_intraday.log 2>&1"
+1,31 9-15 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON scripts/collect.py --market ALL --cache-root .cache --timeframes 1h >> $LOG_DIR/collect_intraday.log 2>&1 && $VENV_PYTHON cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals_intraday.log 2>&1"
 
 # Job B14 (14:00 1D 포함 전체 갱신): 오늘 14:00 현재가를 1D close로 반영
 # smart-skip 없이 1D 강제 갱신. flock으로 C30(14:01)과 직렬화
-0 14 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON scripts/collect.py --market KOSPI --cache-root .cache --timeframes 1D 1h --no-smart-skip >> $LOG_DIR/collect_intraday.log 2>&1 && $VENV_PYTHON cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals_intraday.log 2>&1"
+0 14 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON scripts/collect.py --market ALL --cache-root .cache --timeframes 1D 1h --no-smart-skip >> $LOG_DIR/collect_intraday.log 2>&1 && $VENV_PYTHON cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals_intraday.log 2>&1"
 
 # Job C (실시간 현재가): 시장 지수 + 시그널 종목 현재가만 갱신 (2분 주기, 09:00-15:59)
 */2 9-15 * * 1-5 cd $APP_DIR && $VENV_PYTHON scripts/collect_live.py >> $LOG_DIR/live.log 2>&1
@@ -352,9 +352,9 @@ LOCK=/tmp/kospi-scanner.lock
 
 | Job | 시각 | 내용 |
 |-----|------|------|
-| Job A | 16:10 | `collect.py` — 1D/1W/1h OHLCV 수집 |
-| Job H | Job A 성공 직후 | `build_judge.py` — 수집한 일봉으로 판정 결과 갱신 |
-| Job B | Job H 종료 직후 | `cli.py` — 일봉 기준 signals.json 갱신 |
+| Job A | Job H 성공 직후 | `collect.py` — 1D/1W/1h OHLCV 수집 |
+| Job H | 16:10 | `build_judge.py` — 공통 유니버스와 판정 결과 갱신 |
+| Job B | Job A 종료 직후 | `cli.py` — 일봉 기준 signals.json 갱신 |
 | Job P | Job H·B 성공 및 당일 판정 검증 후 | `paper_trade.py` — 8계좌 정산 |
 | Job C30 | 1,31분 (09~15시) | collect(1h) → cli 페어링. `flock`으로 Job B14와 직렬화 |
 | Job B14 | 14:00 | 1D 포함 강제 갱신 (`--no-smart-skip`). 오늘 14:00 현재가를 1D close로 반영 |
@@ -362,7 +362,7 @@ LOCK=/tmp/kospi-scanner.lock
 | Job G | 토 02:00 | `collect_wf_history.py --years 2` — WF 검증용 장기 일봉 수집 (`.cache_wf/1D/*.parquet`) |
 | Job F | Job G 직후 (`&&`) | `aggregate_holding_recommendations.py --lookback-buffer-days 320` — 입력은 `.cache` 가 아니라 `.cache_wf`. Job G 가 먼저 돌아야 새 시장 구간이 반영된다. 산출물은 `data/holding_recommendations.json` |
 
-마감 배치는 같은 `flock` 안에서 순서대로 실행한다. 수집 실패 시 중단하고, 판정 실패 시 `judge.log`에 오류를 남긴 뒤 스캔을 계속한다. 기존 파일은 `generated_at`의 KST 날짜가 스캔 기준일과 같을 때만 재사용한다. 주말 기본 실행은 직전 금요일이 기준이며, 휴장으로 마지막 봉이 오래된 경우에도 종목별 `base_date`로 생성일을 대신하지 않는다. 파일 누락·손상·빈 결과·생성일 불일치 시 경고를 남기고 전략 1·6·7은 기존 유니버스로 폴백하며 핵심 4개는 신호를 내지 않는다. 장중 스캔에도 같은 정책을 적용한다.
+마감 배치는 같은 `flock` 안에서 판정 → 수집 → 스캔 → 정산 순으로 실행하며 실패 시 중단한다. `--market ALL`은 두 시장 합산 거래량 상위 500 ∩ 시가총액 상위 500에서 제외 규칙을 적용한 판정 목록을 사용한다. 장중에는 직전 거래일 목록까지 허용하되 핵심 조합 신호는 당일 판정에서만 생성한다. 계좌 종목은 목록에서 빠져도 시세를 수집한다. API가 별도 경로에 Muse 이력을 저장하면 cron에도 동일한 `MUSE_DATA_DIR`을 지정한다.
 
 **Job C30과 Job B14의 분리 이유**: C30은 1h만 수집해 속도를 높이고, 14:00에는 1D도 함께 갱신해 오늘 시가·현재가를 일봉에 반영해요. 오늘 날짜의 1D 수집은 캐시 마지막 봉부터 다시 받아 미완료 종가를 교체합니다.
 
@@ -462,7 +462,7 @@ tail -f /opt/apps/logs/kospi-scanner/live.log              # Job C 실시간 현
 | 증상 | 원인 | 해결 |
 |------|------|------|
 | `502 Bad Gateway` | signal-api 또는 signal-web 미실행 | `systemctl restart signal-api signal-web` |
-| `curl /api/signals` → `503 signals_not_generated` | `data/signals.json` 미생성 | `cd /opt/apps/kospi-scanner && .venv/bin/python cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui` 수동 실행 |
+| `curl /api/signals` → `503 signals_not_generated` | `data/signals.json` 미생성 | `cd /opt/apps/kospi-scanner && .venv/bin/python cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui` 수동 실행 |
 | `/_next/static/` JS 청크 400 Bad Request | standalone 빌드 후 정적 파일 미복사 — `.next/standalone/.next/static/` 가 비어 있음 | `NEXT_PUBLIC_API_URL=https://sigbora.com bash deploy/deploy.sh` 실행 |
 | Next.js 빌드 실패 (메모리 부족) | Droplet RAM 부족 | swap 추가: `fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile` |
 | cron 미실행 | 시간대 불일치 | `timedatectl set-timezone Asia/Seoul` 후 재설정 |
@@ -496,11 +496,11 @@ signal-api는 `data/signals.json` 파일이 있어야 응답해요. 없으면 `5
 
 ```bash
 # 캐시가 없으면 먼저 수집
-.venv/bin/python scripts/collect.py --market KOSPI --cache-root .cache
+.venv/bin/python scripts/collect.py --market ALL --cache-root .cache
 
 # 판정 → 신호 (로컬 확인용)
 .venv/bin/python scripts/build_judge.py --data-dir data --cache-root .cache
-.venv/bin/python cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui
+.venv/bin/python cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui
 
 # 결과 확인
 jq '.signals | length, .market_regime' data/signals.json

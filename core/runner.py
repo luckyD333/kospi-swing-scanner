@@ -37,9 +37,9 @@ from .decision.factors.momentum_3m import compute_momentum_3m as _compute_moment
 from .decision.max_filter import MaxFilterConfig, evaluate_surge
 from .decision.product_type import ProductType, is_inverse_product_name
 from .decision.tradability_filter import enrich_metadata as _enrich_tradability
-from .judge_screen_file import judge_universe, load_judge_screen
+from .judge_screen_file import load_judge_screen
 from .strategy_base import Candidate, ScanContext, Strategy
-from .universe import UniverseFilter, build_universe
+from .universe import UniverseFilter, build_universe, from_judge_screen
 
 logger = logging.getLogger(__name__)
 
@@ -199,31 +199,38 @@ class ScanRunner:
                 logger.debug(f"시장 국면 로드 실패: {e}", exc_info=True)
 
         # 1) 유니버스 필터 (TF 무관 1회)
-        # 스캔 대상을 판정 유니버스(거래량 500 ∩ 시총 500)와의 교집합으로 제한한다. 판정 유니버스에는 ETF 가 없다.
-        # judge_screen.json 이 없거나 손상이면 기존 유니버스를 그대로 쓴다. 판정 배치 장애로
-        # 전략 1·6·7 신호까지 끊기지 않게 하기 위함이며, 경고 로그로만 알린다.
         judge_screen = load_judge_screen(self.config.judge_screen_path, target_date=target_date)
-        judge_codes = judge_universe(judge_screen)
-        if judge_codes is None:
-            logger.warning("판정 유니버스 없음 → 기존 유니버스로 폴백 (500∩500 제한 미적용)")
-        univ = build_universe(
-            self.client,
-            target_date,
-            UniverseFilter(
-                min_market_cap_bil=self.config.min_market_cap_bil,
-                max_market_cap_bil=self.config.max_market_cap_bil,
-                min_daily_volume=self.config.min_daily_volume,
-                market=self.config.market,
-                max_universe_size=self.config.max_universe_size,
-                max_etf_size=self.config.max_etf_size,
-                allowed_codes=judge_codes,
-            ),
-        )
+        # 장중에는 직전 마감의 목록만 재사용하고 과거 핵심 조합 신호는 내지 않는다.
+        screen = judge_screen
+        if screen is None and self.config.market == "ALL":
+            screen = load_judge_screen(self.config.judge_screen_path, target_date=target_date, allow_previous=True)
+            if screen is None:
+                raise RuntimeError("500∩500 판정 유니버스 없음")
+        if screen:
+            univ = from_judge_screen(screen)
+            for market in ("KOSPI", "KOSDAQ"):
+                caps = self.client.get_market_cap(market, target_date)
+                if "시가총액" in caps:
+                    univ.cap_lookup.update(caps["시가총액"].to_dict())
+        else:
+            logger.warning("판정 유니버스 없음 → 단일 시장 폴백")
+            univ = build_universe(
+                self.client,
+                target_date,
+                UniverseFilter(
+                    min_market_cap_bil=self.config.min_market_cap_bil,
+                    max_market_cap_bil=self.config.max_market_cap_bil,
+                    min_daily_volume=self.config.min_daily_volume,
+                    market=self.config.market,
+                    max_universe_size=self.config.max_universe_size,
+                    max_etf_size=self.config.max_etf_size,
+                ),
+            )
         logger.info(f"📊 유니버스: {len(univ.tickers)}종목")
 
         # 1b) 펀더멘털 (PER/ROE/외인비율/naver_url) — 1회 fetch, 후보 metadata에 사후 주입.
         # source 미지원 시 빈 결과 → naver_url만 ticker 패턴으로 채움 (UI 일관성).
-        fundamentals_lookup = self._collect_fundamentals(univ.tickers, target_date)
+        fundamentals_lookup = self._collect_fundamentals(univ.tickers, target_date, "ALL" if screen else self.config.market)
 
         # 2) OHLCV per-timeframe fetch — disk cache 옵션
         disk = OhlcvDiskCache(self.config.cache_root) if self.config.cache_root else None
@@ -234,7 +241,7 @@ class ScanRunner:
         funnel: dict[str, Any] = {
             "universe_size": len(univ.tickers),
             "pre_cap_limit_size": univ.pre_cap_limit_size,
-            "universe_cap_limit": self.config.max_universe_size or 0,
+            "universe_cap_limit": 500 if screen else self.config.max_universe_size or 0,
             "fetch_success": 0,
             "fetch_failed": 0,
             "short_bars": 0,
@@ -468,7 +475,7 @@ class ScanRunner:
         return result
 
     def _collect_fundamentals(
-        self, tickers: list[str], target_date: str,
+        self, tickers: list[str], target_date: str, market: str,
     ) -> dict[str, dict]:
         """
         펀더멘털 1회 fetch 후 ticker별 dict로 정규화.
@@ -478,7 +485,7 @@ class ScanRunner:
         - naver_url: 항상 ticker 기반 패턴 (UI 일관성)
         """
         try:
-            df = self.client.get_fundamentals(self.config.market, target_date)
+            df = self.client.get_fundamentals(market, target_date)
         except Exception as e:
             logger.warning(f"펀더멘털 fetch 실패: {e}", exc_info=True)
             df = pd.DataFrame()

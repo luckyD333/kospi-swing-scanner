@@ -1,17 +1,18 @@
 import JudgeList from '@/components/JudgeList';
 import JudgeRefresh from '@/components/JudgeRefresh';
 import MenuRow from '@/components/MenuRow';
-import TopNav from '@/components/TopNav';
+import fetchMarketNav from '@/components/MarketNav';
 import { fetchMuseMarket, fetchMuseResults } from '@/lib/api';
 
 export default async function JudgePage() {
-  const [data, market] = await Promise.all([
+  const [data, market, nav] = await Promise.all([
     fetchMuseResults().catch(() => null),
     fetchMuseMarket(undefined, AbortSignal.timeout(2_000)).catch(() => null),
+    fetchMarketNav(),
   ]);
   return (
     <>
-      <TopNav />
+      {nav}
       <MenuRow current="/judge" />
       {market?.latest && (
         <a href="/market" style={{

@@ -67,6 +67,8 @@ class DataClient:
 
     def get_fundamentals(self, market: str, target_date: str) -> pd.DataFrame:
         """펀더멘털 (PER/ROE/외인비율/naver_url) DataFrame. 미지원 source는 빈 결과."""
+        if market == "ALL":
+            return pd.concat([self.get_fundamentals(m, target_date) for m in ("KOSPI", "KOSDAQ")])
         for src in self.ticker_list_sources:
             try:
                 df = src.get_fundamentals(market, target_date)

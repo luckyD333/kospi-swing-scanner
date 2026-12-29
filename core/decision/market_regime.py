@@ -84,7 +84,7 @@ class RegimeAnalysis:
 
 def build_market_proxy(
     cache_root: Path,
-    max_tickers: int = 100,
+    max_tickers: int = 500,
     allowed_tickers: Collection[str] | None = None,
 ) -> pd.DataFrame:
     """시장 전체 동향을 나타내는 마켓 프록시 DataFrame 구축.
@@ -316,7 +316,7 @@ def _fit_hmm_score(proxy: pd.DataFrame) -> tuple[float, float, float, list[dict]
 
 def _build_proxy_1h(
     cache_root: Path,
-    max_tickers: int = 30,
+    max_tickers: int = 500,
     allowed_tickers: Collection[str] | None = None,
 ) -> pd.DataFrame:
     """1m 캐시에서 1h 리샘플링 → 마켓 프록시. 데이터 부족 시 빈 DataFrame."""

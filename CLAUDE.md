@@ -39,14 +39,14 @@ pip install -r requirements.txt
 # 백테스트 데모
 python -m backtest_engine.demo
 
-# Job A: 시장 데이터 수집 (장 마감 후 1회) — KOSPI/KOSDAQ + ETF + 매크로
-python scripts/collect.py --market KOSPI --cache-root .cache --timeframes 1D 1W 1h
-
 # Job H: 마감 판정 (신호 생성 전)
 python scripts/build_judge.py --data-dir data --cache-root .cache
 
+# Job A: 시장 데이터 수집 (장 마감 후 1회) — KOSPI/KOSDAQ 500∩500 + 매크로
+python scripts/collect.py --market ALL --cache-root .cache --timeframes 1D 1W 1h
+
 # Job B: 전략 실행 + UI 직접 소비 포맷 (signals.json 생성, SSOT)
-python cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui
+python cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui
 
 # Job P: 마감 신호 성공 직후 하루 한 번 8계좌 정산 (/api/performance → /performance)
 python scripts/paper_trade.py --data-dir data --cache-root .cache

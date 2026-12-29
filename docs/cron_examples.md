@@ -45,8 +45,8 @@ VENV_PYTHON=/opt/apps/kospi-scanner/.venv/bin/python
 LOG_DIR=/opt/apps/logs/kospi-scanner/
 LOCK=/tmp/kospi-scanner.lock
 
-# 마감 배치 (평일 16:10 KST) Job A 수집 → H 판정 → B 신호 → P 모의매매
-# 수집 실패 시 중단. 판정 실패 시 스캔은 계속한다. 판정 성공·KST 당일 파일 검증·전략 오류 없는 스캔이 모두 충족돼야 정산한다.
+# 마감 배치 (평일 16:10 KST) Job H 판정 → A 수집 → B 신호 → P 모의매매
+# 판정 또는 수집 실패 시 중단한다. 판정 성공·KST 당일 파일 검증·전략 오류 없는 스캔이 모두 충족돼야 정산한다.
 # 마감 체인 실패 시 cron 메일로 알림. 당일 복구 절차는 docs/deploy.md 참조.
 10 16 * * 1-5 cd "$APP_DIR" && flock "$LOCK" bash deploy/close.sh || { echo "마감 배치 실패: $LOG_DIR 로그 확인 및 당일 복구 필요" >&2; exit 1; }
 
@@ -54,16 +54,16 @@ LOCK=/tmp/kospi-scanner.lock
 */2 9-14 * * 1-5 cd /opt/apps/kospi-scanner && .venv/bin/python scripts/collect_live.py >> /opt/apps/logs/kospi-scanner/live.log 2>&1
 
 # Job D: 장중 30분 주기 수집 + 신호 재스캔 (09:01-15:31 KST)
-1,31 9-15 * * 1-5 cd /opt/apps/kospi-scanner && .venv/bin/python scripts/collect.py --market KOSPI --cache-root .cache --timeframes 1D 1h 1m >> /opt/apps/logs/kospi-scanner/collect_intraday.log 2>&1 && .venv/bin/python cli.py --strategy all --cache-root .cache --output-dir data --format signals_ui >> /opt/apps/logs/kospi-scanner/signals_intraday.log 2>&1
+1,31 9-15 * * 1-5 cd /opt/apps/kospi-scanner && .venv/bin/python scripts/collect.py --market ALL --cache-root .cache --timeframes 1D 1h 1m >> /opt/apps/logs/kospi-scanner/collect_intraday.log 2>&1 && .venv/bin/python cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui >> /opt/apps/logs/kospi-scanner/signals_intraday.log 2>&1
 ```
 
 ### Job 실행 시간표
 
 | Job | 스케줄 | 역할 |
 |-----|--------|------|
-| A | 평일 16:10 | 장 마감 후 전체 OHLCV 수집 (1D 1W 1h) |
-| H | A 성공 직후 | 판정 파일 생성 |
-| B | H 종료 직후 | 전체 전략 스캔 → signals.json |
+| A | H 성공 직후 | 장 마감 후 전체 OHLCV 수집 (1D 1W 1h) |
+| H | 평일 16:10 | 판정 파일 생성 |
+| B | A 종료 직후 | 전체 전략 스캔 → signals.json |
 | P | H·B 성공 및 당일 판정 검증 후 | 8계좌 정산 → paper_trading.json |
 | C | 평일 09:00-14:58, 2분 주기 | 시그널 종목 현재가만 경량 패치 |
 | D | 평일 09:01-15:31, 30분 주기 | 1m 분봉 포함 전체 수집 + 전략 재스캔 |
@@ -72,7 +72,7 @@ LOCK=/tmp/kospi-scanner.lock
 - Job C: `collect_live.py` — 네트워크 호출 최소화. 시그널 종목의 현재가·등락률만 갱신
 - Job D: `collect.py` + `cli.py` — 1m 분봉 수집으로 `minute_close` 설정 → `current_price ≠ entry_price` 보장. 30분 주기로 전략 시그널 전체 재계산
 
-**마감 장애 대응** — cron 메일 수신을 설정하고 paper_trade.log를 확인합니다. deploy/close.sh는 판정 실패 시에도 스캔을 계속합니다. 이번 판정 실패, judge_screen.json의 generated_at이 KST 당일이 아닌 경우, 파일 검증 실패 또는 개별 전략 오류가 있으면 정산을 막고 실패로 종료합니다. judge.log와 signals.log를 확인하고 당일 전체 체인을 재실행하세요. 기존 계좌에서 거래일을 건너뛰면 다음 거래일 실행도 중단되므로 [수동 복구 절차](deploy.md#v5-recovery)를 따르세요.
+**마감 장애 대응** — cron 메일 수신을 설정하고 paper_trade.log를 확인합니다. deploy/close.sh는 판정 실패 시 중단합니다. 이번 판정 실패, judge_screen.json의 generated_at이 KST 당일이 아닌 경우, 파일 검증 실패 또는 개별 전략 오류가 있으면 정산을 막고 실패로 종료합니다. judge.log와 signals.log를 확인하고 당일 전체 체인을 재실행하세요. 기존 계좌에서 거래일을 건너뛰면 다음 거래일 실행도 중단되므로 [수동 복구 절차](deploy.md#v5-recovery)를 따르세요.
 
 F&G의 Volatility는 국내 1D 실현변동성이므로, 장중 30분 단위 F&G 갱신은 Job D(30분 full collect) 활성화 시에만 적용된다. Job A 단독 운영 시 F&G는 장 마감 후 1회 갱신된다.
 V-KOSPI도 Job A/D의 full collect에서 증권플러스 일봉 JSON으로 갱신하며, F&G와 합산하거나 후보 순위·차단에 사용하지 않는다.
@@ -85,14 +85,14 @@ V-KOSPI도 Job A/D의 full collect에서 증권플러스 일봉 JSON으로 갱�
 
 | 옵션 | 값 | 설명 |
 |------|-----|------|
-| `--market` | `KOSPI` \| `KOSDAQ` | 시장 선택. **단일값만 지원** (argparse `choices` 제한) |
+| `--market` | `ALL` | 판정 유니버스 500∩500 (argparse `choices` 제한) |
 | `--cache-root` | `.cache` | 캐시 저장 경로 |
 | `--timeframes` | `1D 1W 1h 1m` | 수집할 타임프레임. 장중 수집 시 `1m` 포함 필수 |
 | `--lookback-days` | `90` | 과거 몇 일까지 수집할지 (기본: 90) |
 | `--no-smart-skip` | flag | smart-skip 비활성화 (기본: 활성화) |
 | `--max-universe` | `500` | 시총 상위 N개만 수집 (빠른 수집용) |
 
-**`--market` 주의:** argparse가 단일값만 받으므로 `--market KOSPI --market KOSDAQ`는 마지막 값(KOSDAQ)만 적용됨. 두 시장을 모두 수집하려면 collect.py를 두 번 호출해야 한다.
+운영 기본값 `--market ALL`은 판정 파일의 KOSPI·KOSDAQ 합산 목록을 사용한다.
 
 **smart-skip (기본 활성화) 동작:**
 - 1D는 마지막 수집 이후 20시간 이상, 1h는 1시간 이상 경과 후 재수집
@@ -186,7 +186,7 @@ crontab에서 `\` 줄 연속은 cronie(RHEL/CentOS/Fedora)는 지원하지만 Vi
 
 ```bash
 # ✅ 한 줄 — 모든 cron 구현에서 동작
-10 16 * * 1-5 cd /opt/apps/kospi-scanner && .venv/bin/python scripts/collect.py --market KOSPI --cache-root .cache >> logs/collect.log 2>&1
+10 16 * * 1-5 cd /opt/apps/kospi-scanner && .venv/bin/python scripts/collect.py --market ALL --cache-root .cache >> logs/collect.log 2>&1
 ```
 
 ### 로그 관리

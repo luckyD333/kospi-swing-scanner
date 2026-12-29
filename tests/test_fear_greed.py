@@ -165,8 +165,8 @@ def test_load_universe_closes_and_breadth_golden(tmp_path):
     assert breadth.iloc[-1] == 0.5
 
 
-def test_load_universe_closes_uses_first_100_stocks(tmp_path):
-    """F&G 구성 종목은 전달된 주식 유니버스의 선두 100개로 고정한다."""
+def test_load_universe_closes_uses_entire_universe(tmp_path):
+    """F&G 구성 종목은 전달된 주식 유니버스의 전체를 사용한다."""
     from core.decision.fear_greed import _load_universe_closes
 
     one_d_dir = tmp_path / "1D"
@@ -180,7 +180,7 @@ def test_load_universe_closes_uses_first_100_stocks(tmp_path):
 
     closes = _load_universe_closes(tmp_path, tickers)
 
-    assert list(closes.columns) == tickers[:100]
+    assert list(closes.columns) == tickers
 
 
 def test_breadth_ignores_missing_constituent_instead_of_counting_zero_return():

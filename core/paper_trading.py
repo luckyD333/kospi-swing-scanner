@@ -25,6 +25,14 @@ LABELS = {
 KST = timezone(timedelta(hours=9))
 
 
+def account_tickers(state: dict) -> set[str]:
+    return {
+        p["ticker"]
+        for a in state["accounts"].values()
+        for p in a["positions"] + a["pending_orders"]
+    }
+
+
 def initial_state(day: str) -> dict:
     return {
         "schema_version": "1.0",

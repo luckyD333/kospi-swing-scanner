@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import math
+import os
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -14,18 +15,14 @@ from core.cache.ohlcv_disk import OhlcvDiskCache
 from core.data_fetch import DataClient, OhlcvCache
 from core.dates import is_same_trading_day, trading_days_since
 from core.judge_data.collect import MARKET_CLOSE, RawCache, write_json_atomic
-from core.paper_trading import KST, advance, initial_state, validate_state
+from core.paper_trading import KST, account_tickers, advance, initial_state, validate_state
 
 logger = logging.getLogger(__name__)
 
 
 def load_bars(state: dict, day: str, root: Path) -> dict:
     cache = OhlcvCache(DataClient(), OhlcvDiskCache(root))
-    tickers = {
-        p["ticker"]
-        for a in state["accounts"].values()
-        for p in a["positions"] + a["pending_orders"]
-    }
+    tickers = account_tickers(state)
     closed = datetime.combine(date.fromisoformat(day), MARKET_CLOSE, KST)
     bars = {}
     for ticker in tickers:
@@ -66,7 +63,7 @@ def run(day: str, data_dir: Path, cache_root: Path) -> bool:
     target = payload.get("target_date") or payload.get("generated_at", "")[:10]
     if target.replace("-", "") != day.replace("-", ""):
         raise ValueError("당일 signals.json이 필요합니다")
-    muse = data_dir / "muse_results.json"
+    muse = Path(os.getenv("MUSE_DATA_DIR") or data_dir) / "muse_results.json"
     history = (
         json.loads(muse.read_text(encoding="utf-8"))["history"] if muse.exists() else []
     )

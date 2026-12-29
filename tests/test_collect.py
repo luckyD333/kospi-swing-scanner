@@ -794,3 +794,29 @@ def test_collect_fear_greed_uses_last_stock_daily_bar(
     snapshot = json.loads((tmp_path / "data" / "market_snapshot.json").read_text())
     assert snapshot["fear_greed"] is not None
     assert snapshot["fear_greed"]["history"][-1]["date"] == expected
+
+
+def test_판정_전체를_수집하고_계좌_종목은_시세만_추가한다(tmp_path, monkeypatch):
+    from scripts.collect import CollectConfig, run_collect
+
+    monkeypatch.chdir(tmp_path)
+    data = tmp_path / "data"
+    data.mkdir()
+    screen = data / "judge_screen.json"
+    monkeypatch.setenv("JUDGE_SCREEN_PATH", str(screen))
+    screen.write_text(json.dumps({
+        "generated_at": "2026-04-30T16:15:00+09:00",
+        "stocks": [{"code": "005930"}], "failed": [{"code": "000660"}],
+    }))
+    (data / "paper_trading.json").write_text(json.dumps({
+        "accounts": {"a": {"positions": [{"ticker": "111110"}], "pending_orders": []}},
+    }))
+    client = _make_mock_client()
+    cfg = CollectConfig(market="ALL", max_universe_size=1, base_tfs=["1D"])
+    with patch("scripts.collect.DataClient", return_value=client):
+        run_collect(cfg, target_date="20260430")
+    manifest = json.loads((cfg.cache_root / "manifest.json").read_text())
+    assert manifest["tickers"] == ["005930", "000660"]
+    assert "111110" in manifest["tickers_meta"]
+    assert not manifest["include_etf"]
+    client.get_tickers.assert_not_called()

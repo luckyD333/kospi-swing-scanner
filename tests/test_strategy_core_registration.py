@@ -305,18 +305,18 @@ def _run(path: Path, *strategies, **config):
     return runner.run(list(strategies), target_date="20261228")
 
 
-def test_유니버스는_stocks와_failed의_교집합이다(tmp_path):
+def test_유니버스는_stocks와_failed_전체다(tmp_path):
     path = _write(
         tmp_path / "j.json", [_stock("000030", []), _stock("999990", [])], [{"code": "000050", "name": "", "reason": ""}],
     )
     seen = _SeenUniverse()
     _run(path, seen)
-    assert set(seen.universe) == {"000030", "000050"}
+    assert set(seen.universe) == {"000030", "000050", "999990"}
 
 
-def test_교집합은_거래량_상위_N_컷보다_먼저_적용된다(tmp_path):
+def test_교집합에는_거래량_상위_N_컷을_다시_적용하지_않는다(tmp_path):
     seen = _SeenUniverse()
-    _run(_write(tmp_path / "j.json", [_stock("000040", []), _stock("000050", [])]), seen, max_universe_size=2)
+    _run(_write(tmp_path / "j.json", [_stock("000040", []), _stock("000050", [])]), seen, max_universe_size=1)
     assert set(seen.universe) == {"000040", "000050"}
 
 
@@ -349,14 +349,14 @@ def test_runner를_거친_신호가_signals_json까지_도달한다(tmp_path, mo
     path = _write(tmp_path / "j.json", [
         _stock("000010", ["R3"], price=103, breakout_line=99.0),
         _stock("000020", ["R3"], price=108), _stock("000030", ["R3"], price=96),
-        _stock("900010", ["R3"], market="KOSDAQ"),
+        _stock("900010", ["R3"], market="KOSDAQ", price=103),
     ])
     result = _run(path, REGISTRY["strategy_core_r3"]())
     assert result.errors == {}
     [(_, cands)] = result.candidates_by_strategy_tf.items()
     assert {c.ticker: (c.entry_price, c.metadata["product_type"]) for c in cands} == {
         "000010": (100.0, "STOCK"), "000020": (100.0, "STOCK"),
-        "000030": (100.0, "STOCK"), "900010": (10_500.0, "STOCK")}
+        "000030": (100.0, "STOCK"), "900010": (100.0, "STOCK")}
 
     payload = build_signals_payload(
         MarketSnapshot(generated_at="2026-12-28T16:45:00+09:00", source={}, market_indices={}, tickers={}),
@@ -426,3 +426,12 @@ def test_생성일_불일치_폴백(tmp_path, caplog, stamp):
 def test_KST_생성일과_영숫자_코드(tmp_path):
     path = _write(tmp_path / "j", [_stock("00A01b", ["R3"])], generated_at="2026-12-27T16:00:00Z")
     assert [c.ticker for c in _scan("strategy_core_r3", path)] == ["00A01b"]
+
+
+def test_통합_스캔은_직전_거래일_목록만_재사용한다(tmp_path):
+    path = _write(tmp_path / "j", [_stock("000030", ["R3"])], generated_at="2026-12-24T16:10:00+09:00")
+    result = _run(path, REGISTRY["strategy_core_r3"](), market="ALL")
+    assert result.universe_size == 1
+    assert not result.candidates_by_strategy["strategy_core_r3"]
+    with pytest.raises(RuntimeError, match="500∩500"):
+        _run(tmp_path / "missing", market="ALL")

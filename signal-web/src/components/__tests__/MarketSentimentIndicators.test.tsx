@@ -115,7 +115,7 @@ describe('정보용 시장 심리 지표', () => {
     expect(html.match(/코스피/g)).toHaveLength(1);
     expect(html).toContain('popover="auto"');
     const row = html.replace(/<div [^>]*popover="auto"[\s\S]*?<\/div>/g, '');
-    expect(row).toMatch(/<nav .*class="topnav-strip".*지속하락장.*이번 주 매수 쉬기.*F&amp;G.*코스피.*V-KOSPI.*<\/nav>/);
+    expect(row).toMatch(/<nav .*class="topnav-strip".*F&amp;G.*33.*지속하락장.*이번 주 매수 쉬기.*코스피.*V-KOSPI.*<\/nav>/);
     expect(row).not.toMatch(/후반|거래일|다음 주|90거래일 상대 심리/);
   });
 

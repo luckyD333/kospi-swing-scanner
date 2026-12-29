@@ -24,7 +24,7 @@ def resolve_judge_screen_path(path: Path | str | None = None) -> Path:
 
 
 def load_judge_screen(
-    path: Path | str | None = None, *, target_date: str | None = None,
+    path: Path | str | None = None, *, target_date: str | None = None, allow_previous: bool = False,
 ) -> dict[str, Any] | None:
     """판정 결과. 파일이 없거나 손상이면 경고를 남기고 None (예외를 던지지 않는다)."""
     resolved = resolve_judge_screen_path(path)
@@ -57,11 +57,16 @@ def load_judge_screen(
             generated = datetime.fromisoformat(stamp)
             if generated.tzinfo is None:
                 raise ValueError("시간대 누락")
-            day = generated.astimezone(timezone(timedelta(hours=9))).strftime("%Y%m%d")
+            day = generated.astimezone(timezone(timedelta(hours=9))).date()
+            target = datetime.strptime(target_date, "%Y%m%d").date()
         except (KeyError, AttributeError, TypeError, ValueError, OverflowError):
             logger.warning("판정 결과 파일 손상: %s (generated_at 오류)", resolved)
             return None
-        if day != target_date:
+        from .dates import trading_days_since
+
+        if day != target and not (
+            allow_previous and day < target and trading_days_since(day, target) <= 1
+        ):
             logger.warning("판정 생성일 불일치: %s (%s != %s)", resolved, day, target_date)
             return None
     if not payload["stocks"] and not payload["failed"]:

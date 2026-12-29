@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 from pathlib import Path
 
@@ -73,6 +74,19 @@ async def get_signals(strategy: str | None = None):
         body["market_breadth"] = market.breadth
     if market and market.axes:
         body["market_axes"] = market.axes
+    # 스캔 사이에 collect_live가 복구한 WTI도 즉시 노출한다.
+    wti = market.indices.get("wti") if market and isinstance(market.indices, dict) else None
+    if isinstance(wti, dict):
+        price, change = wti.get("value"), wti.get("change_pct")
+        if all(type(v) in (int, float) and math.isfinite(v) for v in (price, change)):
+            body["market_indices"] = {
+                **(body.get("market_indices") or {}),
+                "wti": {
+                    "label": "WTI", "value_display": f"${price:.2f}",
+                    "change_display": f"{change:+.2f}%" if change else "0.00%",
+                    "direction": "up" if change > 0 else "down" if change < 0 else "flat",
+                },
+            }
     if market and market.fear_greed:
         body["fear_greed"] = market.fear_greed
     if market and market.v_kospi:

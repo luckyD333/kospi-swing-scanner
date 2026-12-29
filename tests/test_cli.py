@@ -53,6 +53,7 @@ def test_invalid_date_format_errors():
 
 def test_max_universe_defaults_to_100():
     args = cli.build_parser().parse_args([])
+    assert args.market == "ALL"
     assert args.max_universe == 100
     assert args.max_etf == 30
 
@@ -159,7 +160,7 @@ def _patched_data_client(*args, **kwargs):
 def test_main_with_strategy_one_outputs_json(tmp_path, capsys):
     output_dir = tmp_path / "results"
     with patch("cli.DataClient", side_effect=_patched_data_client):
-        rc = cli.main([
+        rc = cli.main(["--market", "KOSPI",
             "--strategy", "strategy_one_d_v2",
             "--date", "20260418",
             "--top", "5",
@@ -204,7 +205,7 @@ def test_main_returns_nonzero_when_strategy_errors(capsys):
     register(_FailingStrategy)
     try:
         with patch("cli.DataClient", side_effect=_patched_data_client):
-            rc = cli.main([
+            rc = cli.main(["--market", "KOSPI",
                 "--strategy", "failing_in_cli",
                 "--date", "20260418",
                 "--top", "5",
@@ -226,7 +227,7 @@ def test_max_universe_negative_normalized_to_unlimited(capsys):
 
     try:
         with patch("cli.DataClient", side_effect=_patched_data_client):
-            rc = cli.main([
+            rc = cli.main(["--market", "KOSPI",
                 "--strategy", "strategy_one_d_v2",
                 "--date", "20260418",
                 "--top", "5",
@@ -287,7 +288,7 @@ def test_verbose_flag_sets_debug_level(capsys):
     """
 
     with patch("cli.DataClient", side_effect=_patched_data_client):
-        rc = cli.main([
+        rc = cli.main(["--market", "KOSPI",
             "--strategy", "strategy_one_d_v2",
             "--date", "20260418",
             "--top", "5",

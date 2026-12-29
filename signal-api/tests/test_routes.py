@@ -255,6 +255,7 @@ async def test_signals_overlays_fear_greed(
     """market_snapshot 에 fear_greed 있으면 /api/signals 응답에 포함."""
     import json as _json
     base = _json.loads(market_file.read_text(encoding="utf-8"))
+    base["market_indices"]["wti"] = {"value": 80.47, "change_pct": -0.5684}
     base["fear_greed"] = {
         "score": 72.4,
         "label": "Greed",
@@ -273,6 +274,9 @@ async def test_signals_overlays_fear_greed(
         r = await c.get("/api/signals")
     assert r.status_code == 200
     body = r.json()
+    assert body["market_indices"]["wti"] == {
+        "label": "WTI", "value_display": "$80.47", "change_display": "-0.57%", "direction": "down",
+    }
     assert "fear_greed" in body
     assert body["fear_greed"]["score"] == 72.4
     assert body["fear_greed"]["label"] == "Greed"

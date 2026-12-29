@@ -33,7 +33,6 @@ class UniverseFilter:
     market: str = "KOSPI"
     max_universe_size: int | None = 100  # 일반 주식 거래량 상위 N (None = 무제한)
     max_etf_size: int = 30               # ETF 거래량 상위 N (0 = 제외)
-    allowed_codes: frozenset[str] | None = None  # 지정 시 이 종목만 대상 (상위 N 컷보다 먼저 적용)
 
 
 @dataclass
@@ -45,6 +44,16 @@ class UniverseResult:
     pre_cap_limit_size: int = 0    # 거래량 top-N 컷 전 주식 + ETF 수
     product_type_lookup: dict[str, ProductType] = field(default_factory=dict)
     """ticker → ProductType. ETF API 명단 + 종목명 키워드 + 코드 prefix 분류 (PR-B)."""
+
+
+def from_judge_screen(screen: dict) -> UniverseResult:
+    """합산 순위를 통과한 종목에는 단일 시장 시총·거래량 제한을 다시 적용하지 않는다."""
+    rows = screen["stocks"] + screen["failed"]
+    names = {row["code"]: row.get("name") or row["code"] for row in rows}
+    return UniverseResult(
+        tickers=list(names), name_lookup=names, cap_lookup={}, pre_cap_limit_size=len(names),
+        product_type_lookup=dict.fromkeys(names, ProductType.STOCK),
+    )
 
 
 def build_universe(
@@ -65,8 +74,6 @@ def build_universe(
       - 시총 조회 실패 → 필터 없이 전종목 통과 (warning)
     """
     all_tickers = client.get_tickers(filt.market, target_date)
-    if filt.allowed_codes is not None:
-        all_tickers = [t for t in all_tickers if t in filt.allowed_codes]
 
     cap_lookup: dict[str, float] = {}
     name_lookup: dict[str, str] = {}

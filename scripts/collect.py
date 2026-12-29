@@ -2,7 +2,7 @@
 scripts/collect.py — OHLCV 데이터 수집 Job.
 
 사용:
-    python scripts/collect.py --market KOSPI --max-universe 100 --max-etf 30 \\
+    python scripts/collect.py --market ALL \\
         --cache-root .cache --timeframes 1D 1W 1h
 
 TF 매핑: 1D/1W → base_tf=1D, 1h/2h/4h → base_tf=1m
@@ -31,7 +31,9 @@ from core.data_fetch import DataClient, OhlcvCache
 from core.data_sources.naver import naver_detail_url
 from core.dates import latest_business_day
 from core.decision.product_type import is_swing_ineligible_product_name
-from core.universe import UniverseFilter, build_universe
+from core.judge_screen_file import load_judge_screen
+from core.paper_trading import account_tickers
+from core.universe import UniverseFilter, build_universe, from_judge_screen
 from output.snapshot_builder import build_market_snapshot
 
 logging.basicConfig(
@@ -216,7 +218,12 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
 
     uc = UniverseCache(cfg.cache_root)
     cached = uc.load(cfg.market, target_date)
-    if (
+    screen = load_judge_screen(target_date=target_date, allow_previous=cfg.market == "ALL")
+    if screen:
+        univ = from_judge_screen(screen)
+    elif cfg.market == "ALL":
+        raise RuntimeError("500∩500 판정 유니버스 없음")
+    elif (
         cached
         and cached.get("selection") == "volume"
         and len(cached["tickers"]) >= cfg.max_universe_size
@@ -278,7 +285,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
 
     market_state_ticker_list: list[str] | None = None
     try:
-        market_state_ticker_list = _market_state_tickers(
+        market_state_ticker_list = univ.tickers if screen else _market_state_tickers(
             client, target_date, univ.tickers
         )
         if market_state_ticker_list is None:
@@ -288,7 +295,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
 
     # ETF 전종목 별도 fetch
     etf_tickers: list[str] = []
-    if cfg.include_etf:
+    if cfg.include_etf and not screen:
         try:
             etf_tickers = client.get_tickers("ETF", target_date)
             if cfg.max_etf_size > 0:
@@ -331,6 +338,12 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
                 logger.info(f"시그널 종목 {len(extra)}개 추가 (유니버스 외 종목 포함)")
         except Exception as e:
             logger.warning(f"signals.json 시그널 종목 추가 실패 (skip): {e}")
+
+    # 유니버스를 이탈해도 보유·주문 종목의 정산용 일봉은 필요하다.
+    accounts = signals_path.with_name("paper_trading.json")
+    if accounts.exists():
+        held = account_tickers(json.loads(accounts.read_text(encoding="utf-8")))
+        combined_tickers.extend(sorted(held.difference(combined_tickers)))
 
     disk = OhlcvDiskCache(cfg.cache_root)
     cache = OhlcvCache(client, disk=disk)
@@ -392,7 +405,8 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
         _save_timestamps(cfg.cache_root, timestamps)
 
     # 펀더멘털 (PER/ROE/외인비율/naver_url) 1회 수집 — UI 인덱스용
-    fundamentals = _collect_fundamentals(client, cfg.market, target_date, combined_tickers)
+    market = "ALL" if screen else cfg.market
+    fundamentals = _collect_fundamentals(client, market, target_date, combined_tickers)
     fundamentals_collected_at = datetime.now().isoformat()
 
     # manifest 저장
@@ -403,12 +417,12 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
 
     manifest = {
         "collected_at": datetime.now().isoformat(),
-        "market": cfg.market,
-        "include_etf": cfg.include_etf,
+        "market": market,
+        "include_etf": cfg.include_etf and not screen,
         "stock_count": len(univ.tickers),
         "etf_count": len(etf_tickers),
         "target_date": target_date,
-        "tickers": combined_tickers,
+        "tickers": univ.tickers if screen else combined_tickers,
         "etf_tickers": etf_tickers,
         "base_tfs": cfg.base_tfs,
         "tickers_meta": tickers_meta,
@@ -539,7 +553,9 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
         data_dir = pathlib.Path("data")
         data_dir.mkdir(exist_ok=True)
         snapshot_path = data_dir / "market_snapshot.json"
-        snapshot_path.write_text(snapshot.model_dump_json(indent=2), encoding="utf-8")
+        tmp = snapshot_path.with_suffix(".collect.tmp")
+        tmp.write_text(snapshot.model_dump_json(indent=2), encoding="utf-8")
+        tmp.replace(snapshot_path)
         logger.info(f"[collect] market_snapshot.json 저장 → {snapshot_path}")
         _patch_manifest(manifest_path, {"market_indices_collected_at": market_indices_collected_at})
     except Exception as e:
@@ -936,7 +952,7 @@ def _fetch_market_indices(target_date: str) -> dict[str, dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="OHLCV 수집 Job")
-    parser.add_argument("--market", default="KOSPI", choices=["KOSPI", "KOSDAQ"])
+    parser.add_argument("--market", default="ALL", choices=["KOSPI", "KOSDAQ", "ALL"])
     parser.add_argument("--cache-root", default=".cache")
     parser.add_argument("--max-universe", type=int, default=100)
     parser.add_argument("--max-etf", type=int, default=30, help="ETF 상위 N개 제한 (0=전종목, 기본: 30)")

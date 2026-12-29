@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 def compute_market_breadth(
     cache_root: Path,
     tf: str = "1D",
-    max_tickers: int = 200,
+    max_tickers: int = 500,
 ) -> dict:
     """시총 상위 max_tickers 종목의 breadth 지표 계산.
 
@@ -41,12 +41,14 @@ def compute_market_breadth(
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         tickers_meta = manifest.get("tickers_meta", {})
+        if "tickers" in manifest:
+            tickers_meta = {t: tickers_meta[t] for t in manifest["tickers"] if t in tickers_meta}
     except Exception:
         return {}
 
     sorted_tickers = sorted(
         tickers_meta.items(),
-        key=lambda x: x[1].get("market_cap_bil", 0),
+        key=lambda x: x[1].get("market_cap_bil") or 0,
         reverse=True,
     )
     selected = sorted_tickers[:max_tickers]
