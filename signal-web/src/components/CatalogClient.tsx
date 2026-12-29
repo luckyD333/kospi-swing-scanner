@@ -14,7 +14,7 @@ import Footer from './Footer';
 import AboutOverlay from './AboutOverlay';
 
 interface Props {
-  summary?: React.ReactNode;
+  signalsFailed?: boolean;
   children?: React.ReactNode;
   cards: CardProps[];
   marketIndices: Record<string, MarketIndex>;
@@ -29,7 +29,7 @@ interface Props {
   generatedAt?: string;
 }
 
-export default function CatalogClient({ summary, children, cards, marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
+export default function CatalogClient({ signalsFailed, children, cards, marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
   const router = useRouter();
   const [assetGroup, setAssetGroup] = useState<AssetGroup>(DEFAULT_ASSET_GROUP);
   const [strategy, setStrategy] = useState('ALL');
@@ -129,7 +129,9 @@ export default function CatalogClient({ summary, children, cards, marketIndices,
     [router]
   );
 
-  if (scanFreshnessWarning === true) {
+  const heading = <h2 style={{ font: 'var(--ts-title-md)', color: 'var(--ink)', padding: '20px' }}>전략 신호</h2>;
+
+  if (signalsFailed || scanFreshnessWarning === true) {
     return (
       <div style={{ background: 'var(--canvas)', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <TopNav
@@ -146,14 +148,15 @@ export default function CatalogClient({ summary, children, cards, marketIndices,
           onOpenAbout={() => setAboutOpen(true)}
         />
         <MenuRow />
+        {heading}
 
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', padding: '40px 20px', textAlign: 'center' }}>
           <h1 style={{ fontSize: '32px', fontWeight: '600', marginBottom: '20px', color: 'var(--ink)' }}>
-            데이터 갱신 중
+            {signalsFailed ? '전략 신호를 불러오지 못했습니다' : '데이터 갱신 중'}
           </h1>
-          <p style={{ fontSize: '16px', color: 'var(--body)', marginBottom: '30px', maxWidth: '500px', lineHeight: '1.6' }}>
+          {!signalsFailed && <p style={{ fontSize: '16px', color: 'var(--body)', marginBottom: '30px', maxWidth: '500px', lineHeight: '1.6' }}>
             가장 최근 스캔이 지연되어 신호를 표시할 수 없습니다. 신호 데이터의 정확성을 위해 갱신 후 다시 시도해주세요.
-          </p>
+          </p>}
           {generatedAt && (
             <p style={{ fontSize: '14px', color: 'var(--muted)', marginBottom: '30px' }}>
               마지막 스캔: {generatedAt}
@@ -176,6 +179,7 @@ export default function CatalogClient({ summary, children, cards, marketIndices,
           </button>
         </div>
 
+        {children}
         <Footer />
         <AboutOverlay open={aboutOpen} onClose={onCloseAbout} />
       </div>
@@ -211,7 +215,7 @@ export default function CatalogClient({ summary, children, cards, marketIndices,
         onSort={setSortBy}
       />
 
-      {summary}
+      {heading}
 
       {activeCards.length > 0 && visible.length === 0 && (
         <div role="status" style={{ padding: 32, textAlign: 'center' }}>

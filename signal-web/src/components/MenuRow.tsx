@@ -2,6 +2,7 @@ import { ts } from '@/lib/typography';
 
 const LINKS = [
   { href: '/judge', label: 'AI 추천' },
+  { href: '/candidates', label: '후보' },
   { href: '/market', label: '시황' },
   { href: '/screen', label: '스크리너' },
   { href: '/performance', label: '성과' },

@@ -39,7 +39,7 @@ export function readHomeCandidates(data: JudgeScreenResponse | null, codes: stri
 }
 
 export function homeCandidates(data: ScreenData, signalCodes: readonly string[]) {
-  const signals = new Set(signalCodes);
+  const signals = new Set(signalCodes.map(code => code.toUpperCase()));
   const names = new Map(data.algorithms.map(a => [a.id, conditionName(a)]));
   const met: Candidate[] = [];
   const imminent: Candidate[] = [];
@@ -47,7 +47,7 @@ export function homeCandidates(data: ScreenData, signalCodes: readonly string[])
   const interest: Candidate[] = [];
 
   for (const stock of data.stocks) {
-    if (stock.exclusions.length || signals.has(stock.code)) continue;
+    if (stock.exclusions.length || signals.has(stock.code.toUpperCase())) continue;
     const matched = coreIds.find(id => stock.matched.includes(id));
     if (matched) {
       met.push({ stock, combination: { id: matched, name: names.get(matched) ?? matched }, remaining: [] });

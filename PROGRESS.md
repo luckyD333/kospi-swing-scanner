@@ -50,3 +50,7 @@
 
 ## 2026-12-29 v9 첫 페이지 단계 후보
 브랜치 feat/home-candidates. core_parts 노출(Claude 작성), 단계 후보 UI(Codex 작성), Claude 검토 지적 7건 수정(Codex). 확정 신호 아래 핵심조합 충족·신호 임박(조건 1개 부족)·준비 후보(2개 부족, 충족 0개 제외)·일반 관심 종목(임박·준비 없을 때 점수 상위) 표시, 단계별 최대 5개, 현황 요약 카드 위, 판정 시각·오래됨 경고, 조회 실패 시 후보 영역만 안내. 테스트: Python 전체 2,685 passed·8 skipped, signal-api 209, signal-web vitest 182·tsc·build 통과. 스크린샷 ~/workspace/stock-judge/spec-pr/home-candidates-{1440,390}.png (mock). push·배포는 부모 처리. 배포 시 signal-web 재빌드·재시작, core_parts는 다음 build_judge 배치부터 생성(즉시 보려면 배치 수동 실행), signal-api 재시작 불필요(파일 패스스루).
+
+## 2026-12-29 v10 첫 페이지 재구성과 후보 탭 분리
+signal-web의 현황 요약과 단계 목록을 /candidates로 이동하고 확정 종목 제외를 유지했다. 첫 페이지는 전략 신호 아래 AI 추천 상위 10개와 스크리너 70점 이상 전체를 표시한다. 종목 코드로 다른 출처 배지를 표시하고 조회 실패와 스캔 지연 시에도 독립적인 목록은 유지한다. 후보는 확정 종목 확인 실패 시 안내만 표시한다.
+검증: signal-web npm test 194개 통과(mock), npx tsc --noEmit 통과, npm run build 통과(제한 환경에서 webpack 오류 후 네트워크 허용 재실행). API·Python·의존성 변경 없음.

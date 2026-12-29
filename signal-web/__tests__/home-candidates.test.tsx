@@ -107,7 +107,7 @@ it('준비는 실제 충족 조건이 필요하며 동률인 다른 유효 조�
   expect(result.preparing.map(c => c.combination?.id)).toEqual(['R4']);
 });
 
-it('조회 실패, 빈 결과와 잘못된 배치는 후보 오류와 링크로 표시한다', () => {
+it('조회 실패, 빈 결과와 잘못된 배치는 후보 안내만으로 표시한다', () => {
   expect(readHomeCandidates({ ...data, stocks: [stock('a')] }, [])).toBeTruthy();
   for (const input of [null, { status: 'empty' }, { ...data, stocks: [] },
     { ...data, generated_at: 'bad' }, { ...data, stocks: [stock('a', { exclusions: undefined })] },
@@ -115,7 +115,7 @@ it('조회 실패, 빈 결과와 잘못된 배치는 후보 오류와 링크로 
     const result = readHomeCandidates(input as ScreenData | null, []);
     const html = renderToStaticMarkup(<HomeCandidates data={result} />);
     expect(html).toContain('후보를 불러오지 못했습니다');
-    expect(html).toContain('href="/screen"');
+    expect(html).not.toContain('href="/screen"');
   }
 });
 
@@ -134,7 +134,7 @@ it('판정 조회에만 5초 제한을 적용하고 실패해도 홈 카드를 �
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/judge-screen'),
       expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(page.props.cards).toMatchObject([{ ticker: 'abc' }]);
-    expect(renderToStaticMarkup(page.props.children)).toContain('후보를 불러오지 못했습니다');
+    expect(renderToStaticMarkup(page.props.children)).toContain('스크리너를 불러오지 못했습니다');
   } finally {
     timeout.mockRestore();
     vi.unstubAllGlobals();

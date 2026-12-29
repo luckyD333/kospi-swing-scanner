@@ -33,7 +33,7 @@ export async function fetchPerformance(): Promise<PerformanceResponse> {
 }
 
 export async function fetchMuseResults(): Promise<MuseResultsResponse> {
-  const res = await fetch(`${API_BASE_URL}/api/muse-results`, { cache: 'no-store' });
+  const res = await fetch(`${API_BASE_URL}/api/muse-results`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
   if (!res.ok) throw new Error(`API ${res.status}: /api/muse-results`);
   return res.json() as Promise<MuseResultsResponse>;
 }

@@ -44,7 +44,6 @@ export default function HomeCandidates({ data }: { data: Candidates | null }) {
   if (!data) return (
     <section className={styles.panel}>
       <p role="status">후보를 불러오지 못했습니다</p>
-      {link}
     </section>
   );
 
