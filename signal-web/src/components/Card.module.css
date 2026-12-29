@@ -1,0 +1,47 @@
+.badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.badges span {
+  padding: 2px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font: var(--ts-caption-sm);
+  color: var(--tag);
+}
+.name {
+  color: var(--ink);
+  font: 600 27px/1.1 var(--f-display-stack);
+  letter-spacing: -0.01em;
+  word-break: keep-all;
+  text-decoration: none;
+}
+.name::after { content: ''; position: absolute; inset: 0; }
+.name:focus-visible { outline: none; }
+.name:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 14px/1 var(--f-mono-stack);
+  color: var(--muted-soft);
+}
+.external { display: flex; gap: 8px; position: relative; z-index: 1; }
+.price { display: flex; align-items: baseline; gap: 8px; font: 400 20px/1.2 var(--f-mono-stack); }
+.price small { font: var(--ts-caption); }
+
+/* 카드 높이가 달라도 본문은 바닥에 맞춘다 */
+.body { margin-top: auto; }
+.body > * { border-top: 1px solid var(--hairline); padding: 14px 0; }
+.body > :last-child { padding-bottom: 0; }
+
+.metrics { display: flex; }
+.metrics > div { flex: 1; min-width: 0; }
+.metrics > div + div { margin-left: 12px; padding-left: 12px; border-left: 1px solid var(--hairline); }
+.label { margin-bottom: 4px; font: var(--ts-caption-sm); color: var(--muted-soft); }
+.value {
+  font: 400 14px/1.3 var(--f-mono-stack);
+  color: var(--body);
+  overflow-wrap: anywhere;
+}
+/* 여섯 자리 이상 가격이 세 열 너비를 넘지 않도록 글자를 줄인다 */
+.metrics[data-compact] .value { font-size: 12px; }
+.sub { margin-top: 4px; font: var(--ts-caption-sm); color: var(--muted-soft); overflow-wrap: anywhere; }
+.note { font: var(--ts-caption); color: var(--body); overflow-wrap: anywhere; }

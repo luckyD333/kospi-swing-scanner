@@ -45,7 +45,7 @@ function card(overrides: Partial<CardProps>): CardProps {
 
 function render(props: Partial<CardProps>): string {
   return renderToStaticMarkup(
-    createElement(TickerCard, { card: card(props), onNavigate: () => {}, index: 0 }),
+    createElement(TickerCard, { card: card(props), index: 0 }),
   );
 }
 

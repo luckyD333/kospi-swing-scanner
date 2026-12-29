@@ -7,12 +7,12 @@
   color: var(--body);
   overflow-wrap: anywhere;
 }
-.main header, .main h2, .main h3 { margin: 14px 0; }
-.main h3 { font: var(--ts-title-sm); color: var(--ink); }
+.main header, .main h2, .report h3 { margin: 14px 0; }
+.report h3 { font: var(--ts-title-sm); color: var(--ink); }
 .main > section { border-top: 1px solid var(--hairline); padding: 18px 0; }
 .meta { font: var(--ts-caption); color: var(--muted); }
 .warn, .main [role="alert"] { color: var(--quality-warn); }
-.main strong { color: var(--ink); }
+.main strong, .report strong { color: var(--ink); }
 .row, .tags, .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .main > div { margin-bottom: 12px; }
 .main button {
@@ -78,8 +78,10 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   margin: 12px 0;
 }
-.grid h3 { margin: 0 0 6px; }
+.report .grid h3 { margin: 0 0 6px; }
 .grid article { border-top: 1px solid var(--hairline); padding-top: 10px; }
+
+.stock a { color: var(--link); }
 
 .hint { display: none; }
 @media (max-width: 640px) {

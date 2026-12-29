@@ -1,32 +1,111 @@
 import { notFound } from 'next/navigation';
-import { fetchSignal, fetchSignals } from '@/lib/api';
+import { fetchJudgeScreen, fetchMuseResults, fetchSignal, fetchSignals } from '@/lib/api';
 import { adaptDetailV2 } from '@/lib/adapt';
-import DetailClient from '@/components/DetailClient';
+import { confirmedSignals } from '@/lib/catalog';
+import { naverFinanceUrl } from '@/lib/external-links';
+import { orderedCandidates, readHomeCandidates } from '@/lib/home-candidates';
+import { directionOf, SCREEN_MIN_SCORE } from '@/lib/home-grid';
+import { formatChange, formatKST } from '@/lib/judge';
+import DetailClient, { type DetailSource } from '@/components/DetailClient';
+import { AiSection, ScreenSection } from '@/components/SourceSections';
 
 export default async function Page({ params }: { params: Promise<{ ticker: string }> }) {
   const { ticker } = await params;
+  const same = (code: string) => code.toUpperCase() === ticker.toUpperCase();
 
-  const [signal, context] = await Promise.all([
-    fetchSignal(ticker).catch(() => null),
-    fetchSignals(),
+  // 신호가 없으면 null, 조회에 실패하면 undefined
+  const [signal, context, muse, judge] = await Promise.all([
+    fetchSignal(ticker).catch((error: Error) => error.message.startsWith('API 404') ? null : undefined),
+    fetchSignals().catch(() => null),
+    fetchMuseResults().catch(() => null),
+    fetchJudgeScreen().catch(() => null),
   ]);
 
-  if (!signal) notFound();
+  const screen = judge?.status === 'ok' ? judge : null;
+  const pick = muse?.latest?.picks.find(p => same(p.code));
+  const stock = screen?.stocks.find(s => same(s.code));
+  const item = pick ?? stock;
 
-  const detail = adaptDetailV2(signal);
+  if (!signal && !item) {
+    // 일부 조회가 실패했다면 없는 종목이라고 단정할 수 없다.
+    if (signal === undefined || !muse || !judge) throw new Error('종목 데이터를 불러오지 못했습니다');
+    notFound();
+  }
+
+  const confirmed = confirmedSignals(context);
+  const candidates = confirmed && readHomeCandidates(screen, confirmed);
+  const candidate = candidates ? orderedCandidates(candidates).find(c => same(c.stock.code)) : undefined;
+
+  // 홈·후보와 같은 기준으로 선정된 출처만 보여 준다. 어디에도 선정되지 않았으면 있는 데이터를 그대로 보여 준다.
+  const screenSelected = Boolean(stock && ((stock.score ?? 0) >= SCREEN_MIN_SCORE || candidate));
+  // 전략 목록을 조회하지 못하면 만료 여부를 확인할 수 없으므로 선정된 것으로 보지 않는다.
+  const signalSelected = Boolean(signal && confirmed?.some(same));
+  const showStrategy = Boolean(signal && (signalSelected || (!pick && !screenSelected)));
+  const showScreen = screenSelected || (!signal && !pick);
+
+  const sources: DetailSource[] = [];
+  if (showStrategy && context) sources.push({ id: 'source-strategy', label: '전략 신호' });
+  if (pick) sources.push({ id: 'source-ai', label: 'AI 추천' });
+  if (stock && showScreen) sources.push({ id: 'source-screen', label: '스크리너' });
+
+  const notices: string[] = [];
+  if (signal === undefined) {
+    notices.push('전략 신호를 불러오지 못했습니다');
+  } else if (!context) {
+    notices.push('전략 신호 목록을 불러오지 못해 전략 선정 여부를 확인할 수 없습니다');
+  } else if (signal && !showStrategy) {
+    notices.push(context.scan_freshness_warning
+      ? '전략 신호 스캔이 지연되어 전략 정보를 표시하지 않습니다'
+      : '전략 신호는 만료되었거나 진입 시점이 지나 표시하지 않습니다');
+  }
+  if (!muse) notices.push('AI 추천을 불러오지 못했습니다');
+  if (!judge) notices.push('스크리너를 불러오지 못했습니다');
+
+  // 숨긴 전략의 가격과 지표는 쓰지 않고, 화면에 표시하는 출처의 가격을 쓴다.
+  const quotes = [
+    ...(pick ? [{ label: 'AI 추천', at: muse!.latest!.generated_at, item: pick }] : []),
+    ...(stock && showScreen ? [{ label: '스크리너', at: screen!.generated_at, item: stock }] : []),
+  ];
+  const quote = showStrategy ? undefined : quotes.find(q => q.item.price != null) ?? quotes[0];
+  const detail = adaptDetailV2(quote ? {
+    ticker: quote.item.code,
+    name: signal?.name ?? quote.item.name,
+    generated_at_display: context?.generated_at_display,
+    external_links: { naver_finance: naverFinanceUrl(quote.item.code) },
+    // 재무와 수급은 전략 스캔이 아니라 최신 시장 스냅샷에서 온다.
+    fundamentals: signal?.fundamentals,
+    flow: signal?.flow,
+    live_quote: {
+      current_price: quote.item.price,
+      change_pct: quote.item.pct_change,
+      _display: { change: formatChange(quote.item.pct_change), direction: directionOf(quote.item.pct_change) },
+    },
+  } : signal);
+  const priceSource = quote
+    ? `${quote.label} · ${formatKST(quote.at)}`
+    : ['전략 신호', detail.generatedAtDisplay || context?.generated_at_display].filter(Boolean).join(' · ');
+  const now = Date.now();
 
   return (
     <DetailClient
       detail={detail}
-      marketIndices={context.market_indices}
-      targetDateDisplay={context.target_date_display}
-      marketRegime={context.market_regime}
-      marketBreadth={context.market_breadth}
-      marketAxes={context.market_axes}
-      fearGreed={context.fear_greed ?? null}
-      vKospi={context.v_kospi ?? null}
-      scanFreshnessWarning={context.scan_freshness_warning}
-      marketPhase={context.market_phase ?? null}
-    />
+      sources={sources}
+      notices={notices}
+      priceSource={priceSource}
+      showStrategy={showStrategy}
+      marketIndices={context?.market_indices ?? {}}
+      targetDateDisplay={context?.target_date_display}
+      marketRegime={context?.market_regime}
+      marketBreadth={context?.market_breadth}
+      marketAxes={context?.market_axes}
+      fearGreed={context?.fear_greed ?? null}
+      vKospi={context?.v_kospi ?? null}
+      scanFreshnessWarning={context?.scan_freshness_warning}
+      marketPhase={context?.market_phase ?? null}
+    >
+      {pick && <AiSection pick={pick} discussion={muse!.latest!.discussion}
+        generatedAt={muse!.latest!.generated_at} now={now} />}
+      {stock && showScreen && <ScreenSection stock={stock} candidate={candidate} data={screen!} now={now} />}
+    </DetailClient>
   );
 }

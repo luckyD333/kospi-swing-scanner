@@ -1,10 +1,11 @@
-import type { CardProps } from '@/lib/adapt';
+import { adaptSignal, type CardProps } from '@/lib/adapt';
+import type { SignalsResponse } from '@/types/signal';
 
 export function activeSignalCards(cards: CardProps[]) {
   return cards.filter(c => c.strategyId !== 'all' && c.signalStatus !== 'STOPPED_OUT' && c.signalStatus !== 'STALE');
 }
 
-export function groupSignalCards(rawCards: CardProps[], timeframe = 'ALL') {
+export function groupSignalCards(rawCards: CardProps[]) {
   const grouped = new Map<string, CardProps[]>();
   for (const c of rawCards) {
     const arr = grouped.get(c.ticker) ?? [];
@@ -12,10 +13,8 @@ export function groupSignalCards(rawCards: CardProps[], timeframe = 'ALL') {
     grouped.set(c.ticker, arr);
   }
   return Array.from(grouped.values())
-    .filter(group => timeframe === 'ALL' || group.some(c => c.timeframe === timeframe))
     .map(group => {
-      const candidates = timeframe === 'ALL' ? group : group.filter(c => c.timeframe === timeframe);
-      const rep = candidates.reduce((best, c) => {
+      const rep = group.reduce((best, c) => {
         const br = best.rank ?? Infinity;
         const cr = c.rank ?? Infinity;
         if (cr < br) return c;
@@ -48,4 +47,10 @@ export const isHidden = (card: CardProps): boolean => {
 
 export function confirmedTickers(cards: CardProps[]) {
   return groupSignalCards(activeSignalCards(cards)).filter(c => !isHidden(c)).map(c => c.ticker);
+}
+
+// 조회에 실패했거나 스캔이 지연되면 확정 종목을 알 수 없으므로 null을 돌려준다.
+export function confirmedSignals(data: SignalsResponse | null) {
+  if (!data || data.scan_freshness_warning) return null;
+  return confirmedTickers(data.signals.map(s => adaptSignal(s, data.generated_at_display)));
 }

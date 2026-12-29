@@ -67,9 +67,22 @@ it('구 배치와 3개 부족 종목은 단계 후보가 없을 때만 일반 �
 it('확정 0건 안내와 조합명, 남은 조건, 탐색 링크를 표시한다', () => {
   const html = renderToStaticMarkup(<HomeCandidates data={select([stock('가', { score: 75 })])} />);
   expect(html).toContain('아래에서 신호에 근접한 종목을 확인하세요.');
-  expect(html).toContain('점수 75 · 저점 급락 반전');
+  expect(html).toMatch(/>신호 임박<.*점수.*>75<.*단계.*>매집<.*판정.*>분할매수</);
+  expect(html).toContain('핵심조합: 저점 급락 반전');
   expect(html).toContain('남은 조건: 거래량 1.5배↑');
   expect(html).toContain('href="/screen"');
+});
+
+it('단계별 제목과 목록으로 나누고 점수순으로 놓아 상세로 연결한다', () => {
+  const html = renderToStaticMarkup(<HomeCandidates data={select([
+    stock('준비', { score: 99, core_parts: { R1: parts(false, false, true) } }),
+    stock('임박낮음', { score: 10 }), stock('임박높음', { score: 50 }),
+    stock('충족', { score: 1, matched: ['R1'] }),
+  ])} />);
+  const lists = html.split('<h2 ').slice(1).map(part => [part.match(/>([^<]+)<\/h2><ul class="card-grid">/)![1], part.match(/<li>/g)!.length]);
+  expect(lists).toEqual([['핵심조합 충족', 1], ['신호 임박', 2], ['준비 후보', 1]]);
+  expect(html.split('class="ticker-card"').slice(1).map(card => decodeURIComponent(card.match(/href="\/signals\/([^"]+)"/)![1])))
+    .toEqual(['충족', '임박높음', '임박낮음', '준비']);
 });
 
 it('대표 카드가 표시되는 종목만 확정하고 후보에서 제외한다', () => {

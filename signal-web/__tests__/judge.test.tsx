@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import JudgePage from '@/app/judge/page';
 import JudgeList from '@/components/JudgeList';
 import { formatChange, formatKST, formatPrice, isStale } from '@/lib/judge';
-import type { MusePick, MuseResultsResponse } from '@/types/muse-results';
+import type { DiscussionTurn, MusePick, MuseResultsResponse } from '@/types/muse-results';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -96,9 +96,9 @@ describe('AI 추천', () => {
     expect(html).not.toContain('전문가 판정1');
     expect(html).toContain('매수 의견 없음');
     expect(html).toContain('매수 0 · 중립 0 · 매도 0 · 유보 0');
-    expect(html).not.toMatch(/투표 상세|<button/);
+    expect(html).not.toMatch(/회의 내용|<button/);
     const absent = renderVotes({ expert1_votes: null, expert2_votes: null, judges24: null });
-    expect(absent).toContain('판정단 안건 아님');
+    expect(absent).toContain('규칙 판정 안건 아님');
     expect(absent).not.toContain('—/6');
   });
 
@@ -121,7 +121,7 @@ describe('AI 추천', () => {
       expect(summary).toContain('aria-label="' + label);
     }
     expect(summary).not.toMatch(/전문가1|거장3|위원1 ·/);
-    expect(details).toContain('투표 상세');
+    expect(details).toContain('회의 내용');
     for (const group of Object.values(votes_detail)) {
       for (const member of group ?? []) expect(details).toContain(member.name + '</strong>');
     }
@@ -181,6 +181,48 @@ describe('AI 추천', () => {
     }
   });
 
+  it('추천 종목 이름은 종목 상세로 연결한다', () => {
+    expect(renderVotes({})).toMatch(/<a [^>]*href="\/signals\/005930"[^>]*>삼성전자<\/a>/);
+  });
+
+  function meeting(fields: Partial<MusePick>, discussion?: DiscussionTurn[]) {
+    const container = document.createElement('div');
+    container.innerHTML = renderToStaticMarkup(<JudgeList now={now} data={{
+      ...data, latest: { ...latest, discussion, picks: [{ ...pick, ...fields }] },
+    }} />);
+    const dialog = [...container.querySelectorAll('dialog')].find(d => d.getAttribute('aria-label')?.endsWith('회의 내용'));
+    return [...dialog?.querySelectorAll('section') ?? []].map(s => s.textContent!);
+  }
+  const votes_detail: MusePick['votes_detail'] = {
+    masters: [{ name: '박거장', stance: 'for', style: 'short' }], judges24: [{ name: '최위원', stance: 'buy' }],
+  };
+
+  it('규칙 판정과 거장 판정을 나누고 각각 끝에 집계 기반 결론을 붙인다', () => {
+    const sections = meeting({ votes_detail });
+    expect(sections).toHaveLength(3);
+    expect(sections[1]).toMatch(/^거장 판정.*박거장.*최종 회의 결론 집계 기반 요약찬성 3\/8 \(단기 3\/4 · 중기 0\/4\)$/);
+    expect(sections[2]).toMatch(/^규칙 판정.*최위원.*최종 회의 결론 집계 기반 요약매수 15 · 중립 5 · 매도 2 · 유보 2$/);
+    expect(sections.join()).not.toMatch(/판정단|최종 추천 논의|최종 결론/);
+  });
+
+  it('회의 내용은 이 종목의 발언과 전체 최종 결론을 저장 순서대로 표시한다', () => {
+    const discussion: DiscussionTurn[] = [
+      { speaker: '의장', role: '의장', text: '시황 점검' },
+      { speaker: '나', role: '판정단', code: pick.code, stance: 'buy', text: '첫 발언' },
+      { speaker: '다', role: '거장', code: '000660', text: '다른 종목' },
+      { speaker: '라', role: '거장', code: pick.code, stance: 'against', text: '둘째 발언' },
+      { speaker: '의장', role: '의장', code: pick.code, stance: 'final', text: '종목 결론' },
+      { speaker: '의장', role: '의장', stance: 'final', text: '전체 결론' },
+    ];
+    const talk = meeting({ votes_detail }, discussion).at(-1)!;
+    expect(talk).toMatch(/^최종 추천 논의.*나 · 규칙 판정.*첫 발언.*라 · 거장 판정.*둘째 발언.*최종 결론종목 결론.*최종 결론전체 결론$/);
+    expect(talk).not.toMatch(/시황 점검|다른 종목|판정단/);
+    // 명단이 없어도 저장된 논의가 있으면 회의 내용을 열 수 있다.
+    expect(meeting({}, discussion).at(-1)).toBe(talk);
+    // 최종 결론 턴이 없으면 결론을 만들어 내지 않는다.
+    expect(meeting({}, discussion.slice(0, 4)).at(-1)).not.toContain('최종 결론');
+  });
+
   it('일부 상세 명단으로 원본 집계를 덮어쓰지 않는다', () => {
     const votes_detail = { expert1: [{ name: '김민준', stance: 'for' as const }] };
     const html = renderVotes({ votes_detail });
@@ -197,7 +239,7 @@ describe('AI 추천', () => {
     };
     for (const detail of [votes_detail, { expert1: [] }]) {
       const html = renderVotes({ expert1_votes: null, expert2_votes: null, judges24: null, votes_detail: detail });
-      expect(html).not.toContain('투표 상세');
+      expect(html).not.toContain('회의 내용');
       expect(html).not.toMatch(/집계 없음|김민준|박거장|최위원|<dialog/);
     }
   });
@@ -234,7 +276,7 @@ describe('AI 추천', () => {
     expect(modal.split('</header>')[1]).not.toMatch(/<p|평단/);
     const alone = renderVotes({ ...fields, expert2_votes: null });
     expect(alone.match(/<li /g)).toHaveLength(24);
-    expect(alone).not.toContain('거장 회의');
+    expect(alone).not.toContain('거장 판정');
     const zero = { buy: 0, neutral: 24, sell: 0, hold: 0 };
     const hmm = renderVotes({ ...fields, expert1_votes: null, judges24: zero,
       votes_detail: { masters: votes_detail.masters } }).split('<dialog')[0];
@@ -325,12 +367,12 @@ describe('AI 추천', () => {
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/api\/muse-results$/), { cache: 'no-store', signal: expect.any(AbortSignal) });
     expect(html).toContain('불러오지 못했습니다');
     expect(html).toContain('href="/"');
-    expect(html).toMatch(/<\/nav><nav [^>]*><a href="\/"[^>]*>홈<\/a><a href="\/judge" aria-current="page"[^>]*>AI 추천<\/a>/);
+    expect(html).toMatch(/<\/nav><div class="menu-bar"><nav [^>]*><a href="\/"[^>]*>홈<\/a><a href="\/judge" aria-current="page"[^>]*>AI 추천<\/a>/);
   });
 });
 
 describe('추천 논의', () => {
-  it('투표 상세 없이도 저장 순서와 종목 전환, 의장의 명시적 최종 합의를 표시한다', () => {
+  it('투표 명단 없이도 저장 순서와 종목 전환, 의장의 명시적 최종 결론을 표시한다', () => {
     const discussion: NonNullable<MuseResultsResponse['latest']>['discussion'] = [
       { speaker: '사회자', role: '의장', text: '시황 점검' },
       { speaker: '가', role: '전문가', code: pick.code, text: '수급 개선' },
@@ -346,8 +388,9 @@ describe('추천 논의', () => {
     expect(dialog.querySelector('header')?.textContent).toContain('실제 발언이 아닙니다');
     expect(Array.from(dialog.querySelectorAll('h3'), h => h.textContent))
       .toEqual(['삼성전자 · 005930', '000660', '전체 논의']);
-    expect(dialog.textContent).toMatch(/진행.*시황 점검.*수급 개선.*보유.*추가 확인.*유보.*과열 우려.*최종 합의/);
-    expect(dialog.textContent?.match(/최종 합의/g)).toHaveLength(1);
+    expect(dialog.textContent).toMatch(/진행.*시황 점검.*수급 개선.*보유.*추가 확인.*유보.*과열 우려.*최종 결론/);
+    expect(dialog.textContent?.match(/최종 결론/g)).toHaveLength(1);
+    expect(dialog.textContent).not.toContain('판정단');
     expect(dialog.textContent).toContain(discussion[4].text);
   });
 
@@ -357,7 +400,7 @@ describe('추천 논의', () => {
       <JudgeList data={{ ...data, latest: { ...latest, discussion: [], picks: [votes] } }} now={now} />
     );
     expect(html).not.toContain('추천 논의');
-    expect(html).toContain('투표 상세');
+    expect(html).toContain('회의 내용');
     expect(html).toContain('원문');
   });
 });

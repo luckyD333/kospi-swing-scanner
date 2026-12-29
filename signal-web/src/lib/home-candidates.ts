@@ -85,3 +85,23 @@ export function homeCandidates(data: ScreenData, signalCodes: readonly string[])
     },
   };
 }
+
+const stages = [
+  { key: 'met', label: '핵심조합 충족', tone: 'var(--ink)' },
+  { key: 'imminent', label: '신호 임박', tone: 'var(--quality-warn)' },
+  { key: 'preparing', label: '준비 후보', tone: 'var(--link)' },
+  { key: 'interest', label: '일반 관심 종목 · 매매 신호 아님', tone: 'var(--body)' },
+] as const;
+
+export type StagedCandidate = Candidate & { label: string; tone: string };
+
+// 후보가 있는 단계만 순서대로 돌려준다. 단계별 목록은 이미 점수순이다.
+export function candidateStages(data: ReturnType<typeof homeCandidates>) {
+  return stages.filter(({ key }) => data[key].length).map(({ key, label, tone }) => ({
+    key, label, items: data[key].map((c): StagedCandidate => ({ ...c, label, tone })),
+  }));
+}
+
+export function orderedCandidates(data: ReturnType<typeof homeCandidates>): StagedCandidate[] {
+  return candidateStages(data).flatMap(stage => stage.items);
+}

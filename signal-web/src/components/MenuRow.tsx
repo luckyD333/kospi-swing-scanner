@@ -11,22 +11,17 @@ const LINKS = [
 
 export default function MenuRow({ current, children }: { current?: string; children?: React.ReactNode }) {
   return (
-    <nav aria-label="추천 및 탐색" className="scroll-x-hidden" style={{
-      borderBottom: '1px solid var(--hairline)',
-      padding: '0 clamp(4px, 3vw, 40px)',
-      display: 'flex',
-      alignItems: 'center',
-      flexWrap: 'nowrap',
-    }}>
-      {LINKS.map(({ href, label }) => (
-        <a key={href} href={href} aria-current={current === href ? 'page' : undefined} style={{
-          ...ts('nav-link', current === href ? 'var(--ink)' : 'var(--link)'), textDecoration: 'none',
-          padding: '16px', whiteSpace: 'nowrap',
-          borderBottom: `1px solid ${current === href ? 'var(--ink)' : 'transparent'}`,
-        }}>{label}</a>
-      ))}
-      {children && <span style={{ borderLeft: '1px solid var(--hairline)', height: 24, margin: '0 16px', flexShrink: 0 }} />}
+    <div className="menu-bar">
+      <nav aria-label="추천 및 탐색" className="scroll-x-hidden">
+        {LINKS.map(({ href, label }) => (
+          <a key={href} href={href} aria-current={current === href ? 'page' : undefined} style={{
+            ...ts('nav-link', current === href ? 'var(--ink)' : 'var(--link)'), textDecoration: 'none',
+            padding: '16px', whiteSpace: 'nowrap',
+            borderBottom: `1px solid ${current === href ? 'var(--ink)' : 'transparent'}`,
+          }}>{label}</a>
+        ))}
+      </nav>
       {children}
-    </nav>
+    </div>
   );
 }

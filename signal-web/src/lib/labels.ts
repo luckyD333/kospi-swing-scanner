@@ -19,7 +19,6 @@ export const regimeLabel = (value: string) => REGIMES[value] ?? value;
 export const confirmationLabel = (value: string) => CONFIRMATIONS[value] ?? value;
 export const marketLabel = (value: string) => MARKETS[value] ?? value;
 export const productTypeLabel = (value: string) => PRODUCT_TYPES[value] ?? value;
-export const filterLabel = (value: string) => value === 'ALL' ? '전체' : timeframeLabel(value);
 
 const TERMS: Record<string, string> = {
   RSI: '상대강도지수',

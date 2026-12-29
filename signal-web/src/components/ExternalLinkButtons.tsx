@@ -79,17 +79,17 @@ function ExternalIconButton({
   );
 }
 
-export function NaverIconLink({ ticker }: { ticker: string }) {
+export function NaverIconLink({ ticker, name }: { ticker: string; name: string }) {
   return (
-    <ExternalIconButton href={naverFinanceUrl(ticker)} label="네이버 금융에서 보기">
+    <ExternalIconButton href={naverFinanceUrl(ticker)} label={name + ' 네이버 금융에서 보기'}>
       <NaverMark />
     </ExternalIconButton>
   );
 }
 
-export function TradingViewIconLink({ ticker }: { ticker: string }) {
+export function TradingViewIconLink({ ticker, name }: { ticker: string; name: string }) {
   return (
-    <ExternalIconButton href={tradingViewUrl(ticker)} label="트레이딩뷰 차트 열기">
+    <ExternalIconButton href={tradingViewUrl(ticker)} label={name + ' 트레이딩뷰 차트 열기'}>
       <TradingViewMark />
     </ExternalIconButton>
   );

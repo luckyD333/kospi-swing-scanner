@@ -42,6 +42,11 @@
 @media (max-width: 640px) {
   .dialog { width: 100%; max-width: none; height: 100dvh; max-height: none; border: none; border-radius: 0; }
 }
+.conclusion {
+  border-left: 3px solid var(--accent);
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+}
 .turn { margin: 14px 0; }
 .chair {
   margin-left: auto;

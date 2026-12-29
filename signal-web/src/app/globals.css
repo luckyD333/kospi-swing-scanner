@@ -92,40 +92,68 @@ strong, b { font-weight: 600; }
   display: none;
 }
 
-/* TickerCard hover + 애니메이션 — 인라인 transition 완전 대체 */
+/* 화면 아래에 고정된 Footer(30px)가 마지막 내용을 가리지 않게 한다 */
+.page-with-footer { min-height: 100vh; padding-bottom: 60px; }
+
+/* 홈과 후보가 함께 쓰는 카드 그리드 */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(260px, 19%), 1fr));
+}
+.card-grid:not(:empty) { border-top: 1px solid var(--hairline); border-left: 1px solid var(--hairline); }
+.card-grid > * { border-right: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
+/* 목록 항목으로 감싸도 카드가 칸을 가득 채우게 한다 */
+.card-grid > li { display: grid; }
 .ticker-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 32px;
   outline: 1px solid transparent;
   outline-offset: -1px;
   transition: outline-color 200ms ease-out, opacity 400ms ease-out, transform 400ms ease-out;
 }
-.ticker-card:hover {
-  outline: 1px solid var(--hairline-strong);
+.ticker-card:hover { outline-color: var(--hairline-strong); }
+
+/* 메뉴 탭은 왼쪽, 필터는 오른쪽에 둔다 */
+.menu-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 0 clamp(4px, 3vw, 40px);
+  border-bottom: 1px solid var(--hairline);
+}
+.menu-bar nav { display: flex; max-width: 100%; }
+.menu-back {
+  padding: 8px 16px;
+  border-left: 1px solid var(--hairline);
+  color: var(--muted);
+  font: var(--ts-caption);
+  text-decoration: none;
+}
+.filters { display: flex; gap: 8px; margin-left: auto; padding: 8px 0; }
+.filters select {
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  background: var(--canvas);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  color-scheme: dark;
+  font: var(--ts-caption);
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .filters { width: 100%; padding: 0 8px 8px; }
+  .filters select { flex: 1; height: 40px; }
 }
 
 /* 포커스 링 — 키보드 탐색 시 accent 색상 */
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-/* 매매파라미터 그리드 — 데스크탑 4열, 모바일 2×2 */
-.params-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0;
-}
-@media (max-width: 639px) {
-  .params-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .params-grid > div:nth-child(odd) {
-    border-right: 1px solid var(--hairline);
-  }
-  .params-grid > div:nth-child(1),
-  .params-grid > div:nth-child(2) {
-    border-bottom: 1px solid var(--hairline);
-    padding-bottom: 20px;
-  }
 }
 
 .topnav {

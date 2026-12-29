@@ -67,4 +67,16 @@ describe('asset-filter', () => {
       .toEqual(['069500', '700000']);
     expect(isEtfCard(etf)).toBe(true);
   });
+
+  test('분류를 모르는 종목은 ALL 에만 남기고 주식으로 넣지 않는다', () => {
+    const cards = [
+      card({ ticker: 'null', productType: null, pool: null }),
+      card({ ticker: 'unknown', productType: 'UNKNOWN', pool: 'OTHER' }),
+      card({ ticker: 'reit', productType: 'REIT', pool: 'OTHER' }),
+      card({ ticker: 'pool', productType: null, pool: 'STOCK' }),
+    ];
+    expect(filterCardsByAssetGroup(cards, 'ALL')).toHaveLength(4);
+    expect(filterCardsByAssetGroup(cards, '주식').map((c) => c.ticker)).toEqual(['reit', 'pool']);
+    expect(filterCardsByAssetGroup(cards, 'ETF')).toEqual([]);
+  });
 });

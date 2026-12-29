@@ -68,11 +68,13 @@ it('선택한 이력의 본문을 조회한다', async () => {
   expect(html).not.toContain('최신 본문');
 });
 
-it.each([latest, null])('추천 화면에 최신 제목이 있을 때만 표시한다', async (item) => {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(
-    url.endsWith('/muse-market') ? { latest: item } : { status: 'empty', latest: null, history: [] }
-  )));
-  expect(render(await JudgePage()).includes('시황 · 최신 동향')).toBe(!!item);
+it('추천 화면은 시황을 조회하거나 제목 링크를 표시하지 않는다', async () => {
+  const fetchMock = vi.fn(async (_url: string) => Response.json({ status: 'empty', latest: null, history: [] }));
+  vi.stubGlobal('fetch', fetchMock);
+  const html = render(await JudgePage());
+  expect(html).toContain('아직 추천이 없습니다');
+  expect(html).not.toContain('시황 · ');
+  expect(fetchMock.mock.calls.some(([url]) => url.includes('/muse-market'))).toBe(false);
 });
 
 it('5·6단계 제목까지 지원하고 7단계는 본문으로 둔다', () => {
@@ -93,29 +95,6 @@ it('표를 20열과 본문 100행으로 제한하고 이후 문단을 유지한�
   expect(html.match(/<td>/g)).toHaveLength(2000);
   expect(html).not.toContain('초과');
   expect(html).toContain('<p>다음 문단</p>');
-});
-
-it('시황 조회가 2초 만에 중단되면 링크 없이 추천 화면을 표시한다', async () => {
-  const controller = new AbortController();
-  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
-  try {
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
-      if (url.endsWith('/muse-market')) {
-        return new Promise<Response>((_, reject) => {
-          init.signal?.addEventListener('abort', () => reject(controller.signal.reason));
-        });
-      }
-      return Response.json({ status: 'empty', latest: null, history: [] });
-    }));
-    const pending = JudgePage();
-    expect(timeout).toHaveBeenCalledWith(2000);
-    controller.abort();
-    const html = render(await pending);
-    expect(html).toContain('아직 추천이 없습니다');
-    expect(html).not.toContain('시황 · ');
-  } finally {
-    timeout.mockRestore();
-  }
 });
 
 it('가장 최근 날짜와 삭제된 원문을 구분한다', async () => {

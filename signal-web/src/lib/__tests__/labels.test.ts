@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  componentLabel, componentValue, confirmationLabel, coreMatchLabel, expandTerms, filterLabel, marketLabel, productTypeLabel, regimeLabel,
+  componentLabel, componentValue, confirmationLabel, coreMatchLabel, expandTerms, marketLabel, productTypeLabel, regimeLabel, timeframeLabel,
 } from '@/lib/labels';
 import { accountLabel, formatStrategyLabel } from '@/lib/strategy';
 
@@ -24,8 +24,8 @@ describe('화면 표시 이름', () => {
     expect(accountLabel('strategy_one_d_v2', '전략 1')).toBe('과매도 반등');
   });
 
-  it('필터, 시장, 국면, 등급 값을 한국어로 바꾸고 모르는 값은 그대로 둔다', () => {
-    expect(['ALL', '1D', '1W', '1h', 'ETF'].map(filterLabel)).toEqual(['전체', '일봉', '주봉', '1시간봉', 'ETF']);
+  it('시간축, 시장, 국면, 등급 값을 한국어로 바꾸고 모르는 값은 그대로 둔다', () => {
+    expect(['1D', '1W', '1h', '3M'].map(timeframeLabel)).toEqual(['일봉', '주봉', '1시간봉', '3M']);
     expect(['KOSPI', 'KOSDAQ'].map(marketLabel)).toEqual(['코스피', '코스닥']);
     expect(['REIT', 'SPAC', 'ETF'].map(productTypeLabel)).toEqual(['리츠', '스팩', 'ETF']);
     expect(['BULL','NEUTRAL', 'BEAR'].map(regimeLabel)).toEqual(['상승', '중립', '하락']);

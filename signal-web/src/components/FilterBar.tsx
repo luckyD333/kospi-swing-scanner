@@ -1,94 +1,53 @@
 'use client';
 
 import MenuRow from './MenuRow';
-import { useState } from 'react';
-import type { AssetGroup } from '@/lib/asset-filter';
-import { filterLabel } from '@/lib/labels';
-import { ts } from '@/lib/typography';
+import { ASSET_GROUPS, type AssetGroup } from '@/lib/asset-filter';
+import { SORT_OPTIONS, SOURCES, type SortKey, type Source } from '@/lib/home-grid';
 
-interface FilterTabProps {
+export type SourceFilter = 'ALL' | Source;
+
+function Select<T extends string>({ label, value, options, onChange }: {
   label: string;
-  active: boolean;
-  onClick: () => void;
-  small?: boolean;
-}
-
-function FilterTab({ label, active, onClick, small }: FilterTabProps) {
-  const [hov, setHov] = useState(false);
+  value: T;
+  options: { value: T; label: string; disabled?: boolean }[];
+  onChange: (value: T) => void;
+}) {
   return (
-    <button
-      onClick={onClick}
-      onMouseEnter={() => setHov(true)}
-      onMouseLeave={() => setHov(false)}
-      style={{
-        ...ts('caption', active ? 'var(--ink)' : (hov ? 'var(--body)' : 'var(--muted)')),
-        background: 'none',
-        border: 'none',
-        borderBottom: active ? '1px solid var(--ink)' : '1px solid transparent',
-        cursor: 'pointer',
-        padding: small ? '16px 12px' : '16px 16px',
-        transition: 'color 150ms, border-color 150ms',
-        whiteSpace: 'nowrap',
-      }}
-    >
-      {label}
-    </button>
+    <select aria-label={label} value={value} onChange={event => onChange(event.target.value as T)}>
+      {options.map(o => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
+    </select>
   );
 }
 
 interface Props {
-  assetGroups: AssetGroup[];
-  strategies: string[];
-  timeframes: string[];
-  activeAssetGroup: AssetGroup;
-  activeStrategy: string;
-  activeTimeframe: string;
-  sortBy: string;
-  onAssetGroup: (s: AssetGroup) => void;
-  onStrategy: (s: string) => void;
-  onTimeframe: (t: string) => void;
-  onSort: (s: string) => void;
+  source: SourceFilter;
+  assetGroup: AssetGroup;
+  sortBy: SortKey;
+  // 데이터가 없는 선택지는 목록에 남기되 고를 수 없게 한다.
+  availableSources: ReadonlySet<Source>;
+  availableAssets: ReadonlySet<AssetGroup | null>;
+  availableSorts: ReadonlySet<SortKey>;
+  onSource: (value: SourceFilter) => void;
+  onAssetGroup: (value: AssetGroup) => void;
+  onSort: (value: SortKey) => void;
 }
 
-const SORT_OPTIONS: [string, string][] = [
-  ['추천순', 'composite'],
-  ['신호 강도', 'signal'],
-  ['잠재력 점수', 'decision'],
-  ['기회 점수', 'opportunity'],
-  ['가격', 'price'],
-];
-
 export default function FilterBar({
-  assetGroups,
-  strategies, timeframes,
-  activeAssetGroup, activeStrategy, activeTimeframe, sortBy,
-  onAssetGroup,
-  onStrategy, onTimeframe, onSort,
+  source, assetGroup, sortBy, availableSources, availableAssets, availableSorts, onSource, onAssetGroup, onSort,
 }: Props) {
   return (
     <MenuRow current="/">
-      <div style={{ display: 'flex', flexShrink: 0 }}>
-        {assetGroups.map(s => (
-          <FilterTab key={s} label={filterLabel(s)} active={activeAssetGroup === s} onClick={() => onAssetGroup(s)} />
-        ))}
-      </div>
-      <div style={{ width: '1px', height: '24px', background: 'var(--hairline)', margin: '0 16px', flexShrink: 0 }} />
-      <div style={{ display: 'flex', flexShrink: 0 }}>
-        {strategies.map(s => (
-          <FilterTab key={s} label={filterLabel(s)} active={activeStrategy === s} onClick={() => onStrategy(s)} />
-        ))}
-      </div>
-      <div style={{ width: '1px', height: '24px', background: 'var(--hairline)', margin: '0 16px', flexShrink: 0 }} />
-      <div style={{ display: 'flex', flexShrink: 0 }}>
-        {timeframes.map(t => (
-          <FilterTab key={t} label={filterLabel(t)} active={activeTimeframe === t} onClick={() => onTimeframe(t)} />
-        ))}
-      </div>
-      <div style={{ flex: 1 }} />
-      <div style={{ display: 'flex', flexShrink: 0 }}>
-        {SORT_OPTIONS.map(([label, val]) => (
-          <FilterTab key={val} label={label} active={sortBy === val} onClick={() => onSort(val)} small />
-        ))}
+      <div className="filters" role="group" aria-label="목록 필터">
+        <Select<SourceFilter> label="출처" value={source} onChange={onSource} options={[
+          { value: 'ALL', label: '전체 출처' },
+          ...SOURCES.map(s => ({ value: s, label: s, disabled: !availableSources.has(s) })),
+        ]} />
+        <Select label="자산" value={assetGroup} onChange={onAssetGroup} options={ASSET_GROUPS.map(g =>
+          g === 'ALL' ? { value: g, label: '모든 자산' } : { value: g, label: g, disabled: !availableAssets.has(g) }
+        )} />
+        <Select label="정렬" value={sortBy} onChange={onSort} options={SORT_OPTIONS.map(o =>
+          ({ ...o, disabled: !availableSorts.has(o.value) })
+        )} />
       </div>
     </MenuRow>
   );

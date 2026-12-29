@@ -72,12 +72,21 @@ const match = {
 };
 const props = { marketIndices: {}, generatedAtDisplay: '16:40 KST' };
 
-it('홈은 홈 탭만 활성화하고 전략 필터를 표시한다', () => {
+const select = (label: string) => host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+function choose(label: string, value: string) {
+  select(label).value = value;
+  flushSync(() => { select(label).dispatchEvent(new Event('change', { bubbles: true })); });
+}
+
+it('홈은 홈 탭만 활성화하고 출처·자산·정렬 필터만 메뉴 뒤에 표시한다', () => {
   host.innerHTML = render(<CatalogClient {...props} cards={[]} />);
-  expect(checkMenu('/').textContent).toContain('ETF');
+  const menu = checkMenu('/');
+  expect([...menu.parentElement!.querySelectorAll('select')].map(s => s.getAttribute('aria-label')))
+    .toEqual(['출처', '자산', '정렬']);
+  expect(menu.querySelector('select')).toBeNull();
 });
 
-it('ETF 0건에서 세 필터를 초기화하고 가격 정렬을 유지한다', () => {
+it('결과 0건에서 출처와 자산 필터를 초기화하고 가격 정렬을 유지한다', () => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
   const cards = ['가나다', '라마바'].map((name, i) => ({
     ...adaptSignal({ ...match, ticker: String(i), name, product_type: 'STOCK' } as Signal, ''),
@@ -86,7 +95,9 @@ it('ETF 0건에서 세 필터를 초기화하고 가격 정렬을 유지한다',
   mount(<CatalogClient {...props} cards={cards} />);
   const click = (label: string) => flushSync(() =>
     [...host.querySelectorAll('button')].find(b => b.textContent === label)!.click());
-  ['가격', cards[0].strategyLabel, '일봉', 'ETF'].forEach(click);
+  choose('정렬', 'price');
+  choose('출처', '전략 신호');
+  choose('자산', 'ETF');
   expect(host.textContent).toContain('조건에 맞는 신호가 없습니다');
   expect(host.textContent).not.toContain('가나다');
   expect(host.textContent).not.toContain('현재 전략 신호가 없습니다');
@@ -94,11 +105,10 @@ it('ETF 0건에서 세 필터를 초기화하고 가격 정렬을 유지한다',
   click('필터 초기화');
   expect(host.textContent).toMatch(/라마바[\s\S]*가나다/);
   expect(host.textContent).not.toContain('조건에 맞는 신호가 없습니다');
-  expect([...host.querySelectorAll('button')].filter(b => b.textContent === '전체' &&
-    b.getAttribute('style')?.includes('border-bottom: 1px solid var(--ink)'))).toHaveLength(3);
+  expect(['출처', '자산', '정렬'].map(label => select(label).value)).toEqual(['ALL', 'ALL', 'price']);
 });
 
-it('ETF 탭은 ETF 20개를 모두 표시하고 주식은 숨긴다', () => {
+it('ETF 필터는 ETF 20개를 모두 표시하고 주식은 숨긴다', () => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
   const card = (ticker: string, name: string, product_type: string) =>
     adaptSignal({ ...match, ticker, name, product_type } as Signal, '');
@@ -106,7 +116,7 @@ it('ETF 탭은 ETF 20개를 모두 표시하고 주식은 숨긴다', () => {
   const cards = [card('000100', '일반주식', 'STOCK'), ...etfs.map((name, i) => card(`40000${i}`, name, 'ETF'))];
   mount(<CatalogClient {...props} cards={cards} />);
   expect(host.textContent).toContain('일반주식');
-  flushSync(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'ETF')!.click());
+  choose('자산', 'ETF');
   for (const name of etfs) expect(host.textContent).toContain(name);
   expect(host.textContent).not.toContain('일반주식');
 });
@@ -135,6 +145,29 @@ it('상세 화면의 점수 설명을 한국어로 표시한다', () => {
   expect(host.textContent).toContain('가중치 × 백분위');
   expect(host.textContent).toContain('12배');
   expect(host.textContent).not.toMatch(/Factor Breakdown|weights\.yml|percentile/);
+});
+
+it('거래량만 있어도 참고 지표를 표시하고 아무 값도 없으면 생략한다', () => {
+  const detail = (live_quote: object) => adaptDetailV2({ ticker: '000001', name: '테스트', live_quote });
+  host.innerHTML = render(<DetailClient detail={detail({ volume: 1234 })} marketIndices={{}} />);
+  expect(host.textContent).toMatch(/주가 참고 지표.*거래량1,234/);
+  host.innerHTML = render(<DetailClient detail={detail({})} marketIndices={{}} />);
+  expect(host.textContent).not.toContain('주가 참고 지표');
+});
+
+it('스크리너 행은 상세로 연결하고, 링크를 눌러도 행을 펼치지 않는다', () => {
+  mount(<Results stocks={(example as ScreenData).stocks} ids={[]} labels={new Map()} unknownCount={0} />);
+  const link = host.querySelector<HTMLAnchorElement>('tbody a')!;
+  expect([link.getAttribute('href'), link.getAttribute('aria-label')]).toEqual(['/signals/000010', '가나 상세 보기']);
+  const row = host.querySelector('tbody button')!;
+  link.addEventListener('click', event => event.preventDefault());
+  act(() => { link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
+  expect(row.getAttribute('aria-expanded')).toBe('false');
+  act(() => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  expect(row.getAttribute('aria-expanded')).toBe('true');
+  expect(host.textContent).toContain('규칙 판정 24 · 매수');
+  expect(host.textContent).toContain('거장 판정 12 · 매수');
+  expect(host.textContent).not.toContain('판정단');
 });
 
 it.each([false, true])('갱신 경고 %s에 따라 시각 색상을 표시한다', warning => {
@@ -198,22 +231,9 @@ it('전체 신호가 만료되면 후보 링크를, 필터 적용 후에는 초�
   expect(host.textContent).toContain('신호 1개 중 0개 표시');
   expect(host.querySelector('[role="status"] a')?.getAttribute('href')).toBe('/candidates');
   expect(host.querySelector('[role="status"] button')).toBeNull();
-  flushSync(() => [...host.querySelectorAll('button')].find(b => b.textContent === '일봉')!.click());
+  choose('자산', '주식');
   expect(host.querySelector('[role="status"] button')?.textContent).toBe('필터 초기화');
-});
-
-it('전략과 시간축을 함께 선택하면 해당 시간축의 대표 신호와 만료 여부를 사용한다', () => {
-  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
-  const card = adaptSignal({ ...match, ticker: '000001', name: '일봉종목', product_type: 'STOCK' } as Signal, '');
-  const hourly = { ...card, rank: 2, timeframe: '1h', name: '시간봉종목' };
-  const daily = { ...card, rank: 1, signalFreshness: { bars_since_trigger: 10, price_drift_pct: null, plan_expired: true } };
-  mount(<CatalogClient {...props} cards={[daily, hourly]} />);
-  const click = (label: string) => flushSync(() =>
-    [...host.querySelectorAll('button')].find(b => b.textContent === label)!.click());
-  click(card.strategyLabel);
-  click('1시간봉');
-  expect(host.querySelector('.ticker-card')?.textContent).toContain('시간봉종목');
-  click('일봉');
-  expect(host.querySelector('.ticker-card')).toBeNull();
   expect(host.textContent).toContain('신호 1개 중 0개 표시');
+  choose('출처', 'AI 추천');
+  expect(host.textContent).not.toContain('신호 1개 중 0개 표시');
 });

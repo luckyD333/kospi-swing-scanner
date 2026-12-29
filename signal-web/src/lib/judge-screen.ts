@@ -3,8 +3,8 @@ import type { Algorithm, ScreenStock } from '@/types/judge-screen';
 
 export const presets = {
   score: '점수 60점 이상',
-  masters: '거장 12명 매수 우세',
-  votes24: '판정단 24명 매수 우세',
+  masters: '거장 판정 12명 매수 우세',
+  votes24: '규칙 판정 24명 매수 우세',
 };
 
 // 화면에는 코드 대신 이 이름을 쓴다. 정확한 기준은 API의 name과 desc로 보여 준다.

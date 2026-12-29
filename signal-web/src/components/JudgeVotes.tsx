@@ -75,16 +75,47 @@ function Supporters({ members: supporters }: { members: Member[] }) {
 }
 
 
-function Roster({ title, members, total, judges }: {
-  title: string; total: number; members: Member[]; judges?: boolean;
-}) {
-  if (!members.length) return null;
+interface Group {
+  title: string;
+  tally: string | null; // 안건이 아니면 null
+  total: number;
+  members: Member[];
+  judges?: boolean;
+}
+
+function meetingGroups({ expert1_votes: experts, expert2_votes: masters, judges24: votes, votes_detail: detail }: MusePick) {
+  const styleVotes = (Object.keys(periods) as (keyof typeof periods)[]).flatMap(style => {
+    const count = masters?.[style];
+    return count == null ? [] : [{ style, count }];
+  });
+  const support = styleVotes.reduce((sum, { count }) => sum + count, 0);
+  const masterTotal = styleVotes.length * 4;
+  const groups: Group[] = [
+    {
+      title: '전문가 회의', total: 6, members: detail?.expert1 ?? [],
+      tally: experts == null ? null : `찬성 ${experts}/6`,
+    },
+    {
+      title: '거장 판정', total: masterTotal, members: detail?.masters?.filter(m => masters?.[m.style] != null) ?? [],
+      tally: masterTotal
+        ? `찬성 ${support}/${masterTotal} (${styleVotes.map(v => `${periods[v.style]} ${v.count}/4`).join(' · ')})` : null,
+    },
+    {
+      title: '규칙 판정', total: 24, members: detail?.judges24 ?? [], judges: true,
+      tally: votes ? `매수 ${votes.buy} · 중립 ${votes.neutral} · 매도 ${votes.sell} · 유보 ${votes.hold}` : null,
+    },
+  ];
+  return groups.filter(group => group.tally != null);
+}
+
+function GroupSection({ title, tally, total, members, judges }: Group) {
   return (
     <section>
       <h3 className={styles.divider}>{title}
-        {members.length < total && <span style={caption}>일부 명단 {members.length}/{total}명 기준</span>}
+        {members.length > 0 && members.length < total &&
+          <span style={caption}>일부 명단 {members.length}/{total}명 기준</span>}
       </h3>
-      <ul style={{ listStyle: 'none' }}>
+      {members.length > 0 && <ul style={{ listStyle: 'none' }}>
         {members.map((member, i) => (
           <li key={i} style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
             <Avatar member={member} />
@@ -98,47 +129,57 @@ function Roster({ title, members, total, judges }: {
             </div>
           </li>
         ))}
-      </ul>
+      </ul>}
+      {/* 저장 데이터에 그룹별 결론 문장이 없으므로 집계 요약임을 밝히고 수치만 보여 준다. */}
+      <div className={styles.conclusion}>
+        <strong>최종 회의 결론</strong> <span style={caption}>집계 기반 요약</span>
+        <div>{tally}</div>
+      </div>
     </section>
   );
 }
 
-export default function JudgeVotes({ pick }: { pick: MusePick }) {
-  const { expert1_votes: experts, expert2_votes: masters, judges24: votes, votes_detail: detail } = pick;
-  const groups = [
-    { title: '전문가 회의', total: 6, members: experts == null ? [] : detail?.expert1 ?? [] },
-    {
-      title: '거장 회의', total: Object.values(masters ?? {}).filter(v => v != null).length * 4,
-      members: detail?.masters?.filter(m => masters?.[m.style] != null) ?? [],
-    },
-    { title: '판정단', total: 24, members: votes ? detail?.judges24 ?? [] : [], judges: true },
-  ];
-  const members = groups.flatMap<Member>(group => group.members);
-  // 같은 이름이면 마지막 그룹인 판정단의 매수 의견을 우선 표시한다.
+const isFinal = ({ role, stance }: DiscussionTurn) => role === '의장' && stance === 'final';
+
+// 이 종목의 발언과, 종목을 지정하지 않은 최종 결론만 저장된 순서대로 고른다.
+function pickTurns(pick: MusePick, discussion: DiscussionTurn[] = []) {
+  const code = pick.code.toUpperCase();
+  return discussion.filter(turn => turn.code ? turn.code.toUpperCase() === code : isFinal(turn));
+}
+
+export default function JudgeVotes({ pick, discussion }: { pick: MusePick; discussion?: DiscussionTurn[] }) {
+  const { expert1_votes: experts, expert2_votes: masters, judges24: votes } = pick;
+  const groups = meetingGroups(pick);
+  const turns = pickTurns(pick, discussion);
+  const members = groups.flatMap(group => group.members);
+  // 같은 이름이면 마지막 그룹인 규칙 판정의 매수 의견을 우선 표시한다.
   const supporters = new Map<string, Member>();
   for (const member of members) {
     if (member.stance === 'buy' || member.stance === 'for') supporters.set(member.name.trim(), member);
   }
   const noSupport = supporters.size === 0 && votes?.buy === 0 && !experts
     && !Object.values(masters ?? {}).some(count => (count ?? 0) > 0);
-  const summary = votes
-    ? `매수 ${votes.buy} · 중립 ${votes.neutral} · 매도 ${votes.sell} · 유보 ${votes.hold}`
-    : '안건 아님';
   return (
     <div style={{ ...ts('button', 'var(--body-strong)'), lineHeight: 1.7, minWidth: 0 }}>
-      <p>판정단 {summary}</p>
+      <p>규칙 판정 {groups.find(group => group.judges)?.tally ?? '안건 아님'}</p>
       {noSupport ? <p style={caption}>매수 의견 없음</p> : <Supporters members={[...supporters.values()]} />}
-      {!!members.length && (
-        <ChatDialog button="투표 상세" title={pick.name + ' 투표 상세'} summary={summary}>
-          {groups.map(group => <Roster key={group.title} {...group} />)}
+      {(members.length > 0 || turns.length > 0) && (
+        <ChatDialog button="회의 내용" title={pick.name + ' 회의 내용'}>
+          {groups.map(group => <GroupSection key={group.title} {...group} />)}
+          {turns.length > 0 && (
+            <section>
+              <h3 className={styles.divider}>최종 추천 논의</h3>
+              <Turns turns={turns} picks={[pick]} />
+            </section>
+          )}
         </ChatDialog>
       )}
     </div>
   );
 }
 
-function ChatDialog({ button, title, summary, children }: {
-  button: string; title: string; summary?: string; children: React.ReactNode;
+function ChatDialog({ button, title, children }: {
+  button: string; title: string; children: React.ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -159,7 +200,6 @@ function ChatDialog({ button, title, summary, children }: {
             <button className={styles.action} type="button" onClick={() => dialog.current?.close()}>닫기</button>
           </div>
           <p style={caption}>{notice}</p>
-          {summary && <p>판정단 {summary}</p>}
         </header>
         <div ref={messages} className={styles.messages}>
           {children}
@@ -169,32 +209,41 @@ function ChatDialog({ button, title, summary, children }: {
   );
 }
 
-export function JudgeDiscussion({ turns, picks }: { turns: DiscussionTurn[]; picks: MusePick[] }) {
+const roleLabels: Record<DiscussionTurn['role'], string> = {
+  전문가: '전문가', 거장: '거장 판정', 판정단: '규칙 판정', 의장: '의장',
+};
+
+function Turns({ turns, picks }: { turns: DiscussionTurn[]; picks: MusePick[] }) {
   const names = new Map(picks.map(pick => [pick.code.toUpperCase(), pick.name]));
+  return turns.map((turn, i) => {
+    const { speaker, role, stance, text, code } = turn;
+    const stock = code?.toUpperCase();
+    const chair = role === '의장';
+    const final = isFinal(turn);
+    const label = stance === 'hold' && (role === '전문가' || role === '거장')
+      ? '보유' : stance && stance !== 'final' ? labels[stance] : null;
+    return (
+      <div key={i} className={styles.turn}>
+        {stock !== turns[i - 1]?.code?.toUpperCase() && (
+          <h3 className={styles.divider}>
+            {stock ? [names.get(stock), stock].filter(Boolean).join(' · ') : '전체 논의'}
+          </h3>
+        )}
+        <div className={[styles.bubble, chair && styles.chair, final && styles.final].filter(Boolean).join(' ')}>
+          <strong>{speaker} · {roleLabels[role]}</strong>
+          {chair && <strong> · {final ? '최종 결론' : '진행'}</strong>}
+          {label && <span> · {label}</span>}
+          <p style={{ whiteSpace: 'pre-wrap' }}>{text}</p>
+        </div>
+      </div>
+    );
+  });
+}
+
+export function JudgeDiscussion({ turns, picks }: { turns: DiscussionTurn[]; picks: MusePick[] }) {
   return (
     <ChatDialog button="추천 논의" title="AI 추천 논의">
-      {turns.map(({ speaker, role, stance, text, code }, i) => {
-        const stock = code?.toUpperCase();
-        const chair = role === '의장';
-        const final = chair && stance === 'final';
-        const label = stance === 'hold' && (role === '전문가' || role === '거장')
-          ? '보유' : stance && stance !== 'final' ? labels[stance] : null;
-        return (
-          <div key={i} className={styles.turn}>
-            {stock !== turns[i - 1]?.code?.toUpperCase() && (
-              <h3 className={styles.divider}>
-                {stock ? [names.get(stock), stock].filter(Boolean).join(' · ') : '전체 논의'}
-              </h3>
-            )}
-            <div className={[styles.bubble, chair && styles.chair, final && styles.final].filter(Boolean).join(' ')}>
-              <strong>{speaker} · {role}</strong>
-              {chair && <strong> · {final ? '최종 합의' : '진행'}</strong>}
-              {label && <span> · {label}</span>}
-              <p style={{ whiteSpace: 'pre-wrap' }}>{text}</p>
-            </div>
-          </div>
-        );
-      })}
+      <Turns turns={turns} picks={picks} />
     </ChatDialog>
   );
 }

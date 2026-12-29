@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, expect, it, vi } from 'vitest';
+import Page from '@/app/signals/[ticker]/page';
+import type { DiscussionTurn } from '@/types/muse-results';
+import example from './fixtures/judge-screen.json';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({}),
+  notFound: () => { throw new Error('NOT_FOUND'); },
+}));
+
+const code = '000010';
+const strategy = { id: 'strategy_one_d_v2', label: '', timeframe: '1D' };
+const trade_plan = { entry: 1111, stop: 1050, target_1: 1250, target_2: null };
+const components = [{ key: 'rsi', label: 'RSI 과매도', status: 'ok', value: '28' }];
+const pick = {
+  rank: 3, code, name: '가나', price: 2000, pct_change: 1.5, score: 82, stage: '상승', core_matches: [],
+  filter_passed: true, win_prob: 55, expert1_votes: null, expert2_votes: null, judges24: null,
+  entry: 2222, stop: 2100, target: 2500, reason: '거래량을 동반한 돌파', counter: '',
+};
+
+interface Options {
+  signal?: boolean;
+  expired?: boolean;
+  staleScan?: boolean;
+  ai?: boolean;
+  score?: number | null;
+  candidate?: boolean;
+  fail?: string[];
+  discussion?: DiscussionTurn[];
+}
+
+function mockData({ signal, expired, staleScan, ai, score, candidate, fail = [], discussion }: Options) {
+  const freshness = { bars_since_trigger: 3, price_drift_pct: 0, plan_expired: !!expired };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const key = url.split('/api/')[1];
+    if (fail.includes(key)) return new Response(null, { status: 503 });
+    if (key.startsWith('signals/')) {
+      return signal ? Response.json({
+        ticker: code, name: '가나', live_quote: { current_price: 1100, change_pct: 0 }, fundamentals: { per: 9 },
+        matches: [{ strategy, trade_plan, signal_strength: 70, signal_components: components, signal_freshness: freshness }],
+      }) : new Response(null, { status: 404 });
+    }
+    if (key === 'signals') return Response.json({
+      market_indices: {}, generated_at_display: '16:40 KST', scan_freshness_warning: staleScan,
+      signals: signal ? [{ ticker: code, name: '가나', strategy, trade_plan, signal_freshness: freshness }] : [],
+    });
+    if (key === 'muse-results') return Response.json({
+      status: 'ok', latest: { generated_at: '2026-12-28T14:30:00+09:00', picks: ai ? [pick] : [], discussion }, history: [],
+    });
+    return Response.json({ ...example, stocks: score === undefined ? [] : [{
+      ...example.stocks[0], score,
+      core_parts: { R1: [{ label: '거래량 1.5배↑', ok: candidate ? false : null }] },
+    }] });
+  }));
+}
+
+async function render(options: Options, ticker = code) {
+  mockData(options);
+  const host = document.createElement('div');
+  host.innerHTML = renderToStaticMarkup(await Page({ params: Promise.resolve({ ticker }) }));
+  const badges = [...host.querySelectorAll('nav[aria-label="선정 출처"] a')];
+  // 배지가 가리키는 구역이 항상 있어야 한다.
+  for (const badge of badges) expect(host.querySelector(badge.getAttribute('href')!)).not.toBeNull();
+  return { host, text: host.textContent!, sources: badges.map(b => b.textContent) };
+}
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('중복 선정 종목은 출처별 이유와 진입·손절·목표를 각각 표시한다', async () => {
+  const { host, text, sources } = await render({ signal: true, ai: true, score: 75 });
+  expect(sources).toEqual(['전략 신호', 'AI 추천', '스크리너']);
+  expect(host.querySelector('#source-strategy')!.textContent).toMatch(/1,111.*1,050.*1,250/);
+  expect(host.querySelector('#source-ai')!.textContent).toMatch(/3위.*2,222원.*2,100원.*2,500원.*거래량을 동반한 돌파/);
+  expect(host.querySelector('#source-screen')!.textContent).toMatch(/75.*10,000원.*9,700원.*10,600원 \(추정\).*점수 70점 이상/);
+  expect(text).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
+});
+
+it('선정되지 않은 출처는 데이터가 있어도 표시하지 않는다', async () => {
+  const { sources, text } = await render({ signal: true, score: 40 });
+  expect(sources).toEqual(['전략 신호']);
+  expect(text).not.toContain('규칙 판정 24명');
+});
+
+it.each([
+  ['AI 추천', { ai: true }, '2,222원'],
+  ['스크리너', { score: 91 }, '9,700원'],
+] as const)('신호가 없어도 %s 데이터가 있으면 상세를 표시한다', async (label, options, price) => {
+  const { host, sources, text } = await render(options);
+  expect(sources).toEqual([label]);
+  expect(host.querySelector('h1')!.textContent).toBe('가나');
+  expect(text).toContain(price);
+  expect(text).not.toMatch(/매매 파라미터|잠재력 점수|주가 참고 지표/);
+});
+
+it('후보는 점수가 70점 미만이어도 단계와 남은 조건을 표시한다', async () => {
+  const { sources, text } = await render({ ai: true, score: 62, candidate: true });
+  expect(sources).toEqual(['AI 추천', '스크리너']);
+  expect(text).toMatch(/70점 미만.*후보 단계 · 신호 임박 · 저점 급락 반전 · 남은 조건: 거래량 1.5배↑/);
+});
+
+it('만료되거나 스캔이 지연된 전략 신호는 다른 출처가 있으면 안내로 대신하고, 없으면 그대로 표시한다', async () => {
+  const expired = await render({ signal: true, expired: true, ai: true });
+  expect(expired.sources).toEqual(['AI 추천']);
+  expect(expired.text).toContain('전략 신호는 만료되었거나');
+  const stale = await render({ signal: true, staleScan: true, ai: true });
+  expect(stale.sources).toEqual(['AI 추천']);
+  expect(stale.text).toContain('스캔이 지연되어');
+  const only = await render({ signal: true, expired: true });
+  expect(only.sources).toEqual(['전략 신호']);
+  expect(only.text).toContain('신호 만료 (3봉 경과)');
+});
+
+it('숨긴 전략의 가격 대신 표시하는 출처의 가격을 쓰고 출처와 시각을 밝힌다', async () => {
+  for (const options of [{ expired: true }, { staleScan: true }]) {
+    const { text } = await render({ signal: true, ai: true, score: 75, ...options });
+    expect(text).toMatch(/2,000.*가격 기준: AI 추천 · 2026-12-28 14:30:00 KST/);
+    expect(text).not.toContain('1,100');
+  }
+  const screenOnly = await render({ signal: true, expired: true, score: 75 });
+  expect(screenOnly.text).toContain('가격 기준: 스크리너 · 2026-12-28 16:45:00 KST');
+  const valid = await render({ signal: true, ai: true });
+  expect(valid.text).toMatch(/1,100.*가격 기준: 전략 신호 · 16:40 KST/);
+});
+
+it('전략 목록 조회에 실패하면 전략을 선정 출처로 보지 않고 AI 추천을 유지한다', async () => {
+  const notice = '전략 신호 목록을 불러오지 못해 전략 선정 여부를 확인할 수 없습니다';
+  const withAi = await render({ signal: true, expired: true, ai: true, fail: ['signals'] });
+  expect(withAi.sources).toEqual(['AI 추천']);
+  expect(withAi.text).toContain(notice);
+  expect(withAi.text).toContain('2,222원');
+  expect(withAi.text).not.toContain('1,111');
+  const alone = await render({ signal: true, expired: true, fail: ['signals'] });
+  expect(alone.sources).toEqual([]);
+  expect(alone.text).toContain(notice);
+  expect(alone.text).toContain('1,111');
+});
+
+it('목록 복귀는 방문 기록과 무관하게 홈으로 이동하고 외부 링크 이름에 종목명을 붙인다', async () => {
+  const { host } = await render({ ai: true });
+  const back = host.querySelector('.menu-back')!;
+  expect([back.tagName, back.getAttribute('href')]).toEqual(['A', '/']);
+  expect([...host.querySelectorAll('a[target="_blank"]')].map(a => a.getAttribute('aria-label')))
+    .toEqual(['가나 네이버 금융에서 보기', '가나 트레이딩뷰 차트 보기']);
+});
+
+it('상세의 회의 내용에도 저장된 논의와 최종 결론을 표시한다', async () => {
+  const { host } = await render({ ai: true, discussion: [
+    { speaker: '가', role: '전문가', code, stance: 'for', text: '수급 개선' },
+    { speaker: '의장', role: '의장', code, stance: 'final', text: '돌파를 근거로 선정' },
+  ] });
+  expect(host.querySelector('#source-ai dialog')!.textContent).toMatch(/회의 내용.*수급 개선.*최종 결론.*돌파를 근거로 선정/);
+});
+
+it('일부 조회가 실패해도 남은 출처를 표시하고 실패를 알린다', async () => {
+  const { sources, text } = await render({ ai: true, fail: ['signals', 'signals/' + code, 'judge-screen'] });
+  expect(sources).toEqual(['AI 추천']);
+  expect(text).toContain('전략 신호를 불러오지 못했습니다');
+  expect(text).toContain('스크리너를 불러오지 못했습니다');
+});
+
+it('어디에도 없는 종목만 404로 처리하고 조회 실패는 오류로 구분한다', async () => {
+  await expect(render({})).rejects.toThrow('NOT_FOUND');
+  await expect(render({ fail: ['muse-results'] })).rejects.toThrow('종목 데이터를 불러오지 못했습니다');
+});
