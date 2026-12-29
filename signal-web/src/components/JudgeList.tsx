@@ -23,7 +23,7 @@ function Recommendation({ pick }: { pick: MusePick }) {
   return (
     <article style={{ borderTop: line, padding: '24px 0', display: 'grid', gap: 14 }}>
       <div style={row}>
-        <span style={ts('numeric-md', 'var(--accent)')}>{pick.rank}위</span>
+        <span style={ts('title-md', 'var(--accent)')}>{pick.rank}위</span>
         <h2 style={ts('title-md')}>{pick.name}</h2>
         <span style={muted}>{pick.code}</span>
         <div style={{ ...row, marginLeft: 'auto' }}>
@@ -46,7 +46,7 @@ function Recommendation({ pick }: { pick: MusePick }) {
           <p style={muted}>선정 이유</p>
           <p style={ts('body-md')}>{pick.reason || '—'}</p>
           {pick.counter && (
-            <p style={{ ...ts('button', 'var(--body)'), lineHeight: 1.6, marginTop: 8 }}>
+            <p style={{ ...ts('body-sm', 'var(--body)'), marginTop: 8 }}>
               <span style={ts('caption', 'var(--quality-warn)')}>반대 근거　</span>{pick.counter}
             </p>
           )}
@@ -99,8 +99,8 @@ export default function JudgeList({ data, now }: { data: MuseResultsResponse | n
   const latest = data?.status === 'ok' ? data.latest : null;
   return (
     <main style={{
-      ...ts('button', 'var(--body)'), maxWidth: 1040, margin: 'auto', padding: '40px clamp(16px, 5vw, 40px) 80px',
-      overflowWrap: 'anywhere', lineHeight: 1.5, fontVariantNumeric: 'tabular-nums',
+      ...ts('body-sm', 'var(--body)'), maxWidth: 1040, margin: 'auto', padding: '40px clamp(16px, 5vw, 40px) 80px',
+      overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums',
     }}>
       <p style={{ ...muted, position: 'sticky', top: 44, zIndex: 2, background: 'var(--canvas)', padding: '10px 0' }}>{notice}</p>
       <header style={{ marginBottom: 24 }}>
@@ -114,7 +114,10 @@ export default function JudgeList({ data, now }: { data: MuseResultsResponse | n
             <span style={{ ...chip, color: 'var(--quality-warn)' }}>오래된 추천 · 생성 후 2시간 초과</span>
           )}
         </div>
-        {latest?.market_summary && <p style={{ marginTop: 16 }}>{latest.market_summary}</p>}
+        {latest?.market_summary && <details style={{ marginTop: 16 }}>
+          <summary style={{ cursor: 'pointer', color: 'var(--link)' }}>선정 과정과 제외 종목 보기</summary>
+          <p style={{ marginTop: 8 }}>{latest.market_summary}</p>
+        </details>}
       </header>
       {!data ? (
         <p role="alert">추천을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>

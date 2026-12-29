@@ -7,9 +7,9 @@ interface Props {
 
 export default function VKospiIndicator({ data }: Props) {
   const changeColor = data.change_pct > 0
-    ? 'var(--loss)'
+    ? 'var(--gain)'
     : data.change_pct < 0
-      ? 'var(--gain)'
+      ? 'var(--loss)'
       : 'var(--flat)';
   const signedChange = `${data.change_pct > 0 ? '+' : ''}${data.change_pct.toFixed(2)}%`;
   const tooltip =

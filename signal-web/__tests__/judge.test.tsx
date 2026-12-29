@@ -117,7 +117,7 @@ describe('AI 추천', () => {
     };
     const [summary, details] = renderVotes({ votes_detail, expert2_votes: { short: 3, mid: 1, long: 1 } }).split('<dialog');
     expect(summary.match(/aria-label=/g)).toHaveLength(10);
-    for (const label of ['전문가0 · 찬성', '거장0', '거장1', '거장2', '위원0 · 매수']) {
+    for (const label of ['전문가0 · 매수', '거장0', '거장1', '거장2', '위원0 · 매수']) {
       expect(summary).toContain('aria-label="' + label);
     }
     expect(summary).not.toMatch(/전문가1|거장3|위원1 ·/);
@@ -155,9 +155,9 @@ describe('AI 추천', () => {
       act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
       expect(tooltip()).toBeNull();
       act(() => buttons[0].click());
-      expect(tooltip()?.textContent).toBe('김민준 · 찬성 — ' + '수급 개선'.repeat(100));
+      expect(tooltip()?.textContent).toBe('김민준 · 매수 — ' + '수급 개선'.repeat(100));
       act(() => buttons[1].focus());
-      expect(tooltip()?.textContent).toBe('이서연 · 찬성');
+      expect(tooltip()?.textContent).toBe('이서연 · 매수');
       act(() => { buttons[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
       expect(tooltip()).toBeNull();
       // jsdom에는 native dialog의 열기·닫기와 Esc 기본 동작이 없다.
@@ -198,7 +198,7 @@ describe('AI 추천', () => {
     for (const detail of [votes_detail, { expert1: [] }]) {
       const html = renderVotes({ expert1_votes: null, expert2_votes: null, judges24: null, votes_detail: detail });
       expect(html).not.toContain('투표 상세');
-      expect(html).not.toMatch(/집계 없음|김민준|박거장|최위원|<details/);
+      expect(html).not.toMatch(/집계 없음|김민준|박거장|최위원|<dialog/);
     }
   });
 
@@ -299,7 +299,7 @@ describe('AI 추천', () => {
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, history: [latest, past, past],
     }} />);
-    expect(html.match(/<details/g)).toHaveLength(1);
+    expect(html.split('지난 추천')[1].match(/<details/g)).toHaveLength(1);
     expect(html).toContain('2026-12-27 10:00:00 KST');
     expect(html).toContain('이전종목');
   });
@@ -312,7 +312,7 @@ describe('AI 추천', () => {
         past, { ...past, generated_at: '2026-12-27T06:40:00Z' },
       ],
     }} />);
-    expect(html.match(/<details/g)).toHaveLength(1);
+    expect(html.split('지난 추천')[1].match(/<details/g)).toHaveLength(1);
     expect(html).toContain('2026-12-27 15:40:00 KST');
   });
 

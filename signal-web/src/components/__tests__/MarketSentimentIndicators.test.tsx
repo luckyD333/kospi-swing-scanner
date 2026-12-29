@@ -68,6 +68,7 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).toContain('V-KOSPI');
     expect(html).toContain('35.20');
     expect(html).toContain('+2.10%');
+    expect(html).toContain('var(--gain)');
     expect(html).toContain('90일 88.9%');
     expect(html).toContain('방향성 지표가 아님');
     expect(html).toContain('매수 판단 미반영');

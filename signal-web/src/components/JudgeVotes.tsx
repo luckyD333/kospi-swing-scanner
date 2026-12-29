@@ -8,7 +8,7 @@ import type { DiscussionTurn, MusePick, MuseVotesDetail } from '@/types/muse-res
 
 type Member = NonNullable<MuseVotesDetail[keyof MuseVotesDetail]>[number];
 const periods = { short: '단기', mid: '중기', long: '장기' };
-const labels = { for: '찬성', against: '반대', buy: '매수', sell: '매도', neutral: '중립', hold: '유보' };
+const labels = { for: '매수', against: '반대', buy: '매수', sell: '매도', neutral: '중립', hold: '유보' };
 const colors = {
   for: 'var(--gain)', buy: 'var(--gain)', against: 'var(--loss)', sell: 'var(--loss)',
   neutral: 'var(--muted)', hold: 'var(--quality-warn)',
