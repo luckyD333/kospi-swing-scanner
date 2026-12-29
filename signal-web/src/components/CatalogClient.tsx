@@ -1,12 +1,15 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
 import type { CardProps } from '@/lib/adapt';
 import { ASSET_GROUPS, DEFAULT_ASSET_GROUP, filterCardsByAssetGroup, type AssetGroup } from '@/lib/asset-filter';
 import { activeSignalCards, groupSignalCards, isHidden } from '@/lib/catalog';
-import MenuRow from '@/components/MenuRow';
+import { mergeCards, type GridCard, type homeMuse, type homeScreen } from '@/lib/home-grid';
+import { formatKST, isStale, timestamp } from '@/lib/judge';
+import { isBatchStale } from '@/lib/judge-screen';
 import TopNav from './TopNav';
 import FilterBar from './FilterBar';
 import TickerCard from './TickerCard';
@@ -15,7 +18,8 @@ import AboutOverlay from './AboutOverlay';
 
 interface Props {
   signalsFailed?: boolean;
-  children?: React.ReactNode;
+  muse?: ReturnType<typeof homeMuse>;
+  screen?: ReturnType<typeof homeScreen>;
   cards: CardProps[];
   marketIndices: Record<string, MarketIndex>;
   generatedAtDisplay: string;
@@ -29,7 +33,7 @@ interface Props {
   generatedAt?: string;
 }
 
-export default function CatalogClient({ signalsFailed, children, cards, marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
+export default function CatalogClient({ signalsFailed, muse, screen, cards, marketIndices, generatedAtDisplay, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
   const router = useRouter();
   const [assetGroup, setAssetGroup] = useState<AssetGroup>(DEFAULT_ASSET_GROUP);
   const [strategy, setStrategy] = useState('ALL');
@@ -46,9 +50,10 @@ export default function CatalogClient({ signalsFailed, children, cards, marketIn
   }, []);
 
   // 손절·만료 신호 제외 — 당일 재진입 기회 없음. strategies/timeframes 메뉴도 활성 카드 기준으로 계산해 0건 그룹 미노출.
+  const unavailable = signalsFailed || scanFreshnessWarning;
   const activeCards = useMemo(
-    () => activeSignalCards(cards),
-    [cards],
+    () => unavailable ? [] : activeSignalCards(cards),
+    [cards, unavailable],
   );
 
   const assetCards = useMemo(
@@ -79,11 +84,12 @@ export default function CatalogClient({ signalsFailed, children, cards, marketIn
     if (!timeframes.includes(timeframe)) setTimeframe('ALL');
   }, [timeframes, timeframe]);
 
-  const filtered = useMemo(() => {
+  const all = assetGroup === 'ALL' && strategy === 'ALL' && timeframe === 'ALL';
+  const { visible, hidden, signalCount } = useMemo(() => {
     // 추천순: 가중 평균 (종합 50% + 기회 35% + 신호 15%).
     // 세 점수 모두 0~100 척도로 의미가 다르므로 가중치 명시 (단순 평균 X — 이중 가중 방지).
     // 일반 스캔(decisionScore/decisionRegretScore null) 시 signalStrength fallback.
-    const compositeScore = (c: CardProps): number => {
+    const compositeScore = (c: GridCard): number => {
       const decision = c.decisionScore ?? null;
       const regret   = c.decisionRegretScore ?? null;
       const signal   = c.signalStrength ?? null;
@@ -93,61 +99,67 @@ export default function CatalogClient({ signalsFailed, children, cards, marketIn
       return signal ?? -Infinity;
     };
 
-    const sortFn = (a: CardProps, b: CardProps) => {
-      if (sortBy === 'composite') return compositeScore(b) - compositeScore(a);
+    // 지표가 없는 카드는 뒤에서 원래 순서(AI 순위, 스크리너 점수)를 유지한다.
+    const compare = (a: number, b: number) => a === b ? 0 : a - b;
+    const sortFn = (a: GridCard, b: GridCard) => {
+      if (sortBy === 'composite') return compare(compositeScore(b), compositeScore(a));
       if (sortBy === 'signal') {
         const as = a.signalStrength ?? -Infinity;
         const bs = b.signalStrength ?? -Infinity;
         if (as !== bs) return bs - as;
-        return (b.decisionScore ?? -Infinity) - (a.decisionScore ?? -Infinity);
+        return compare(b.decisionScore ?? -Infinity, a.decisionScore ?? -Infinity);
       }
       if (sortBy === 'decision') {
-        return (b.decisionScore ?? -Infinity) - (a.decisionScore ?? -Infinity);
+        return compare(b.decisionScore ?? -Infinity, a.decisionScore ?? -Infinity);
       }
       if (sortBy === 'opportunity') {
-        return (b.decisionRegretScore ?? -Infinity) - (a.decisionRegretScore ?? -Infinity);
+        return compare(b.decisionRegretScore ?? -Infinity, a.decisionRegretScore ?? -Infinity);
       }
-      if (sortBy === 'price') return a.entry - b.entry;
+      if (sortBy === 'price') return compare(a.entry ?? Infinity, b.entry ?? Infinity);
       return 0;
     };
 
-    if (strategy === 'ALL') {
-      // ticker별 그룹화 — 대표 카드(최고 rank)에 모든 전략+TF 태그 병합
-      return groupSignalCards(assetCards, timeframe).sort(sortFn);
-    }
-    return assetCards
-      .filter(c => c.strategyLabel === strategy)
-      .filter(c => timeframe === 'ALL' || c.timeframe === timeframe)
-      .sort(sortFn);
-  }, [assetCards, strategy, timeframe, sortBy]);
+    const selected = strategy === 'ALL' ? assetCards : assetCards.filter(c => c.strategyLabel === strategy);
+    const signals = groupSignalCards(selected, timeframe);
+    const visible = mergeCards(signals.filter(c => !isHidden(c)), muse, screen, all);
+    return { visible: visible.sort(sortFn), hidden: signals.filter(isHidden), signalCount: signals.length };
+  }, [assetCards, all, strategy, timeframe, sortBy, muse, screen]);
 
-  const visible = filtered.filter(c => !isHidden(c));
-  const hidden = filtered.filter(isHidden);
+  const hasExtras = Boolean(muse?.picks.length || screen?.stocks.length);
+  const now = Date.now();
 
-  const navigate = useCallback(
-    (ticker: string) => router.push(`/signals/${ticker}`),
-    [router]
-  );
+  return (
+    <div style={{ background: 'var(--canvas)', minHeight: '100vh' }}>
+      <TopNav
+        scanFreshnessWarning={scanFreshnessWarning}
+        marketIndices={marketIndices}
+        generatedAtDisplay={generatedAtDisplay}
+        targetDateDisplay={targetDateDisplay}
+        marketPhase={marketPhase}
+        marketBreadth={marketBreadth}
+        marketAxes={marketAxes}
+        fearGreed={fearGreed}
+        vKospi={vKospi}
+        onHome={() => router.push('/')}
+        onOpenAbout={() => setAboutOpen(true)}
+      />
 
-  if (signalsFailed || scanFreshnessWarning === true) {
-    return (
-      <div style={{ background: 'var(--canvas)', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-        <TopNav
-          scanFreshnessWarning={scanFreshnessWarning}
-          marketIndices={marketIndices}
-          generatedAtDisplay={generatedAtDisplay}
-          targetDateDisplay={targetDateDisplay}
-          marketPhase={marketPhase}
-          marketBreadth={marketBreadth}
-          marketAxes={marketAxes}
-          fearGreed={fearGreed}
-          vKospi={vKospi}
-          onHome={() => router.push('/')}
-          onOpenAbout={() => setAboutOpen(true)}
-        />
-        <MenuRow />
+      <FilterBar
+        assetGroups={ASSET_GROUPS}
+        strategies={strategies}
+        timeframes={timeframes}
+        activeAssetGroup={assetGroup}
+        activeStrategy={strategy}
+        activeTimeframe={timeframe}
+        sortBy={sortBy}
+        onAssetGroup={setAssetGroup}
+        onStrategy={setStrategy}
+        onTimeframe={setTimeframe}
+        onSort={setSortBy}
+      />
 
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', padding: '40px 20px', textAlign: 'center' }}>
+      {unavailable && (
+        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', padding: '40px 20px', textAlign: 'center' }}>
           <h1 style={{ fontSize: '32px', fontWeight: '600', marginBottom: '20px', color: 'var(--ink)' }}>
             {signalsFailed ? '전략 신호를 불러오지 못했습니다' : '데이터 갱신 중'}
           </h1>
@@ -176,50 +188,38 @@ export default function CatalogClient({ signalsFailed, children, cards, marketIn
           </button>
         </div>
 
-        {children}
-        <Footer />
-        <AboutOverlay open={aboutOpen} onClose={onCloseAbout} />
+      )}
+      <div style={{ color: 'var(--muted)', fontSize: 12, paddingInline: 20 }}>
+        {muse === null && <p>AI 추천을 불러오지 못했습니다</p>}
+        {screen === null && <p>스크리너를 불러오지 못했습니다</p>}
+        {screen?.status === 'empty' && <p>아직 배치가 실행되지 않았습니다</p>}
+        {[
+          { label: 'AI 추천', at: muse?.generated_at, stale: muse?.generated_at && isStale(muse.generated_at, now) },
+          { label: '스크리너', at: screen?.generated_at, stale: screen?.generated_at && isBatchStale(timestamp(screen.generated_at), now) },
+        ].map(({ label, at, stale }) => at && (
+          <p key={label} role={stale ? 'alert' : undefined}>
+            {label} 기준 {formatKST(at)}{stale && ' · 오래된 데이터'}
+          </p>
+        ))}
       </div>
-    );
-  }
-
-  return (
-    <div style={{ background: 'var(--canvas)', minHeight: '100vh' }}>
-      <TopNav
-        marketIndices={marketIndices}
-        generatedAtDisplay={generatedAtDisplay}
-        targetDateDisplay={targetDateDisplay}
-        marketPhase={marketPhase}
-        marketBreadth={marketBreadth}
-        marketAxes={marketAxes}
-        fearGreed={fearGreed}
-        vKospi={vKospi}
-        onHome={() => router.push('/')}
-        onOpenAbout={() => setAboutOpen(true)}
-      />
-
-      <FilterBar
-        assetGroups={ASSET_GROUPS}
-        strategies={strategies}
-        timeframes={timeframes}
-        activeAssetGroup={assetGroup}
-        activeStrategy={strategy}
-        activeTimeframe={timeframe}
-        sortBy={sortBy}
-        onAssetGroup={setAssetGroup}
-        onStrategy={setStrategy}
-        onTimeframe={setTimeframe}
-        onSort={setSortBy}
-      />
-
-      {activeCards.length > 0 && visible.length === 0 && (
+      {!unavailable && activeCards.length === 0 && !hasExtras ? (
+        <div role="status" style={{ padding: 32, textAlign: 'center' }}>
+          <p>현재 전략 신호가 없습니다</p>
+          <p style={{ margin: '8px 0 12px', color: 'var(--muted)' }}>
+            전략 조건을 충족한 종목이 없습니다.
+          </p>
+          <Link href="/candidates" style={{ color: 'var(--link)' }}>후보 탭으로 이동</Link>
+        </div>
+      ) : visible.length === 0 && (!unavailable || hasExtras) && (
         <div role="status" style={{ padding: 32, textAlign: 'center' }}>
           <p>{hidden.length ? '현재 표시할 수 있는 신호가 없습니다' : '조건에 맞는 신호가 없습니다'}</p>
+          {all ? <Link href="/candidates" style={{ color: 'var(--link)' }}>후보 탭으로 이동</Link> : (
           <button style={{ marginTop: 12, color: 'var(--link)' }} onClick={() => {
             setAssetGroup('ALL');
             setStrategy('ALL');
             setTimeframe('ALL');
           }}>필터 초기화</button>
+          )}
         </div>
       )}
 
@@ -232,7 +232,7 @@ export default function CatalogClient({ signalsFailed, children, cards, marketIn
           background: 'var(--canvas)',
           borderTop: '1px solid var(--hairline)',
         }}>
-          신호 {filtered.length}개 중 {visible.length}개 표시 ({hidden.length}개는 만료되거나 진입 시점 지남)
+          신호 {signalCount}개 중 {signalCount - hidden.length}개 표시 ({hidden.length}개는 만료되거나 진입 시점 지남)
         </div>
       )}
 
@@ -274,7 +274,7 @@ export default function CatalogClient({ signalsFailed, children, cards, marketIn
             }}>
               <TickerCard
                 card={card}
-                onNavigate={navigate}
+                onNavigate={ticker => router.push(card.destination ?? `/signals/${ticker}`)}
                 index={i}
               />
             </div>
@@ -289,7 +289,6 @@ export default function CatalogClient({ signalsFailed, children, cards, marketIn
         })()}
       </div>
 
-      {children}
       <div style={{ height: '30px' }} />
       <Footer />
       <AboutOverlay open={aboutOpen} onClose={onCloseAbout} />

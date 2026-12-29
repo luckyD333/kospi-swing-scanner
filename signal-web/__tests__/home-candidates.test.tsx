@@ -134,7 +134,7 @@ it('판정 조회에만 5초 제한을 적용하고 실패해도 홈 카드를 �
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/judge-screen'),
       expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(page.props.cards).toMatchObject([{ ticker: 'abc' }]);
-    expect(renderToStaticMarkup(page.props.children)).toContain('스크리너를 불러오지 못했습니다');
+    expect(page.props.screen).toBeNull();
   } finally {
     timeout.mockRestore();
     vi.unstubAllGlobals();

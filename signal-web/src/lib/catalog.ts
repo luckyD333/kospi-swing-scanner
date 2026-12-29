@@ -14,7 +14,8 @@ export function groupSignalCards(rawCards: CardProps[], timeframe = 'ALL') {
   return Array.from(grouped.values())
     .filter(group => timeframe === 'ALL' || group.some(c => c.timeframe === timeframe))
     .map(group => {
-      const rep = group.reduce((best, c) => {
+      const candidates = timeframe === 'ALL' ? group : group.filter(c => c.timeframe === timeframe);
+      const rep = candidates.reduce((best, c) => {
         const br = best.rank ?? Infinity;
         const cr = c.rank ?? Infinity;
         if (cr < br) return c;

@@ -325,7 +325,7 @@ describe('AI 추천', () => {
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/api\/muse-results$/), { cache: 'no-store', signal: expect.any(AbortSignal) });
     expect(html).toContain('불러오지 못했습니다');
     expect(html).toContain('href="/"');
-    expect(html).toMatch(/<\/nav><nav [^>]*><a href="\/judge"[^>]*>AI 추천<\/a>/);
+    expect(html).toMatch(/<\/nav><nav [^>]*><a href="\/"[^>]*>홈<\/a><a href="\/judge" aria-current="page"[^>]*>AI 추천<\/a>/);
   });
 });
 

@@ -1,8 +1,7 @@
 import { fetchJudgeScreen, fetchMuseResults, fetchSignals } from '@/lib/api';
-import { confirmedTickers } from '@/lib/catalog';
-import HomeSections from '@/components/HomeSections';
 import { adaptSignal } from '@/lib/adapt';
 import CatalogClient from '@/components/CatalogClient';
+import { homeMuse, homeScreen } from '@/lib/home-grid';
 
 export default async function Page() {
   const [data, screen, muse] = await Promise.all([
@@ -11,7 +10,6 @@ export default async function Page() {
     fetchMuseResults().catch(() => null),
   ]);
   const cards = data?.signals.map(s => adaptSignal(s, data.generated_at_display)) ?? [];
-  const confirmed = data?.scan_freshness_warning ? [] : confirmedTickers(cards);
 
   return (
     <CatalogClient
@@ -27,8 +25,8 @@ export default async function Page() {
       vKospi={data?.v_kospi ?? null}
       scanFreshnessWarning={data?.scan_freshness_warning}
       generatedAt={data?.generated_at}
-    >
-      <HomeSections confirmed={confirmed} screen={screen} muse={muse} />
-    </CatalogClient>
+      muse={homeMuse(muse)}
+      screen={homeScreen(screen)}
+    />
   );
 }

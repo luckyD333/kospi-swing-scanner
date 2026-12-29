@@ -66,7 +66,7 @@ export default function FilterBar({
   onStrategy, onTimeframe, onSort,
 }: Props) {
   return (
-    <MenuRow>
+    <MenuRow current="/">
       <div style={{ display: 'flex', flexShrink: 0 }}>
         {assetGroups.map(s => (
           <FilterTab key={s} label={filterLabel(s)} active={activeAssetGroup === s} onClick={() => onAssetGroup(s)} />

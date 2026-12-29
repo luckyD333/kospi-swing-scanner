@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import type { CardProps } from '@/lib/adapt';
+import type { GridCard } from '@/lib/home-grid';
 import { HOLDING_GUIDE_ENABLED } from '@/lib/adapt';
 import { confirmationLabel, productTypeLabel, timeframeLabel } from '@/lib/labels';
 import { ts } from '@/lib/typography';
@@ -11,7 +11,7 @@ import { buildCheckItem, buildReasonItem } from '@/lib/card-display';
 import { NaverIconLink, TradingViewIconLink } from '@/components/ExternalLinkButtons';
 
 interface Props {
-  card: CardProps;
+  card: GridCard;
   onNavigate: (ticker: string) => void;
   index: number;
 }
@@ -51,7 +51,7 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
     recommendedHoldingBars, holdingConfidence, holdingStatus } = card;
 
   const statusBadge = signalStatusBadge(signalStatus);
-  const cardOpacity = (signalStatus === 'VALID' && !signalFreshness?.plan_expired) ? 1 : 0.55;
+  const cardOpacity = (card.destination || (signalStatus === 'VALID' && !signalFreshness?.plan_expired)) ? 1 : 0.55;
 
   // 한국 주식 관례: 상승=빨강 / 하락=파랑 / 보합=화이트
   const dirGlyph = direction === 'up' ? '▲' : direction === 'down' ? '▼' : '─';
@@ -66,7 +66,13 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
     : '27px';
   const tickerFontSize = nameLen > 12 ? '14px' : '16px';
 
-  const primaryMetrics = [
+  const primaryMetrics = card.destination ? [
+    { label: '점수', value: card.score ?? '—' },
+    { label: '단계', value: card.stage || '—' },
+    card.destination === '/judge'
+      ? { label: '추천 순위', value: rank ?? '—' }
+      : { label: '판정', value: strategyLabel },
+  ] : [
     { label: '신호 강도', value: signalStrength != null ? signalStrength.toFixed(1) : '—' },
     { label: '잠재력 점수', value: decisionScore != null ? decisionScore.toFixed(1) : '—' },
     { label: '기회 점수', value: decisionRegretScore != null ? decisionRegretScore.toFixed(1) : '—' },
@@ -134,6 +140,14 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
         position: 'relative',
       }}
     >
+      {card.sources && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          {[...card.sources, ...(card.excluded ? ['제외 사유 있음'] : [])].map(source => (
+            <span key={source} style={{ ...ts('caption-sm', 'var(--tag)'), padding: '2px 6px',
+              border: '1px solid var(--hairline)', borderRadius: 'var(--radius-sm)' }}>{source}</span>
+          ))}
+        </div>
+      )}
       {/* 신호 상태 배지 (VALID 외) */}
       {statusBadge && (
         <span style={{
@@ -226,7 +240,7 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
           ...ts('caption', priceColor),
           fontSize: '12px',
         }}>
-          {dirGlyph} {changeDisplay}
+          {changeDisplay !== '—' && dirGlyph} {changeDisplay}
         </span>
       </div>
 
@@ -260,7 +274,7 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
                 // 여섯 자리 이상 가격이 세 열 너비를 넘지 않도록 글자를 줄인다
                 fontSize: Math.max(entry ?? 0, stop ?? 0, target1 ?? 0) >= 100_000 ? '12px' : '15px',
               }}>
-                {fmtNum(val)}
+                {fmtNum(val)}{label === '목표' && val != null && card.targetEstimated && ' (추정)'}
               </div>
               {i === 0 && orderTypeLabel && (
                 <div style={{
@@ -276,47 +290,49 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
           ))}
         </div>
 
-        <div style={{
-          borderTop: '1px solid var(--hairline)',
-          paddingTop: '14px',
-          paddingBottom: '14px',
-        }}>
-          <div style={{ display: 'flex' }}>
-            {tradeCheckItems.map(({ label, value, sub, tone }, i) => (
-              <div key={label} style={{
-                flex: 1,
-                minWidth: 0,
-                paddingRight: i < 2 ? '12px' : '0',
-                paddingLeft: i > 0 ? '12px' : '0',
-                borderRight: i < 2 ? '1px solid var(--hairline)' : 'none',
-              }}>
-                <div style={labelStyle}>
-                  {label}
-                </div>
-                <div style={{
-                  fontFamily: 'var(--f-mono-stack)',
-                  fontSize: '13px',
-                  lineHeight: 1.25,
-                  letterSpacing: 0,
-                  color: tone,
-                  overflowWrap: 'anywhere',
+        {!card.destination && (
+          <div style={{
+            borderTop: '1px solid var(--hairline)',
+            paddingTop: '14px',
+            paddingBottom: '14px',
+          }}>
+            <div style={{ display: 'flex' }}>
+              {tradeCheckItems.map(({ label, value, sub, tone }, i) => (
+                <div key={label} style={{
+                  flex: 1,
+                  minWidth: 0,
+                  paddingRight: i < 2 ? '12px' : '0',
+                  paddingLeft: i > 0 ? '12px' : '0',
+                  borderRight: i < 2 ? '1px solid var(--hairline)' : 'none',
                 }}>
-                  {value}
-                </div>
-                {sub && (
+                  <div style={labelStyle}>
+                    {label}
+                  </div>
                   <div style={{
-                    ...ts('caption-sm', 'var(--muted-soft)'),
-                    marginTop: '4px',
+                    fontFamily: 'var(--f-mono-stack)',
+                    fontSize: '13px',
                     lineHeight: 1.25,
+                    letterSpacing: 0,
+                    color: tone,
                     overflowWrap: 'anywhere',
                   }}>
-                    {sub}
+                    {value}
                   </div>
-                )}
-              </div>
-            ))}
+                  {sub && (
+                    <div style={{
+                      ...ts('caption-sm', 'var(--muted-soft)'),
+                      marginTop: '4px',
+                      lineHeight: 1.25,
+                      overflowWrap: 'anywhere',
+                    }}>
+                      {sub}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {showHoldingGuide && (
           <div style={{
@@ -389,6 +405,7 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
         {/* 전략 태그 */}
         <div style={{ display: 'flex', gap: '6px', paddingTop: '4px', paddingBottom: '4px', flexWrap: 'wrap' }}>
           {(() => {
+            if (card.destination) return [];
             if (allStrategyTags && allStrategyTags.length > 1) {
               const labels = [...new Set(allStrategyTags.map(t => t.label))];
               const tfs = [...new Set(allStrategyTags.map(t => timeframeLabel(t.timeframe)))];

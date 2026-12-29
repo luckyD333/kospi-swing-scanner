@@ -54,3 +54,22 @@
 ## 2026-12-29 v10 첫 페이지 재구성과 후보 탭 분리
 signal-web의 현황 요약과 단계 목록을 /candidates로 이동하고 확정 종목 제외를 유지했다. 첫 페이지는 전략 신호 아래 AI 추천 상위 10개와 스크리너 70점 이상 전체를 표시한다. 종목 코드로 다른 출처 배지를 표시하고 조회 실패와 스캔 지연 시에도 독립적인 목록은 유지한다. 후보는 확정 종목 확인 실패 시 안내만 표시한다.
 검증: signal-web npm test 194개 통과(mock), npx tsc --noEmit 통과, npm run build 통과(제한 환경에서 webpack 오류 후 네트워크 허용 재실행). API·Python·의존성 변경 없음.
+
+## 2026-12-29 v11 첫 페이지 전략 신호 빈 상태 복구
+브랜치 feat/home-empty-state. 활성 신호 0건일 때 필터 아래 AI 추천 앞에 조건 미충족 안내와 후보 탭 링크를 표시한다. 필터 결과만 0건인 경우 기존 문구와 초기화 동작을 유지했다.
+검증: signal-web npm test -- --run 221개 통과(mock), npx tsc --noEmit --incremental false 통과.
+
+## 2026-12-29 v12 sigbora 탭 메뉴
+공통 MenuRow 맨 앞에 홈을 추가하고 FilterBar와 홈 조회 실패·지연 분기에 current="/"를 지정했다. 다른 다섯 탭에는 FilterBar가 없어 자체 필터를 그대로 유지했다. 상세 페이지는 활성 탭 없이 홈 링크를 표시한다.
+signal-web에서 npm test -- --run 226개 통과(mock), npx tsc --noEmit --incremental false 통과. 메뉴 순서, 활성 표시, 홈 전용 필터와 오류 화면을 검증했다.
+
+## 2026-12-29 v13 sigbora 홈 단일 그리드
+HomeSections를 제거하고 page에서 홈에 필요한 muse·screen 필드만 CatalogClient에 전달한다. 표시 가능한 신호를 먼저 선별한 뒤 종목 코드의 대소문자를 통일해 병합한다. 대표 데이터와 클릭 경로는 신호(/signals/{ticker}), AI(/judge), 스크리너(/screen) 순이다.
+자산·전략·시간축이 모두 전체일 때만 AI·스크리너 단독 카드를 추가한다. 가격은 진입가 오름차순이며 정렬 지표가 없는 카드는 뒤에서 기존 순서를 유지한다. 신호 조회 실패·지연에도 다른 출처의 카드는 유지한다.
+검증 결과 signal-web npm test -- --run 19개 파일 226개 테스트 통과(mock), npx tsc --noEmit --incremental false 및 git diff --check 통과.
+
+### 2026-12-29 Claude Code 검토 후속 수정
+- catalog에서 선택 시간축의 대표 신호로 숨김을 판단한다. 전체 필터에서 전부 숨김이면 후보 링크를 제공하고 필터 적용 시 초기화를 유지한다.
+- home-grid에서 필터와 무관하게 출처와 제외 경고를 병합한다. AI와 스크리너가 겹치면 AI 이동 경로와 매매 계획을 유지하고 점수는 스크리너 값을 사용한다.
+- 스크리너 목표가 추정 표시, 현재가 단위 통일, 최신·오래된 데이터의 기준 시각 안내를 적용했다.
+- display와 home-grid에 7건의 회귀 검증을 추가·보강했다. signal-web npm test -- --run 19개 파일 232건 통과(mock). TypeScript 검사와 git diff --check 통과.

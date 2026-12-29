@@ -4,6 +4,10 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
+import JudgePage from '@/app/judge/page';
+import CandidatesPage from '@/app/candidates/page';
+import MarketPage from '@/app/market/page';
+import ScreenPage from '@/app/screen/page';
 import PerformancePage from '@/app/performance/page';
 import NotFound from '@/app/not-found';
 import Results from '@/app/screen/Results';
@@ -15,8 +19,12 @@ import type { Signal } from '@/types/signal';
 import type { ScreenData } from '@/types/judge-screen';
 import example from './fixtures/judge-screen.json';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
-vi.mock('@/lib/api', () => ({ fetchPerformance: async () => null, fetchSignals: async () => null }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
+vi.mock('@/lib/api', () => ({
+  fetchPerformance: async () => null, fetchSignals: async () => null,
+  fetchMuseResults: async () => null, fetchMuseMarket: async () => null,
+  fetchJudgeScreen: async () => null,
+}));
 
 const host = document.createElement('div');
 let root: ReturnType<typeof createRoot> | undefined;
@@ -32,12 +40,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('성과 링크에만 현재 위치와 밑줄을 표시한다', async () => {
-  host.innerHTML = render(await PerformancePage());
-  const current = host.querySelectorAll('a[aria-current="page"]');
-  expect(current).toHaveLength(1);
-  expect(current[0].textContent).toBe('성과');
-  expect([...host.querySelectorAll('nav a')].filter(a => a.getAttribute('style')?.includes('border-bottom:1px solid var(--ink)'))).toEqual([current[0]]);
+function checkMenu(active: string | null) {
+  const menu = host.querySelector('nav[aria-label="추천 및 탐색"]')!;
+  const links = [...menu.querySelectorAll('a')];
+  expect(links.map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+    ['홈', '/'], ['AI 추천', '/judge'], ['후보', '/candidates'],
+    ['시황', '/market'], ['스크리너', '/screen'], ['성과', '/performance'],
+  ]);
+  for (const link of links) {
+    const selected = link.getAttribute('href') === active;
+    expect(link.getAttribute('aria-current')).toBe(selected ? 'page' : null);
+    expect(link.getAttribute('style')?.includes('border-bottom:1px solid var(--ink)')).toBe(selected);
+  }
+  return menu;
+}
+
+it.each([
+  ['/judge', JudgePage],
+  ['/candidates', CandidatesPage],
+  ['/market', () => MarketPage({ searchParams: Promise.resolve({}) })],
+  ['/screen', ScreenPage],
+  ['/performance', PerformancePage],
+] as const)('%s 메뉴는 해당 탭만 활성화하고 전략 필터를 표시하지 않는다', async (href, page) => {
+  host.innerHTML = render(await page());
+  expect(checkMenu(href).querySelector('button')).toBeNull();
 });
 
 const match = {
@@ -45,6 +71,11 @@ const match = {
   trade_plan: { entry: 3835, stop: 3600, target_1: 4200 },
 };
 const props = { marketIndices: {}, generatedAtDisplay: '16:40 KST' };
+
+it('홈은 홈 탭만 활성화하고 전략 필터를 표시한다', () => {
+  host.innerHTML = render(<CatalogClient {...props} cards={[]} />);
+  expect(checkMenu('/').textContent).toContain('ETF');
+});
 
 it('ETF 0건에서 세 필터를 초기화하고 가격 정렬을 유지한다', () => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
@@ -58,6 +89,8 @@ it('ETF 0건에서 세 필터를 초기화하고 가격 정렬을 유지한다',
   ['가격', cards[0].strategyLabel, '일봉', 'ETF'].forEach(click);
   expect(host.textContent).toContain('조건에 맞는 신호가 없습니다');
   expect(host.textContent).not.toContain('가나다');
+  expect(host.textContent).not.toContain('현재 전략 신호가 없습니다');
+  expect(host.querySelector('[role="status"] button')?.textContent).toBe('필터 초기화');
   click('필터 초기화');
   expect(host.textContent).toMatch(/라마바[\s\S]*가나다/);
   expect(host.textContent).not.toContain('조건에 맞는 신호가 없습니다');
@@ -97,6 +130,7 @@ it('상세 화면의 점수 설명을 한국어로 표시한다', () => {
     matches: [{ ...match, opportunity_score: 68, opportunity_factors: [{ key: 'bull_reward', ...factor }] }],
   });
   host.innerHTML = render(<DetailClient detail={detail} marketIndices={{}} />);
+  checkMenu(null);
   expect(host.textContent!.match(/점수 구성 요소/g)).toHaveLength(2);
   expect(host.textContent).toContain('가중치 × 백분위');
   expect(host.textContent).toContain('12배');
@@ -154,7 +188,7 @@ it('표 스크롤과 데이터 변경, 0건 후 재표시 시 오른쪽 흐림�
   expect(host.querySelector('table')!.parentElement!.dataset.atEnd).toBe('false');
 });
 
-it('필터 결과가 모두 만료되면 안내와 초기화 버튼을 표시한다', () => {
+it('전체 신호가 만료되면 후보 링크를, 필터 적용 후에는 초기화를 표시한다', () => {
   const card = {
     ...adaptSignal({ ...match, ticker: '000001', name: '만료종목', product_type: 'STOCK' } as Signal, ''),
     signalFreshness: { bars_since_trigger: 10, price_drift_pct: null, plan_expired: true },
@@ -162,5 +196,24 @@ it('필터 결과가 모두 만료되면 안내와 초기화 버튼을 표시한
   mount(<CatalogClient {...props} cards={[card]} />);
   expect(host.textContent).toContain('현재 표시할 수 있는 신호가 없습니다');
   expect(host.textContent).toContain('신호 1개 중 0개 표시');
+  expect(host.querySelector('[role="status"] a')?.getAttribute('href')).toBe('/candidates');
+  expect(host.querySelector('[role="status"] button')).toBeNull();
+  flushSync(() => [...host.querySelectorAll('button')].find(b => b.textContent === '일봉')!.click());
   expect(host.querySelector('[role="status"] button')?.textContent).toBe('필터 초기화');
+});
+
+it('전략과 시간축을 함께 선택하면 해당 시간축의 대표 신호와 만료 여부를 사용한다', () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
+  const card = adaptSignal({ ...match, ticker: '000001', name: '일봉종목', product_type: 'STOCK' } as Signal, '');
+  const hourly = { ...card, rank: 2, timeframe: '1h', name: '시간봉종목' };
+  const daily = { ...card, rank: 1, signalFreshness: { bars_since_trigger: 10, price_drift_pct: null, plan_expired: true } };
+  mount(<CatalogClient {...props} cards={[daily, hourly]} />);
+  const click = (label: string) => flushSync(() =>
+    [...host.querySelectorAll('button')].find(b => b.textContent === label)!.click());
+  click(card.strategyLabel);
+  click('1시간봉');
+  expect(host.querySelector('.ticker-card')?.textContent).toContain('시간봉종목');
+  click('일봉');
+  expect(host.querySelector('.ticker-card')).toBeNull();
+  expect(host.textContent).toContain('신호 1개 중 0개 표시');
 });

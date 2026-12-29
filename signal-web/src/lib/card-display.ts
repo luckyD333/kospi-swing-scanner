@@ -49,7 +49,7 @@ export function buildReasonItem(
 
 export function buildCheckItem(params: {
   currentPrice: number | null;
-  stop: number;
+  stop: number | null;
   target1: number | null;
   isIntraday: boolean;
   expiryCountdown: string | null;
@@ -58,7 +58,7 @@ export function buildCheckItem(params: {
   const targetRoomPct = target1 != null && currentPrice != null && currentPrice > 0
     ? ((target1 - currentPrice) / currentPrice) * 100
     : null;
-  const stopRoomPct = currentPrice != null && currentPrice > 0
+  const stopRoomPct = stop != null && currentPrice != null && currentPrice > 0
     ? ((currentPrice - stop) / currentPrice) * 100
     : null;
   const target = targetText(targetRoomPct);
