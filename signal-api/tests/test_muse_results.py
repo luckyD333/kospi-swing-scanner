@@ -8,11 +8,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
-
 from app.api.muse_results import post_muse_results
 from app.main import app
 from app.models.muse import MuseResultsPayload
+from httpx import ASGITransport, AsyncClient
 
 TOKEN = "test-token"
 HEADERS = {"X-Muse-Token": TOKEN}
@@ -194,7 +193,9 @@ async def test_post_accepts_values_at_limits():
         response = await client.get(URL)
 
     assert stored.status_code == 201
-    assert response.json()["latest"]["picks"] == payload["picks"]
+    assert response.json()["latest"]["picks"] == [
+        {**item, "votes_detail": None} for item in payload["picks"]
+    ]
 
 
 async def test_post_limits_body_size(results_path):
@@ -259,6 +260,10 @@ async def test_post_then_get_round_trip(results_path):
     assert response.headers["cache-control"] == "no-cache"
     body = response.json()
     assert body["status"] == "ok"
+    # 기존 집계 전용 요청에는 새 필드의 기본값이 적용된다.
+    for pick in second["picks"]:
+        assert "votes_detail" not in pick
+        pick["votes_detail"] = None
     assert body["latest"] == {**second, "received_at": receipt["received_at"]}
     assert [entry["market_summary"] for entry in body["history"]] == ["코스피 강보합", "이전"]
     assert set(body["history"][0]) == {"generated_at", "received_at", "market_summary", "picks"}
@@ -269,6 +274,76 @@ async def test_post_then_get_round_trip(results_path):
     assert {p.name for p in results_path.parent.iterdir()} == {
         "muse_results.json", ".muse_results.lock",
     }
+
+
+async def test_votes_detail_round_trip(results_path):
+    detail = {
+        "expert1": [{"name": "전문가", "stance": "for", "reason": "가" * 500}],
+        "masters": [{"name": "거장", "style": "mid", "stance": "for", "reason": None}],
+        "judges24": [{"name": "판정위원", "stance": "hold", "reason": "추세 확인"}],
+    }
+    picks = [_pick(votes_detail=detail), _pick(2, votes_detail={
+        "expert1": None, "masters": [{"name": "거장", "style": "long", "stance": "against"}],
+    })]
+    async with _client() as client:
+        response = await client.post(URL, json=_payload(picks=picks), headers=HEADERS)
+        assert response.status_code == 201
+        latest = (await client.get(URL)).json()["latest"]
+
+    stored = json.loads(results_path.read_text())["history"][0]
+    assert stored["picks"][0]["votes_detail"] == latest["picks"][0]["votes_detail"] == detail
+    assert latest["picks"][1]["votes_detail"] == {
+        "expert1": None, "judges24": None,
+        "masters": [{"name": "거장", "style": "long", "stance": "against", "reason": None}],
+    }
+
+
+@pytest.mark.parametrize("style", ["short", "mid", "long"])
+async def test_rejects_five_masters_of_one_style(results_path, style):
+    masters = [
+        {"name": f"거장{i}", "style": style, "stance": stance}
+        for i, stance in enumerate(["for", "against", "neutral", "hold", "for"])
+    ]
+    payload = _payload(picks=[_pick(votes_detail={"masters": masters})])
+    async with _client() as client:
+        response = await client.post(URL, json=payload, headers=HEADERS)
+    assert response.status_code == 422
+    assert not results_path.exists()
+
+
+async def test_accepts_four_masters_per_style():
+    masters = [
+        {"name": f"{style}{i}", "style": style, "stance": "for"}
+        for style in ("short", "mid", "long")
+        for i in range(4)
+    ]
+    payload = _payload(picks=[_pick(votes_detail={"masters": masters})])
+    async with _client() as client:
+        response = await client.post(URL, json=payload, headers=HEADERS)
+    assert response.status_code == 201
+
+
+@pytest.mark.parametrize("detail", [
+    {"expert1": [{"name": "가", "stance": "buy"}]},
+    {"masters": [{"name": "가", "stance": "sell", "style": "short"}]},
+    {"masters": [{"name": "가", "stance": "for", "style": "medium"}]},
+    {"judges24": [{"name": "가", "stance": "for"}]},
+    {"expert1": [{"name": "가", "stance": "for"}] * 7},
+    {"masters": [{"name": "가", "stance": "for", "style": "long"}] * 13},
+    {"judges24": [{"name": "가", "stance": "buy"}] * 25},
+    {"expert1": [{"name": " ", "stance": "neutral"}]},
+    {"expert1": [{"name": "가" * 101, "stance": "neutral"}]},
+    {"expert1": [{"name": "가", "stance": "hold", "reason": "가" * 501}]},
+    {"expert1": [{"name": "가", "stance": "hold", "reason": 1}]},
+    {"expert1": [{"name": "가", "stance": "hold", "style": "mid"}]},
+    {"unknown": []},
+])
+async def test_rejects_invalid_votes_detail(results_path, detail):
+    payload = _payload(picks=[_pick(votes_detail=detail)])
+    async with _client() as client:
+        response = await client.post(URL, json=payload, headers=HEADERS)
+    assert response.status_code == 422
+    assert not results_path.exists()
 
 
 async def test_post_applies_defaults_for_minimal_payload():

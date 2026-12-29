@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -13,7 +14,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-
 
 KST = timezone(timedelta(hours=9))
 
@@ -72,6 +72,38 @@ class Judges24(_StrictModel):
         return self
 
 
+class _Vote(_StrictModel):
+    name: ShortText = Field(pattern=r"\S")
+    reason: Annotated[str, Field(max_length=500)] | None = None
+
+
+class ExpertVote(_Vote):
+    stance: Literal["for", "against", "neutral", "hold"]
+
+
+class MasterVote(ExpertVote):
+    style: Literal["short", "mid", "long"]
+
+
+class JudgeVote(_Vote):
+    stance: Literal["buy", "neutral", "sell", "hold"]
+
+
+class VotesDetail(_StrictModel):
+    expert1: Annotated[list[ExpertVote], Field(max_length=6)] | None = None
+    masters: Annotated[list[MasterVote], Field(max_length=12)] | None = None
+    judges24: Annotated[list[JudgeVote], Field(max_length=24)] | None = None
+
+    @field_validator("masters")
+    @classmethod
+    def validate_style_counts(cls, masters: list[MasterVote] | None) -> list[MasterVote] | None:
+        if masters:
+            counts = Counter(master.style for master in masters)
+            if any(count > 4 for count in counts.values()):
+                raise ValueError("masters는 스타일별로 최대 4명까지 허용됩니다")
+        return masters
+
+
 class MusePick(_StrictModel):
     rank: int = Field(ge=1)
     code: str = Field(pattern=r"^[0-9A-Za-z]{6}$")
@@ -86,6 +118,7 @@ class MusePick(_StrictModel):
     expert1_votes: Annotated[int, Field(ge=0, le=6)] | None = None
     expert2_votes: Expert2Votes | None = None
     judges24: Judges24 | None = None
+    votes_detail: VotesDetail | None = None
     entry: PositiveNumber | None = None
     stop: PositiveNumber | None = None
     target: PositiveNumber | None = None

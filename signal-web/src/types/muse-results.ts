@@ -1,3 +1,19 @@
+interface Vote<T extends string> {
+  name: string;
+  stance: T;
+  reason?: string | null;
+}
+
+type ExpertVote = Vote<'for' | 'against' | 'neutral' | 'hold'>;
+type MasterStyle = 'short' | 'mid' | 'long';
+type JudgeStance = 'buy' | 'neutral' | 'sell' | 'hold';
+
+export interface MuseVotesDetail {
+  expert1?: ExpertVote[] | null;
+  masters?: (ExpertVote & { style: MasterStyle })[] | null;
+  judges24?: Vote<JudgeStance>[] | null;
+}
+
 export interface MusePick {
   rank: number;
   code: string;
@@ -12,8 +28,9 @@ export interface MusePick {
   filter_passed: boolean | null;
   win_prob: number | null;
   expert1_votes: number | null;
-  expert2_votes: Record<'short' | 'mid' | 'long', number | null> | null;
-  judges24: Record<'buy' | 'neutral' | 'sell' | 'hold', number> | null;
+  expert2_votes: Record<MasterStyle, number | null> | null;
+  judges24: Record<JudgeStance, number> | null;
+  votes_detail?: MuseVotesDetail | null;
   entry: number | null;
   stop: number | null;
   target: number | null;

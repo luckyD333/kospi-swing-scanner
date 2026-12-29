@@ -1,3 +1,4 @@
+import JudgeVotes from './JudgeVotes';
 import type { CSSProperties } from 'react';
 import { formatChange, formatKST, formatPrice, isStale, timestamp } from '@/lib/judge';
 import { ts } from '@/lib/typography';
@@ -15,7 +16,7 @@ function ranked<T extends { rank: number }>(picks: T[]) {
 }
 
 function Recommendation({ pick }: { pick: MusePick }) {
-  const { expert2_votes: masters, judges24: votes, filter_passed: passed } = pick;
+  const { filter_passed: passed } = pick;
   const change = pick.pct_change ?? 0;
   const color = change > 0 ? 'var(--gain)' : change < 0 ? 'var(--loss)' : 'var(--flat)';
   return (
@@ -49,11 +50,7 @@ function Recommendation({ pick }: { pick: MusePick }) {
             </p>
           )}
         </div>
-        <div style={{ ...ts('button', 'var(--body-strong)'), lineHeight: 1.7 }}>
-          <p>전문가 판정1　{pick.expert1_votes ?? '—'}/6</p>
-          {masters && <p>거장　단기 {masters.short ?? '—'}/4 · 중기 {masters.mid ?? '—'}/4 · 장기 {masters.long ?? '—'}/4</p>}
-          {votes && <p>판정단 24명　매수 {votes.buy} · 중립 {votes.neutral} · 매도 {votes.sell} · 유보 {votes.hold}</p>}
-        </div>
+        <JudgeVotes pick={pick} />
       </div>
       <div style={{ ...row, borderTop: line, paddingTop: 12 }}>
         <span>진입 {formatPrice(pick.entry)}</span>

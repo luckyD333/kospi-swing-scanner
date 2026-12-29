@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import JudgePage from '@/app/judge/page';
@@ -75,11 +78,124 @@ describe('AI 추천', () => {
     for (const text of [
       '삼성전자', '코스피 강보합', '거래량을 동반한 돌파', '단기 과열', '추세+수급',
       '50% 필터 통과', '50% 필터 미통과', '57.1%', '전문가 판정1　5/6',
-      '단기 3/4 · 중기 0/4 · 장기 —/4', '매수 15 · 중립 5 · 매도 2 · 유보 2',
+      '단기 3/4 · 중기 0/4 · 장기 안건 아님', '매수 15 · 중립 5 · 매도 2 · 유보 2',
       '99,000원', '95,000원', '108,000원', 'var(--gain)', 'var(--loss)',
     ]) expect(html).toContain(text);
     expect(html).not.toContain('오래된 추천');
     expect(html).not.toContain('지난 추천');
+  });
+
+  function renderVotes(fields: Partial<MusePick>) {
+    return renderToStaticMarkup(<JudgeList now={now} data={{
+      ...data, latest: { ...latest, picks: [{ ...pick, ...fields }] },
+    }} />);
+  }
+
+  it('상세가 없는 과거 집계에서 0표와 안건 아님을 구분한다', () => {
+    const html = renderVotes({ expert1_votes: 0, judges24: { buy: 0, neutral: 0, sell: 0, hold: 0 } });
+    expect(html).toContain('전문가 판정1　0/6');
+    expect(html).toContain('중기 0/4 · 장기 안건 아님');
+    expect(html).toContain('매수 0 · 중립 0 · 매도 0 · 유보 0');
+    expect(html).not.toMatch(/투표 상세|<button/);
+    const absent = renderVotes({ expert1_votes: null, expert2_votes: null, judges24: null });
+    for (const group of ['전문가 판정1', '거장', '판정단']) expect(absent).toContain(group + ' 안건 아님');
+    expect(absent).not.toContain('—/6');
+  });
+
+  it('찬성과 매수 칩만 먼저 보이고 상세에는 전원과 그룹별 분포를 담는다', () => {
+    const styles = ['short', 'mid', 'long'] as const;
+    const stances = ['buy', 'sell', 'neutral', 'hold'] as const;
+    const reason = '긴근거'.repeat(160);
+    const votes_detail: NonNullable<MusePick['votes_detail']> = {
+      expert1: Array.from({ length: 6 }, (_, i) => ({
+        name: '전문가' + i, stance: i ? 'against' : 'for', reason: i ? reason : '수급 개선',
+      })),
+      masters: Array.from({ length: 12 }, (_, i) => ({
+        name: '거장' + i, style: styles[i % 3], stance: i < 3 ? 'for' : 'hold',
+      })),
+      judges24: Array.from({ length: 24 }, (_, i) => ({ name: '위원' + i, stance: stances[i % 4] })),
+    };
+    const [summary, details] = renderVotes({ votes_detail, expert2_votes: { short: 3, mid: 1, long: 1 } }).split('<details');
+    expect(summary.match(/<button/g)).toHaveLength(10);
+    for (const label of ['전문가0 · 찬성', '단기 · 거장0', '중기 · 거장1', '장기 · 거장2', '위원0 · 매수']) {
+      expect(summary).toContain('aria-label="' + label);
+    }
+    expect(summary).not.toMatch(/전문가1|거장3|위원1 ·/);
+    expect(details).toContain('투표 상세');
+    for (const group of Object.values(votes_detail)) {
+      for (const member of group ?? []) expect(details).toContain(member.name + '　');
+    }
+    expect(details).toContain(reason);
+    expect(details.match(/role="img"/g)).toHaveLength(3);
+    expect(details).toContain('전문가 판정1 투표 분포 찬성 1, 반대 5');
+    expect(details).toContain('판정단 투표 분포 매수 6, 매도 6, 중립 6, 보유 6');
+  });
+
+  it('칩을 탭하거나 키보드로 포커스하면 근거를 보여주고 Escape로 닫는다', () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    const votes_detail: MusePick['votes_detail'] = { expert1: [
+      { name: '김민준', stance: 'for', reason: '수급 개선'.repeat(100) },
+      { name: '이서연', stance: 'for' },
+    ] };
+    try {
+      act(() => root.render(<JudgeList now={now} data={{
+        ...data, latest: { ...latest, picks: [{ ...pick, votes_detail }] },
+      }} />));
+      const buttons = container.querySelectorAll('button');
+      const tooltip = () => container.querySelector('[role="tooltip"]');
+      const hover = Object.assign(new MouseEvent('pointerover', { bubbles: true }), { pointerType: 'mouse' });
+      act(() => { buttons[0].dispatchEvent(hover); });
+      expect(document.activeElement).toBe(document.body);
+      const style = (tooltip() as HTMLElement).style;
+      expect(style.maxHeight).toBeTruthy();
+      expect(style.overflowY).toBe('auto');
+      act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(tooltip()).toBeNull();
+      act(() => buttons[0].click());
+      expect(tooltip()?.textContent).toBe('김민준 · 찬성 — ' + '수급 개선'.repeat(100));
+      act(() => buttons[1].focus());
+      expect(tooltip()?.textContent).toBe('이서연 · 찬성');
+      act(() => { buttons[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(tooltip()).toBeNull();
+      act(() => container.querySelector('summary')!.click());
+      expect(container.querySelector('details')?.open).toBe(true);
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('일부 상세 명단으로 원본 집계를 덮어쓰지 않는다', () => {
+    const votes_detail = { expert1: [{ name: '김민준', stance: 'for' as const }] };
+    const html = renderVotes({ votes_detail });
+    expect(html).toContain('전문가 판정1　5/6');
+    expect(html).toContain('>일부 명단 1/6명 기준<');
+    expect(html).toMatch(/aria-label="전문가 판정1 투표 분포 [^"]*일부 명단 1\/6명 기준"/);
+  });
+
+  it('안건이 아닌 그룹은 상세가 있어도 칩과 아코디언에서 제외한다', () => {
+    const votes_detail: MusePick['votes_detail'] = {
+      expert1: [{ name: '김민준', stance: 'for' }],
+      masters: [{ name: '박거장', stance: 'for', style: 'short' }],
+      judges24: [{ name: '최위원', stance: 'buy' }],
+    };
+    for (const detail of [votes_detail, { expert1: [] }]) {
+      const html = renderVotes({ expert1_votes: null, expert2_votes: null, judges24: null, votes_detail: detail });
+      expect(html).toContain('전문가 판정1 안건 아님');
+      expect(html).not.toMatch(/집계 없음|김민준|박거장|최위원|<details/);
+    }
+  });
+
+  it('거장 분포는 0표 스타일을 포함하고 안건이 아닌 스타일은 제외한다', () => {
+    const html = renderVotes({ votes_detail: { masters: [
+      { name: '중기거장', style: 'mid', stance: 'against' },
+      { name: '장기거장', style: 'long', stance: 'for' },
+    ] } });
+    expect(html).not.toContain('장기거장');
+    expect(html).toContain('중기거장');
+    expect(html).toContain('일부 명단 1/8명 기준');
   });
 
   it('nullable 필드가 모두 null이어도 종목과 결측값을 표시한다', () => {
@@ -95,7 +211,7 @@ describe('AI 추천', () => {
     for (const text of ['삼성전자', '점수 — · 단계 —', '추정 승률 —', '진입 —', '손절 —', '목표 —']) {
       expect(html).toContain(text);
     }
-    expect(html).not.toMatch(/null|undefined|NaN|50% 필터|판정단|거장/);
+    expect(html).not.toMatch(/null|undefined|NaN|50% 필터/);
   });
 
   it('점수와 승률을 소수 첫째 자리로 반올림한다', () => {
@@ -112,7 +228,7 @@ describe('AI 추천', () => {
       ...data, latest: { ...latest, picks: [sparse] },
     }} />);
     expect(html).toContain('오래된 추천');
-    expect(html).not.toMatch(/null|undefined|50% 필터|판정단/);
+    expect(html).not.toMatch(/null|undefined|50% 필터/);
   });
 
   it('빈 응답과 빈 종목 목록을 안내한다', () => {

@@ -62,9 +62,28 @@ systemctl restart signal-api
 | `core_matches` | string[] | `[]` | 충족한 핵심조합. 최대 20개, 항목당 100자 |
 | `filter_passed` | bool \| null | `null` | 50% 필터 통과 여부 |
 | `win_prob` | number \| null | `null` | 추정 승률 0~100 |
-| `expert1_votes` | int \| null | `null` | 0~6 |
-| `expert2_votes` | object \| null | `null` | `short`, `mid`, `long` 각 0~4 또는 null |
-| `judges24` | object \| null | `null` | `buy`, `neutral`, `sell`, `hold` 모두 필수, 각 0 이상, 합계 24 이하 |
+| `expert1_votes` | int \| null | `null` | 0~6. `null`(생략 포함)은 회의 안건 아님, `0`은 안건이었으나 찬성 0표 |
+| `expert2_votes` | object \| null | `null` | `short`, `mid`, `long` 각 0~4 또는 `null`. 객체가 `null`이거나 생략되면 거장 회의 안건 아님. 스타일별로 `null`(생략 포함)은 해당 스타일의 안건 아님, `0`은 안건이었으나 찬성 0표 |
+| `judges24` | object \| null | `null` | `buy`, `neutral`, `sell`, `hold` 모두 필수, 각 0 이상, 합계 24 이하. 객체가 `null`이거나 생략되면 판정단 회의 안건 아님. 네 값이 모두 `0`이면 안건이었으나 집계된 표가 없음 |
+| `votes_detail` | object \| null | `null` | 개인별 투표 상세. 기존 집계만 전송해도 된다 |
+
+### picks[].votes_detail
+
+세 배열 모두 생략하거나 `null`로 보낼 수 있다. 배열 항목은 개인별 투표 객체다.
+
+| 배열 | 최대 인원 | 필수 필드 | stance와 집계 기준 |
+|---|---|---|---|
+| `expert1` | 6 | `name`, `stance` | `for` 수가 `expert1_votes` |
+| `masters` | 전체 12명, 스타일별 4명 | `name`, `style`, `stance` | 스타일별 `for` 수가 `expert2_votes[style]` |
+| `judges24` | 24 | `name`, `stance` | 각 stance의 인원수가 `judges24[stance]` |
+
+- `name`은 최대 100자의 문자열이며 빈 문자열이나 공백만 있는 이름은 거부한다.
+- `reason`은 모든 그룹에서 선택 사항이다. 한 줄 요약(60자 안팎)을 권장하며 최대 500자까지 허용한다. 생략 시 `null`이다.
+- `expert1`과 `masters`의 `stance`는 `for`(찬성), `against`(반대), `neutral`(중립), `hold`(판단 유보) 중 하나다. 찬성만 집계하되 나머지 의견도 구별한다.
+- `masters`의 `style`은 `short`(단기), `mid`(중기), `long`(장기) 중 하나다.
+- `judges24`의 `stance`는 기존 집계 키와 같은 `buy`(매수), `neutral`(중립), `sell`(매도), `hold`(보유) 중 하나다.
+
+표의 집계 기준은 전체 명단 기준이다. 일부 명단만 보낼 수도 있어 서버는 집계와 상세를 대조하거나 집계를 다시 계산하지 않는다. 불일치만으로 422를 반환하지 않으며, 표시할 총계와 회의 안건 여부는 기존 집계 필드를 따른다. 아래 예시는 각 그룹의 명단을 일부만 담았다.
 
 ### 예시
 
@@ -89,6 +108,19 @@ curl -X POST https://sigbora.com/api/muse-results \
       "expert1_votes": 5,
       "expert2_votes": {"short": 3, "mid": 4, "long": 2},
       "judges24": {"buy": 15, "neutral": 5, "sell": 2, "hold": 2},
+      "votes_detail": {
+        "expert1": [
+          {"name": "김민준", "stance": "for", "reason": "거래량 증가"},
+          {"name": "이서연", "stance": "against", "reason": "단기 과열"}
+        ],
+        "masters": [
+          {"name": "박지우", "style": "short", "stance": "hold", "reason": null},
+          {"name": "최유진", "style": "mid", "stance": "for"}
+        ],
+        "judges24": [
+          {"name": "한지호", "stance": "buy", "reason": "전고점 돌파"}
+        ]
+      },
       "entry": 99000,
       "stop": 95000,
       "target": 108000,
