@@ -1,8 +1,9 @@
 """Fear & Greed Index 컴포지트.
 
-3 components (Momentum + Breadth + Volatility) 동일가중 평균으로 0-100 단일 score
-를 산출한다. 각 component 는 90 일 시계열의 percentile rank 로 정규화 (Volatility 는
-역방향: 변동성 상승 = fear). 단계 라벨 (Extreme Fear / Fear / Neutral / Greed /
+4 components (Momentum + Breadth + Volatility + Trend) 동일가중 평균으로 0-100 단일
+score 를 산출한다. Momentum, Breadth, Volatility 는 90 일 시계열의 percentile rank 로
+정규화 (Volatility 는 역방향: 변동성 상승 = fear). Trend 는 KOSPI 가 125 일 평균에서
+떨어진 비율의 250 일 percentile rank 이며, 지수 일봉이 없으면 빼고 평균한다. 단계 라벨 (Extreme Fear / Fear / Neutral / Greed /
 Extreme Greed) 은 CNN F&G 와 동일한 구간을 사용.
 """
 from __future__ import annotations
@@ -19,6 +20,11 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 _MIN_CONSTITUENTS = 10
+# 하루 상승 종목 비율은 10~90% 를 매일 오가므로 최근 5거래일 평균을 쓴다.
+_UP_RATIO_WINDOW = 5
+# 90일만 비교하면 하락장 안의 반등도 탐욕으로 나오므로 추세는 약 1년과 비교한다.
+_TREND_MA_WINDOW = 125
+_TREND_LOOKBACK = 250
 
 
 def percentile_rank(history: Iterable[float], target: float | None) -> float:
@@ -105,8 +111,23 @@ def compute_components(
 
 
 def composite(components: dict[str, float]) -> float:
-    """3 component 동일가중 평균 (33.3 % × 3)."""
-    return float(np.mean([components["momentum"], components["breadth"], components["volatility"]]))
+    """component 동일가중 평균."""
+    return float(np.mean(list(components.values())))
+
+
+def compute_trend_scores(index_close: pd.Series) -> pd.Series:
+    """KOSPI 종가의 125일 평균 대비 이격률을 직전 250일 percentile rank 로 변환한다."""
+    close = index_close.dropna().sort_index()
+    gap = (close / close.rolling(_TREND_MA_WINDOW).mean() - 1.0).dropna()
+    values = gap.to_numpy(dtype=float)
+    return pd.Series(
+        [
+            round(percentile_rank(values[i - _TREND_LOOKBACK:i], values[i]), 1)
+            for i in range(_TREND_LOOKBACK, len(values))
+        ],
+        index=gap.index[_TREND_LOOKBACK:],
+        dtype=float,
+    )
 
 
 def compute_with_history(
@@ -116,8 +137,12 @@ def compute_with_history(
     *,
     lookback: int = 90,
     history_window: int = 30,
+    trend_scores: pd.Series | None = None,
 ) -> FearGreedSnapshot:
     """현재 score + 직전 history_window 일 sparkline.
+
+    trend_scores 가 표시 구간 전체를 덮지 못하면 날짜마다 구성이 달라지지 않도록
+    모든 날짜에서 trend 를 뺀다.
 
     각 시점의 score 는 그 시점까지의 시계열 슬라이스로 동일 알고리즘 재계산
     (backfill = realtime 알고리즘).
@@ -138,6 +163,12 @@ def compute_with_history(
     target_dates = aligned.index[lookback:][-history_window:]
     history: list[dict[str, float | str]] = []
     last_components: dict[str, float] = {}
+    trend: pd.Series | None = None
+    if trend_scores is not None and not trend_scores.empty:
+        trend = trend_scores.reindex(target_dates, method="ffill")
+    if trend is None or trend.isna().any():
+        logger.warning("[fear_greed] KOSPI 지수 이력 부족: trend 를 빼고 계산")
+        trend = None
 
     for d in target_dates:
         comps = compute_components(
@@ -146,6 +177,8 @@ def compute_with_history(
             aligned.loc[:d, "volatility"],
             lookback=lookback,
         )
+        if trend is not None:
+            comps["trend"] = float(trend.loc[d])
         score_d = composite(comps)
         history.append({"date": pd.Timestamp(d).strftime("%Y-%m-%d"), "score": round(score_d, 1)})
         last_components = comps
@@ -211,7 +244,10 @@ def _load_universe_closes(
 
 
 def _compute_breadth_from_closes(close_df: pd.DataFrame) -> pd.Series:
-    """1D close 로 daily breadth 시계열을 계산한다."""
+    """1D close 로 breadth 시계열을 계산한다.
+
+    상승 종목 비율(최근 5거래일 평균)과 20일선 위 종목 비율의 평균이다.
+    """
     if close_df.empty:
         return pd.Series(dtype=float)
 
@@ -220,10 +256,9 @@ def _compute_breadth_from_closes(close_df: pd.DataFrame) -> pd.Series:
     ma20 = close_df.rolling(window=20, min_periods=20).mean()
     valid_ma20 = close_df.notna() & ma20.notna()
     above_ma20 = close_df.gt(ma20).where(valid_ma20).mean(axis=1)
-    coverage_ok = (
-        returns.notna().mean(axis=1).ge(0.80)
-        & valid_ma20.mean(axis=1).ge(0.80)
-    )
+    returns_ok = returns.notna().mean(axis=1).ge(0.80)
+    coverage_ok = returns_ok & valid_ma20.mean(axis=1).ge(0.80)
+    up_ratio = up_ratio.where(returns_ok).rolling(_UP_RATIO_WINDOW, min_periods=1).mean()
     return ((up_ratio + above_ma20) / 2.0).loc[coverage_ok].dropna()
 
 
@@ -232,6 +267,7 @@ def build_fear_greed_payload(
     tickers: list[str],
     *,
     volatility_series: pd.Series,
+    index_close: pd.Series | None = None,
     target_date: str | None = None,
     lookback: int = 90,
     history_window: int = 30,
@@ -240,6 +276,7 @@ def build_fear_greed_payload(
 
     regime_analysis.json, 1D close, volatility_series 중 하나라도 부족하거나
     수집 대상일을 포함한 공통 이력이 lookback+1 미만이면 None을 반환한다.
+    index_close(KOSPI 일봉 종가)가 없거나 짧으면 trend 만 빼고 계산한다.
     """
     cache_root = Path(cache_root)
     momentum = _load_momentum_history(cache_root)
@@ -257,9 +294,15 @@ def build_fear_greed_payload(
         breadth = breadth.loc[:target]
         volatility = volatility.loc[:target]
 
+    trend_scores: pd.Series | None = None
+    if index_close is not None and not index_close.empty:
+        close = index_close.copy()
+        close.index = _normalize_dates(close.index)
+        trend_scores = compute_trend_scores(close)
+
     snap = compute_with_history(
         momentum, breadth, volatility,
-        lookback=lookback, history_window=history_window,
+        lookback=lookback, history_window=history_window, trend_scores=trend_scores,
     )
     if not snap.history or (
         target is not None and snap.history[-1]["date"] != target.strftime("%Y-%m-%d")

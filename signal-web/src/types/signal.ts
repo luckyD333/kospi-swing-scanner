@@ -202,6 +202,8 @@ export interface FearGreedComponents {
   momentum: number;
   breadth: number;
   volatility: number;
+  /** KOSPI 125일 평균 대비 위치. 지수 일봉을 못 받은 날에는 없다. */
+  trend?: number;
 }
 
 export interface FearGreedHistoryPoint {

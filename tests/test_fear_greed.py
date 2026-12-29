@@ -191,7 +191,7 @@ def test_breadth_ignores_missing_constituent_instead_of_counting_zero_return():
     closes = pd.DataFrame(
         {
             **{f"active_{i}": np.linspace(100, 120, 21) for i in range(9)},
-            "missing": [100.0] * 20 + [np.nan],
+            "missing": [*np.linspace(100, 119, 20), np.nan],
         },
         index=idx,
     )
@@ -199,6 +199,20 @@ def test_breadth_ignores_missing_constituent_instead_of_counting_zero_return():
     breadth = _compute_breadth_from_closes(closes)
 
     assert breadth.iloc[-1] == 1.0
+
+
+def test_breadth_averages_up_ratio_over_five_days():
+    """하락이 이어지다 하루만 전 종목이 올라도 상승 종목 비율은 1/5 만 반영된다."""
+    from core.decision.fear_greed import _compute_breadth_from_closes
+
+    idx = pd.date_range("2026-01-01", periods=30, freq="D")
+    prices = np.append(np.linspace(200, 142, 29), 143.0)
+    closes = pd.DataFrame({f"stock_{i}": prices for i in range(10)}, index=idx)
+
+    breadth = _compute_breadth_from_closes(closes)
+
+    assert breadth.iloc[-2] == 0.0
+    assert breadth.iloc[-1] == pytest.approx(0.1)  # (상승 1/5 + 20일선 위 0) / 2
 
 
 def test_build_fear_greed_payload_no_vix_needed(tmp_path):
@@ -356,3 +370,40 @@ def test_build_fear_greed_payload_missing_inputs_returns_none(tmp_path):
         volatility_series=pd.Series(dtype=float),
     )
     assert payload is None
+
+
+def test_trend_scores_compare_ma_gap_with_previous_year():
+    """125일 평균과 250일 비교 이력이 모두 찬 날부터 점수가 나오고 급락일은 0점이다."""
+    from core.decision.fear_greed import compute_trend_scores
+
+    idx = pd.bdate_range(end="2026-12-29", periods=400)
+    close = pd.Series(np.linspace(1000, 2000, 400), index=idx)
+    close.iloc[-1] = 1000.0
+
+    scores = compute_trend_scores(close)
+
+    assert len(scores) == 400 - 124 - 250
+    assert scores.iloc[-1] == 0.0
+    assert compute_trend_scores(close.iloc[:374]).empty
+
+
+def test_history_adds_trend_only_when_it_covers_every_date():
+    """trend 는 표시 구간 전체에 값이 있을 때만 모든 날짜에 포함한다."""
+    from core.decision.fear_greed import compute_with_history
+
+    idx = pd.date_range("2026-01-01", periods=40)
+    flat = pd.Series(np.full(40, 1.0), index=idx)  # 세 항목 모두 50점
+    kwargs = {"lookback": 30, "history_window": 5}
+
+    full = compute_with_history(
+        flat, flat, flat, trend_scores=pd.Series(10.0, index=idx[:-1]), **kwargs
+    )
+    partial = compute_with_history(
+        flat, flat, flat, trend_scores=pd.Series(10.0, index=idx[-2:]), **kwargs
+    )
+
+    # 지수 일봉이 하루 늦으면 직전 값을 쓴다.
+    assert [h["score"] for h in full.history] == [40.0] * 5
+    assert full.components["trend"] == 10.0
+    assert [h["score"] for h in partial.history] == [50.0] * 5
+    assert "trend" not in partial.components

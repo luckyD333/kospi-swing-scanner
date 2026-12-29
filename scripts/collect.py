@@ -520,7 +520,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
         except Exception as e:
             logger.warning(f"breadth/axes 계산 실패 (skip): {e}")
 
-        # Fear & Greed 컴포지트 (Momentum + Breadth + Volatility)
+        # Fear & Greed 컴포지트 (Momentum + Breadth + Volatility + Trend)
         fear_greed_payload: dict | None = None
         try:
             from core.decision.fear_greed import build_fear_greed_payload
@@ -529,6 +529,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
                     cfg.cache_root,
                     market_state_ticker_list,
                     volatility_series=proxy_1d["rolling_std"],
+                    index_close=_fetch_kospi_close(target_date),
                     # 공휴일, 장 시작 전, 1D 를 갱신하지 않는 장중 수집에는 target_date 의 종목
                     # 일봉이 없다. target_date 이하인 종목 일봉의 마지막 날짜를 기준일로 쓴다.
                     target_date=proxy_1d.loc[:target_dt].index.max().strftime("%Y%m%d"),
@@ -896,6 +897,19 @@ def _fetch_market_phase(target_date: str) -> dict | None:
         return build_market_phase(df["close"])
     except Exception as e:
         logger.warning(f"시장 장세 계산 실패 (skip): {e}")
+        return None
+
+
+def _fetch_kospi_close(target_date: str) -> pd.Series | None:
+    """F&G 추세 항목용 KOSPI 지수 최근 2년 일봉 종가. 실패 시 None."""
+    try:
+        from core.data_sources.naver import NaverSource
+
+        start = datetime.strptime(target_date, "%Y%m%d") - timedelta(days=730)
+        df = NaverSource().get_ohlcv("KOSPI", start.strftime("%Y%m%d"), target_date)
+        return None if df.empty else df["close"]
+    except Exception as e:
+        logger.warning(f"KOSPI 지수 일봉 수집 실패 (skip): {e}")
         return None
 
 

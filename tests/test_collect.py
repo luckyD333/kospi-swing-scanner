@@ -21,6 +21,7 @@ def _prevent_vkospi_network_call(monkeypatch):
     """run_collect 단위 테스트는 Stockplus 실제 네트워크를 호출하지 않는다."""
     monkeypatch.setattr("scripts.collect._fetch_v_kospi", lambda _target_date: None)
     monkeypatch.setattr("scripts.collect._fetch_market_phase", lambda _target_date: None)
+    monkeypatch.setattr("scripts.collect._fetch_kospi_close", lambda _target_date: None)
     # DataClient와 별도로 실행되는 지수 조회도 외부 네트워크에서 격리한다.
     monkeypatch.setattr("scripts.collect._fetch_market_indices", lambda _target_date: {})
     ticker = MagicMock()
@@ -788,12 +789,19 @@ def test_collect_fear_greed_uses_last_stock_daily_bar(
     ), patch("scripts.collect._fetch_vix_history", return_value=None), patch(
         "scripts.collect._fetch_market_phase",
         return_value={"asof": index_asof} if index_asof else None,
+    ), patch(
+        "scripts.collect._fetch_kospi_close",
+        return_value=pd.Series(
+            np.linspace(2000, 3000, 450), index=pd.bdate_range(end=index_asof, periods=450),
+        ) if index_asof else None,
     ), patch("core.decision.market_breadth.compute_market_breadth", return_value={}):
         run_collect(cfg, target_date=target_date)
 
     snapshot = json.loads((tmp_path / "data" / "market_snapshot.json").read_text())
     assert snapshot["fear_greed"] is not None
     assert snapshot["fear_greed"]["history"][-1]["date"] == expected
+    # 지수 조회에 실패해도 trend 만 빠지고 F&G 는 표시한다.
+    assert ("trend" in snapshot["fear_greed"]["components"]) == (index_asof is not None)
 
 
 def test_판정_전체를_수집하고_계좌_종목은_시세만_추가한다(tmp_path, monkeypatch):
