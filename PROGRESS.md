@@ -25,3 +25,8 @@
 ## 다음 할 일
 
 - [v5 배포 체크리스트](docs/deploy.md)에 따라 구 파일 삭제, cron 교체와 알림 설정, web 재빌드 및 두 서비스 재시작 후 첫 거래일 마감 순서·8계좌 동시 시작·/performance 표시를 확인한다.
+
+## v6 시황·뉴스 페이지 (2026-12-29, feat/market-briefing)
+- W1 `a138ee0`: POST/GET /api/muse-market, 이력 100건, dedup duplicate_news 메타 기록, docs/muse-market-api.md·guide.md. signal-api 163 passed.
+- W2 `7a120ba`: /market 페이지(날짜 그룹 이력, 배지, 자체 마크다운 렌더러 HTML 차단), MenuRow 시황, /judge 상단 링크. vitest 124, tsc, build 통과.
+- 작성·검토 모두 Codex(Claude 한도 소진, 검토 새 세션). push·병합·배포 미실행.

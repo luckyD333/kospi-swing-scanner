@@ -113,19 +113,19 @@ def _load_history(path: Path) -> list[dict[str, Any]]:
 
 
 @contextmanager
-def _exclusive_write(directory: Path) -> Iterator[None]:
+def _exclusive_write(directory: Path, stem: str = "muse_results") -> Iterator[None]:
     """읽기-수정-쓰기 구간을 보호한다.
 
     운영은 uvicorn worker 가 2개라 threading.Lock 만으로는 이력이 유실될 수 있어
     프로세스 간 파일 잠금을 함께 건다.
     """
-    with _write_lock, open(directory / ".muse_results.lock", "a") as lock_file:
+    with _write_lock, open(directory / f".{stem}.lock", "a") as lock_file:
         fcntl.flock(lock_file, fcntl.LOCK_EX)
         yield  # 파일을 닫을 때 잠금이 풀린다.
 
 
 def _write_atomic(path: Path, body: dict[str, Any]) -> None:
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".muse_results.", suffix=".tmp")
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as tmp:
             json.dump(body, tmp, ensure_ascii=False, indent=2)

@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api.judge_screen import router as judge_screen_router
 from .api.market import router as market_router
+from .api.muse_market import router as muse_market_router
 from .api.muse_results import router as muse_results_router
 from .api.paper_trading import router as paper_trading_router
 from .api.signals import router as signals_router
@@ -24,3 +25,4 @@ app.include_router(market_router, prefix="/api")
 app.include_router(paper_trading_router, prefix="/api")
 app.include_router(muse_results_router, prefix="/api")
 app.include_router(judge_screen_router, prefix="/api")
+app.include_router(muse_market_router, prefix="/api")

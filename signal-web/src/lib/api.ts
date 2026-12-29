@@ -1,3 +1,4 @@
+import type { MuseMarketResponse } from '@/types/muse-market';
 import type { JudgeScreenResponse } from '@/types/judge-screen';
 import type { MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
@@ -41,4 +42,11 @@ export async function fetchJudgeScreen(): Promise<JudgeScreenResponse> {
   const res = await fetch(`${API_BASE_URL}/api/judge-screen`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`API ${res.status}: /api/judge-screen`);
   return res.json() as Promise<JudgeScreenResponse>;
+}
+
+export async function fetchMuseMarket(id?: string, signal?: AbortSignal): Promise<MuseMarketResponse> {
+  const query = id ? `?id=${encodeURIComponent(id)}` : '';
+  const res = await fetch(`${API_BASE_URL}/api/muse-market${query}`, { cache: 'no-store', signal });
+  if (!res.ok) throw new Error(`API ${res.status}: /api/muse-market`);
+  return res.json();
 }

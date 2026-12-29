@@ -1,0 +1,72 @@
+import { createElement, type ReactNode } from 'react';
+
+function inline(text: string) {
+  const nodes: ReactNode[] = [];
+  const tokens = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
+  let offset = 0;
+  for (const match of text.matchAll(tokens)) {
+    const [raw, code, bold, label, url] = match;
+    const key = match.index;
+    nodes.push(text.slice(offset, key));
+    if (code) nodes.push(<code key={key}>{code}</code>);
+    else if (bold) nodes.push(<strong key={key}>{bold}</strong>);
+    else if (/^https?:\/\//i.test(url) && URL.canParse(url)) {
+      nodes.push(<a key={key} href={url} rel="noopener noreferrer" target="_blank">{label}</a>);
+    } else nodes.push(label);
+    offset = key + raw.length;
+  }
+  nodes.push(text.slice(offset));
+  return nodes;
+}
+
+const MAX_TABLE_COLUMNS = 20;
+const MAX_TABLE_ROWS = 100;
+
+function cells(line: string) {
+  return line.replace(/^\||\|$/g, '').split('|', MAX_TABLE_COLUMNS).map(cell => cell.trim());
+}
+
+export default function Markdown({ source }: { source: string }) {
+  const lines = source.split(/\r?\n/).map(line => line.trim());
+  const blocks: ReactNode[] = [];
+  for (let i = 0; i < lines.length;) {
+    const key = i;
+    const line = lines[i++];
+    if (!line) continue;
+    const heading = line.match(/^(#{1,6})\s+(.+)/);
+    const ordered = /^\d+\.\s+/;
+    const list = ordered.test(line) ? ordered : /^[-+*]\s+/;
+    if (heading) {
+      blocks.push(createElement('h' + heading[1].length, { key }, inline(heading[2])));
+    } else if (line === '---') {
+      blocks.push(<hr key={key} />);
+    } else if (line.startsWith('>')) {
+      blocks.push(<blockquote key={key}>{inline(line.slice(1).trim())}</blockquote>);
+    } else if (list.test(line)) {
+      const Tag = list === ordered ? 'ol' : 'ul';
+      const items = [line];
+      while (i < lines.length && list.test(lines[i])) items.push(lines[i++]);
+      blocks.push(<Tag key={key}>{items.map((item, n) =>
+        <li key={n}>{inline(item.replace(list, ''))}</li>)}</Tag>);
+    } else if (line.includes('|') && lines[i]?.includes('|') &&
+        cells(lines[i]).every(cell => /^:?-{3,}:?$/.test(cell))) {
+      i++;
+      const rows = [];
+      while (lines[i]?.includes('|')) {
+        if (rows.length < MAX_TABLE_ROWS) rows.push(cells(lines[i]));
+        i++;
+      }
+      blocks.push(
+        <div key={key} style={{ overflowX: 'auto' }}>
+          <table>
+            <thead><tr>{cells(line).map((cell, n) => <th key={n}>{inline(cell)}</th>)}</tr></thead>
+            <tbody>{rows.map((row, n) => <tr key={n}>
+              {row.map((cell, j) => <td key={j}>{inline(cell)}</td>)}
+            </tr>)}</tbody>
+          </table>
+        </div>
+      );
+    } else blocks.push(<p key={key}>{inline(line)}</p>);
+  }
+  return <>{blocks}</>;
+}
