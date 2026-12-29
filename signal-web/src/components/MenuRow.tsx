@@ -1,6 +1,11 @@
 import { ts } from '@/lib/typography';
 
-export default function MenuRow({ children }: { children?: React.ReactNode }) {
+const LINKS = [
+  { href: '/judge', label: 'AI 추천' },
+  { href: '/screen', label: '스크리너' },
+];
+
+export default function MenuRow({ current, children }: { current?: string; children?: React.ReactNode }) {
   return (
     <nav aria-label="추천 및 탐색" className="scroll-x-hidden" style={{
       borderBottom: '1px solid var(--hairline)',
@@ -9,15 +14,14 @@ export default function MenuRow({ children }: { children?: React.ReactNode }) {
       alignItems: 'center',
       flexWrap: 'nowrap',
     }}>
-      <a href="/judge" style={{
-        ...ts('nav-link', 'var(--link)'), textDecoration: 'none',
-        padding: '16px', whiteSpace: 'nowrap',
-      }}>AI 추천</a>
-      <a href="/screen" style={{
-        ...ts("nav-link", "var(--link)"), textDecoration: "none",
-        padding: "16px", whiteSpace: "nowrap",
-      }}>스크리너</a>
-      {children && <span style={{ borderLeft: '1px solid var(--hairline)', height: 24, margin: '0 16px' }} />}
+      {LINKS.map(({ href, label }) => (
+        <a key={href} href={href} aria-current={current === href ? 'page' : undefined} style={{
+          ...ts('nav-link', current === href ? 'var(--ink)' : 'var(--link)'), textDecoration: 'none',
+          padding: '16px', whiteSpace: 'nowrap',
+          borderBottom: `1px solid ${current === href ? 'var(--ink)' : 'transparent'}`,
+        }}>{label}</a>
+      ))}
+      {children && <span style={{ borderLeft: '1px solid var(--hairline)', height: 24, margin: '0 16px', flexShrink: 0 }} />}
       {children}
     </nav>
   );

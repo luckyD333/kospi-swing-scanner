@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatChange, formatPrice } from '@/lib/judge';
-import { compareStocks, type SortKey } from '@/lib/judge-screen';
+import { compareStocks, readableText, type SortKey } from '@/lib/judge-screen';
 import { ts } from '@/lib/typography';
 import type { ScreenStock, Votes } from '@/types/judge-screen';
 import styles from './screen.module.css';
@@ -31,7 +31,7 @@ function Detail({ stock: s, labels }: { stock: ScreenStock; labels: Tags['labels
           {s.checklist.map(({ label, ok }) => <p key={label}>
             <span style={{ color: ok == null ? 'var(--muted)' : ok ? 'var(--quality-good)' : 'var(--quality-bad)' }}>
               {ok == null ? '확인 불가' : ok ? '충족' : '미충족'}
-            </span> · {label}
+            </span> · {readableText(label)}
           </p>)}
         </div>
         <div>
@@ -50,7 +50,7 @@ function Detail({ stock: s, labels }: { stock: ScreenStock; labels: Tags['labels
       <div className={styles.grid}>
         {s.judges.map(j => <article key={j.no}>
           <strong>{j.no}. {j.name} · {j.verdict}</strong> · 조건 충족도 {j.confidence ?? '-'}
-          <p>{j.reason}</p>
+          <p>{readableText(j.reason)}</p>
         </article>)}
       </div>
     </section>

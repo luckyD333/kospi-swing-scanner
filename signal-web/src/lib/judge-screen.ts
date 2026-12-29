@@ -71,3 +71,13 @@ export function compareStocks(key: SortKey, descending: boolean) {
     return descending ? y - x : x - y;
   };
 }
+
+// 판정 엔진의 문장은 원본과 글자까지 같게 유지하므로 조사, 띄어쓰기, 날짜는 화면에서만 다듬는다.
+export function readableText(text: string) {
+  return text
+    .replace(/([가-힣])((?:\([^()]*\))?)은\(는\)/g, (_, last: string, note: string) =>
+      last + note + ((last.charCodeAt(0) - 0xac00) % 28 ? '은' : '는'))
+    .replace(/다\.(?=[가-힣])/g, '다. ')
+    .replace(/\u6BD4/g, ' 대비')
+    .replace(/\b(20\d{2})(\d{2})(\d{2})\b/g, '$1-$2-$3');
+}

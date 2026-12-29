@@ -9,7 +9,7 @@ export default async function JudgePage() {
   return (
     <>
       <TopNav />
-      <MenuRow />
+      <MenuRow current="/judge" />
       <JudgeRefresh />
       <JudgeList data={data} now={Date.now()} />
     </>

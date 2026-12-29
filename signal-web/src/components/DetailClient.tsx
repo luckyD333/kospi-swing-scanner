@@ -240,10 +240,12 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
       }}>
         <div style={{ ...LABEL, marginBottom: '32px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <span>
-            {matches.length > 1 ? `${matches.length}개 전략 매칭 · ` : ''}
-            {matches?.[0] ? `${matches[0].strategy.label} · ${matches[0].strategy.timeframe} · ` : ''}
-            {generatedAtDisplay}
-            {signalDate ? ` · 신호 시각 ${signalDate}` : ''}
+            {[
+              matches.length > 1 && `${matches.length}개 전략 매칭`,
+              matches?.[0] && `${matches[0].strategy.label} · ${matches[0].strategy.timeframe}`,
+              generatedAtDisplay,
+              signalDate && `신호 시각 ${signalDate.replace(/T00:00:00$/, '').replace('T', ' ').slice(0, 16)}`,
+            ].filter(Boolean).join(' · ')}
           </span>
         </div>
 
@@ -334,7 +336,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
               padding: '24px 0',
               borderRight: i < 3 ? '1px solid var(--hairline)' : 'none',
               paddingRight: i < 3 ? '32px' : '0',
-              paddingLeft: i > 0 ? '32px' : '0',
+              paddingLeft: i > 0 ? 'clamp(8px, 2.5vw, 32px)' : '0',
             }}>
               <div style={{ ...LABEL, marginBottom: '12px' }}>
                 {label}
@@ -439,7 +441,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
         </div>
 
         <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0',
+          display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0',
           borderTop: '1px solid var(--hairline)',
           borderBottom: '1px solid var(--hairline)',
         }}>
@@ -451,8 +453,8 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
             <div key={label} style={{
               padding: '20px 0',
               borderRight: i < 2 ? '1px solid var(--hairline)' : 'none',
-              paddingRight: i < 2 ? '24px' : '0',
-              paddingLeft: i > 0 ? '24px' : '0',
+              paddingRight: i < 2 ? 'clamp(8px, 2.5vw, 32px)' : '0',
+              paddingLeft: i > 0 ? 'clamp(8px, 2.5vw, 32px)' : '0',
             }}>
               <div style={{ ...ts('caption-sm', 'var(--muted)'), marginBottom: '10px' }}>
                 {label}
@@ -475,7 +477,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
 
         {/* RSI 멀티 타임프레임 */}
         <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0',
+          display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0',
           borderBottom: '1px solid var(--hairline)',
         }}>
           {[
@@ -486,8 +488,8 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
             <div key={label} style={{
               padding: '20px 0',
               borderRight: i < 2 ? '1px solid var(--hairline)' : 'none',
-              paddingRight: i < 2 ? '32px' : '0',
-              paddingLeft: i > 0 ? '32px' : '0',
+              paddingRight: i < 2 ? 'clamp(8px, 2.5vw, 32px)' : '0',
+              paddingLeft: i > 0 ? 'clamp(8px, 2.5vw, 32px)' : '0',
             }}>
               <div style={{ ...LABEL, marginBottom: '10px' }}>
                 {label}
@@ -512,7 +514,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
 
         {/* 거래량 / 외국인 비율 / 시가총액 */}
         <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0',
+          display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0',
           borderBottom: '1px solid var(--hairline)',
         }}>
           {[
@@ -523,13 +525,13 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
             <div key={label} style={{
               padding: '20px 0',
               borderRight: i < 2 ? '1px solid var(--hairline)' : 'none',
-              paddingRight: i < 2 ? '32px' : '0',
-              paddingLeft: i > 0 ? '32px' : '0',
+              paddingRight: i < 2 ? 'clamp(8px, 2.5vw, 32px)' : '0',
+              paddingLeft: i > 0 ? 'clamp(8px, 2.5vw, 32px)' : '0',
             }}>
               <div style={{ ...LABEL, marginBottom: '10px' }}>
                 {label}
               </div>
-              <div style={{ fontFamily: 'var(--f-mono-stack)', fontSize: '20px', color: 'var(--ink)', whiteSpace: 'nowrap' }}>
+              <div style={{ fontFamily: 'var(--f-mono-stack)', fontSize: 'clamp(15px, 4.2vw, 20px)', color: 'var(--ink)', whiteSpace: 'nowrap' }}>
                 {value}
               </div>
               {sub && (

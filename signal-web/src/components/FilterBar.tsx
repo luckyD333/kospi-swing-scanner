@@ -25,7 +25,7 @@ function FilterTab({ label, active, onClick, small }: FilterTabProps) {
         border: 'none',
         borderBottom: active ? '1px solid var(--ink)' : '1px solid transparent',
         cursor: 'pointer',
-        padding: small ? '14px 12px' : '16px 16px',
+        padding: small ? '16px 12px' : '16px 16px',
         transition: 'color 150ms, border-color 150ms',
         whiteSpace: 'nowrap',
       }}

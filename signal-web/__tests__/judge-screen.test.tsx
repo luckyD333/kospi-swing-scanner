@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { useSearchParams } from 'next/navigation';
 import JudgeScreen from '@/app/screen/JudgeScreen';
 import { StockRow } from '@/app/screen/Results';
-import { compareStocks, isBatchStale, matches, parseSelection, serializeSelection } from '@/lib/judge-screen';
+import { compareStocks, isBatchStale, matches, parseSelection, serializeSelection, readableText } from '@/lib/judge-screen';
 import type { Algorithm, ScreenData } from '@/types/judge-screen';
 import example from './fixtures/judge-screen.json';
 
@@ -153,4 +153,14 @@ it.each([[], ['거래 정지']].map(exclusions => ({ exclusions })))('공시 누
   expect(html).toContain((exclusions[0] ?? '확인된 사유 없음') + ' · 악재 공시 확인 불가');
   expect(html).toContain('1-A 하락');
   expect(html).toContain('충족 알고리즘 · 수급 조건');
+});
+
+describe('판정 문장 다듬기', () => {
+  it.each([
+    ['충족이 근거다.다만 20일 고가 돌파은(는) 미충족이다.', '충족이 근거다. 다만 20일 고가 돌파는 미충족이다.'],
+    ['장기 정배열은(는) 미충족', '장기 정배열은 미충족'],
+    ['ROE 10% 이상(9.3%)은(는) 미충족', 'ROE 10% 이상(9.3%)은 미충족'],
+    ['기준 장대양봉 — 20261223 12.9%', '기준 장대양봉 — 2026-12-23 12.9%'],
+    ['C: 분기 EPS 전년\u6BD4 25%↑', 'C: 분기 EPS 전년 대비 25%↑'],
+  ])('%s', (raw, expected) => expect(readableText(raw)).toBe(expected));
 });

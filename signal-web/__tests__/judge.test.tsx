@@ -23,9 +23,26 @@ const latest = {
 const data: MuseResultsResponse = { status: 'ok', latest, history: [latest] };
 
 describe('추천 표시 헬퍼', () => {
-  it('정확히 2시간까지는 최신이다', () => {
-    expect(isStale(generated_at, now + 7200000)).toBe(false);
-    expect(isStale(generated_at, now + 7200001)).toBe(true);
+  it('장중에는 정확히 2시간까지 최신이다', () => {
+    const intraday = '2026-12-28T10:45:00+09:00';
+    const time = Date.parse(intraday);
+    expect(isStale(intraday, time + 7200000)).toBe(false);
+    expect(isStale(intraday, time + 7200001)).toBe(true);
+  });
+
+  it.each([
+    ['당일 저녁', '2026-12-28T23:00:00+09:00', false],
+    ['다음 날 첫 전송 전', '2026-12-29T09:59:00+09:00', false],
+    ['다음 날 첫 전송 누락', '2026-12-29T10:00:00+09:00', true],
+  ])('마감 후 확정본: %s', (_, at, expected) => {
+    expect(isStale(generated_at, Date.parse(at))).toBe(expected);
+  });
+
+  it('금요일 확정본은 주말과 월요일 개장 전까지 최신이다', () => {
+    const friday = '2026-12-18T15:40:00+09:00';
+    expect(isStale(friday, Date.parse('2026-12-20T12:00:00+09:00'))).toBe(false);
+    expect(isStale(friday, Date.parse('2026-12-21T08:00:00+09:00'))).toBe(false);
+    expect(isStale(friday, Date.parse('2026-12-21T10:00:00+09:00'))).toBe(true);
   });
 
   it.each(['', 'invalid'])('해석할 수 없는 생성 시각 "%s"은 오래된 추천으로 처리한다', value => {
@@ -91,7 +108,7 @@ describe('AI 추천', () => {
 
   it('부가 정보가 없으면 생략하고 오래된 추천을 경고한다', () => {
     const sparse = { ...pick, expert2_votes: null, judges24: null, filter_passed: null, price: null };
-    const html = renderToStaticMarkup(<JudgeList now={now + 7200001} data={{
+    const html = renderToStaticMarkup(<JudgeList now={Date.parse('2026-12-29T11:00:00+09:00')} data={{
       ...data, latest: { ...latest, picks: [sparse] },
     }} />);
     expect(html).toContain('오래된 추천');

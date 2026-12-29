@@ -307,8 +307,9 @@ def aggregate_entries_for_ticker(
         }
         matches.append(match)
 
-    # matches 정렬: highest ranking.score 순 (= base entry 가 matches[0])
-    matches.sort(key=lambda m: m.pop("_score"), reverse=True)
+    # matches 정렬: 유효한 신호를 먼저, 그 안에서는 ranking.score 순.
+    # matches[0] 이 상세 화면의 대표 매매 계획이라 만료된 신호가 앞서면 목록 카드와 값이 달라진다.
+    matches.sort(key=lambda m: (m["signal_status"] == "VALID", m.pop("_score")), reverse=True)
 
     # 최상위 응답 구조
     base_ranking = base_meta.get("ranking") or {}

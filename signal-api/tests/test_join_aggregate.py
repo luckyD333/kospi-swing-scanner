@@ -363,3 +363,26 @@ def test_aggregate_entries_signal_components_default_empty():
     ]
     result = aggregate_entries_for_ticker(entries, "005930")
     assert result["matches"][0]["signal_components"] == []
+
+
+def test_aggregate_entries_puts_valid_match_before_higher_scored_stale_match():
+    """만료된 신호의 점수가 더 높아도 대표 매매 계획은 유효한 신호의 것이어야 한다."""
+    from datetime import datetime, timedelta
+
+    def entry(strategy_id, timeframe, signal_date, score):
+        return {
+            "ticker": "000370",
+            "strategy": {"id": strategy_id, "timeframe": timeframe},
+            "trade_plan": {"entry": 100, "stop": 90, "target_1": 120},
+            "ranking": {"score": score},
+            "signal_date": signal_date.isoformat(timespec="seconds"),
+        }
+
+    now = datetime.now()
+    result = aggregate_entries_for_ticker(
+        [entry("old_1h", "1h", now - timedelta(days=3), 90), entry("fresh_1d", "1D", now, 10)],
+        "000370",
+    )
+
+    assert [m["signal_status"] for m in result["matches"]] == ["VALID", "STALE"]
+    assert result["matches"][0]["strategy"]["id"] == "fresh_1d"

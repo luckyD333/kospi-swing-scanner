@@ -8,7 +8,7 @@ export default async function ScreenPage() {
   return (
     <>
       <TopNav />
-      <MenuRow />
+      <MenuRow current="/screen" />
       <JudgeScreen data={data} now={Date.now()} />
     </>
   );

@@ -38,25 +38,31 @@
 }
 .row .unavailable { border-style: dashed; color: var(--muted); }
 .tabs { margin-bottom: 16px; gap: clamp(8px, 3vw, 32px); }
-.tabs button { color: var(--muted); padding-bottom: 8px; border-bottom: 2px solid transparent; }
+.tabs button { color: var(--muted); padding: 0 0 8px; border-bottom: 2px solid transparent; }
 .main button:hover, .stock:hover { background: var(--hairline); }
 .main button[aria-pressed=true], .tags span[data-selected=true] {
   color: var(--ink);
   border-color: var(--accent);
   background: #2997ff20;
 }
+.main .tabs button { background: transparent; }
+.main .tabs button:hover { color: var(--ink); }
 .scroll { overflow-x: auto; container-type: inline-size; }
-.scroll table { border-collapse: collapse; width: 100%; text-align: left; font: var(--ts-caption); }
+.scroll table { border-collapse: separate; border-spacing: 0; width: 100%; text-align: left; font: var(--ts-caption); }
 .scroll th, .scroll td {
-  border-block: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
   padding: 12px 8px;
   white-space: nowrap;
   font-weight: 400;
 }
 .scroll th { color: var(--muted); }
+.scroll thead th { border-top: 1px solid var(--hairline); }
 .stock { cursor: pointer; }
+/* 가로로 밀어도 어느 종목인지 보이도록 첫 열을 고정한다 */
+.scroll thead th:first-child, .stock th { position: sticky; left: 0; z-index: 1; background: var(--canvas); }
+.stock:hover th { background: var(--hairline); }
 .stock button { font: var(--ts-button); margin-bottom: 4px; }
-.tags { width: clamp(170px, 20vw, 320px); gap: 4px; }
+.tags { width: 320px; gap: 4px; }
 .tags span { padding: 1px 4px; }
 .detail {
   position: sticky;

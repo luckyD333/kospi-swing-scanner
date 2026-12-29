@@ -246,6 +246,7 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
           ] as [string, number | null, string][]).map(([label, val, color], i) => (
             <div key={label} style={{
               flex: 1,
+              minWidth: 0,
               paddingRight: i < 2 ? '12px' : '0',
               paddingLeft: i > 0 ? '12px' : '0',
               borderRight: i < 2 ? '1px solid var(--hairline)' : 'none',
@@ -253,7 +254,11 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
               <div style={labelStyle}>
                 {label}
               </div>
-              <div style={{ fontFamily: 'var(--f-mono-stack)', fontSize: '15px', color }}>
+              <div style={{
+                fontFamily: 'var(--f-mono-stack)', color,
+                // 여섯 자리 이상 가격이 세 열 너비를 넘지 않도록 글자를 줄인다
+                fontSize: Math.max(entry ?? 0, stop ?? 0, target1 ?? 0) >= 100_000 ? '12px' : '15px',
+              }}>
                 {fmtNum(val)}
               </div>
               {i === 0 && orderTypeLabel && (
