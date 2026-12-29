@@ -15,15 +15,16 @@
   border: 1px solid #686868;
   border-radius: var(--radius-sm);
   text-decoration: none;
-  font-size: 14px;
+  font: var(--ts-body-sm);
   color: var(--body);
 }
 .market section { min-width: 0; margin-top: 36px; }
 .market section > article { margin-top: 16px; }
 .market h2 { font: var(--ts-title-md); color: var(--ink); padding-bottom: 12px; border-bottom: 1px solid var(--hairline-strong); }
-.market small, .meta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.market :is(h3, h4, h5, h6) { font: var(--ts-title-sm); color: var(--ink); }
+.market small, .meta { font: var(--ts-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
 .market details, .news > li { border-bottom: 1px solid var(--hairline); }
-.market summary { cursor: pointer; padding: 14px 0; font-size: 14px; color: var(--muted); }
+.market summary { cursor: pointer; padding: 14px 0; font: var(--ts-body-sm); color: var(--muted); }
 .market summary:hover { color: var(--ink); }
 .market details[open] { padding-bottom: 18px; }
 .market :is(article, details) > * + * { margin-top: 10px; }
@@ -36,9 +37,9 @@
 .news > li { padding: 14px 0; }
 .news a { color: var(--ink); font-weight: 600; text-decoration: none; }
 .news a:hover { text-decoration: underline; }
-.news p { font-size: 14px; color: var(--body); }
+.news p { font: var(--ts-body-sm); color: var(--body); }
 .events { margin: 18px 0 0 5px; border-left: 1px solid var(--hairline-strong); }
-.events > li { position: relative; padding: 0 0 20px 18px; font-size: 15px; }
+.events > li { position: relative; padding: 0 0 20px 18px; font: var(--ts-body-sm); }
 .events > li::before {
   content: ''; position: absolute; left: -4px; top: .55em;
   width: 7px; height: 7px; border-radius: 50%; background: var(--link);
@@ -63,7 +64,7 @@
 .market .headlines { color: #72dbc3; }
 .market .calendar, .today { color: #ffcb76; }
 .market .other { color: #c6adff; }
-.today { font-weight: 700; }
+.today { font-weight: 600; }
 .soon { color: #ffdda3; }
 .later { color: var(--link); }
 .past { color: var(--muted); }

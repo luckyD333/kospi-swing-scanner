@@ -2,6 +2,7 @@ import JudgeList from '@/components/JudgeList';
 import JudgeRefresh from '@/components/JudgeRefresh';
 import MenuRow from '@/components/MenuRow';
 import fetchMarketNav from '@/components/MarketNav';
+import { ts } from '@/lib/typography';
 import { fetchMuseMarket, fetchMuseResults } from '@/lib/api';
 
 export default async function JudgePage() {
@@ -16,8 +17,8 @@ export default async function JudgePage() {
       <MenuRow current="/judge" />
       {market?.latest && (
         <a href="/market" style={{
-          display: 'block', margin: '16px auto 0', maxWidth: 1040, padding: '0 clamp(16px, 5vw, 40px)',
-          color: 'var(--link)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+          ...ts('body-sm', 'var(--link)'), display: 'block', margin: '16px auto 0', maxWidth: 1040, padding: '0 clamp(16px, 5vw, 40px)',
+          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
         }}>시황 · {market.latest.title}</a>
       )}
       <JudgeRefresh />

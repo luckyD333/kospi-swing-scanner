@@ -40,11 +40,17 @@
   --f-body-stack:    var(--f-display-stack);
   --f-mono-stack:    var(--f-mono), ui-monospace, "SF Mono", "Cascadia Mono", monospace;
 
+  /* 글꼴 역할 — 문장, 제목, 버튼, 표는 본문 글꼴(--f-display-stack)을 쓰고
+     고정폭 글꼴(--f-mono-stack)은 강조하는 가격과 점수(numeric-*, ticker-sm)에만 쓴다.
+     화면 제목 display-md, 구역 제목 title-md, 하위 제목 title-sm, 읽는 글 body-md,
+     목록과 설명 body-sm, 시각과 출처 및 표 caption */
+
   /* typography 토큰 — font shorthand: weight size/line-height family
      letter-spacing / text-transform / color는 ts() 헬퍼에서 별도 부여 */
   --ts-display-md: 600 32px/1.1 var(--f-display-stack);
   --ts-display-sm: 600 24px/1.2 var(--f-display-stack);
   --ts-title-md:   600 20px/1.2 var(--f-display-stack);
+  --ts-title-sm:   600 17px/1.4 var(--f-display-stack);
   --ts-ticker-sm:  400 32px/1   var(--f-mono-stack);
   --ts-numeric-lg: 400 28px/1.1 var(--f-mono-stack);
   --ts-numeric-md: 400 18px/1.2 var(--f-mono-stack);
@@ -54,6 +60,7 @@
   --ts-nav-link:   400 12px/1   var(--f-display-stack);
   --ts-wordmark:   600 14px/1   var(--f-display-stack);
   --ts-body-md:    400 17px/1.47 var(--f-body-stack);
+  --ts-body-sm:    400 14px/1.6 var(--f-body-stack);
 }
 
 html { background: var(--canvas); color: var(--ink); }
@@ -61,11 +68,13 @@ html { background: var(--canvas); color: var(--ink); }
 body {
   background: var(--canvas);
   color: var(--ink);
-  font-family: var(--f-mono-stack);
+  font-family: var(--f-body-stack);
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
   overflow-x: hidden;
 }
+
+strong, b { font-weight: 600; }
 
 ::selection { background: #ffffff22; }
 

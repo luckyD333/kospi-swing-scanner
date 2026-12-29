@@ -2,8 +2,7 @@
   max-width: 1280px;
   margin: auto;
   padding: 40px clamp(16px, 4vw, 48px) 80px;
-  font: var(--ts-button);
-  line-height: 1.6;
+  font: var(--ts-body-sm);
   font-variant-numeric: tabular-nums;
   color: var(--body);
   word-break: keep-all;
@@ -11,7 +10,7 @@
 }
 .main h1 { font: var(--ts-display-md); color: var(--ink); }
 .main h2 { font: var(--ts-title-md); color: var(--ink); margin-right: auto; }
-.main h3 { margin: 24px 0 8px; }
+.main h3 { font: var(--ts-title-sm); color: var(--ink); margin: 24px 0 8px; }
 .main p { margin: 14px 0; color: var(--muted); }
 .main [role="alert"] { color: var(--quality-warn); }
 .main section { margin-top: 32px; border-top: 1px solid var(--hairline); padding-top: 24px; }
