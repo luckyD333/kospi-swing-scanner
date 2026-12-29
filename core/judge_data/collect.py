@@ -189,7 +189,7 @@ def load_cached_bars(
     columns = zip(*(frame[c].tolist() for c in _OHLCV), strict=True)
     bars = [
         Bar(f"{day:%Y%m%d}", o, h, l, c, v)
-        for day, (o, h, l, c, v) in zip(frame.index, columns, strict=True)
+        for day, (o, h, l, c, v) in zip(frame.index, columns, strict=True)  # noqa: E741
         if min(o, h, l, c) > 0 and f"{day:%Y%m%d}" <= last_date
     ]
     if len(bars) < MIN_CACHED_BARS or bars[-1].date != last_date:

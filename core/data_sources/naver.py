@@ -264,7 +264,15 @@ class NaverSource(DailyDataSource):
                     raise ValueError(payload.get("message") or "isSuccess=false")
                 detail = payload["result"]
                 value = float(str(detail["closePrice"]).replace(",", ""))
-                change = float(str(detail.get(change_field) or 0).replace(",", ""))
+                raw_change = str(detail.get(change_field) or 0)
+                if raw_change == "-":
+                    # 변화량이 "-" 로 비어 오면 전일 종가로 직접 계산한다 (WTI, 2026-12-17 부터).
+                    infos = {i["code"]: i["value"] for i in detail.get("marketIndexTotalInfos") or []}
+                    prev = float(infos["lastClosePrice"].replace(",", ""))
+                    diff = value - prev
+                    change = round(diff / prev * 100 if change_field == "fluctuationsRatio" else diff, 4)
+                else:
+                    change = float(raw_change.replace(",", ""))
                 result[key] = {"value": value, "change_pct": change}
             except Exception as e:
                 logger.warning(f"{key} 수집 실패: {e}")

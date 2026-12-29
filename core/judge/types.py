@@ -37,7 +37,7 @@ class Bar:
     date: str
     o: float
     h: float
-    l: float  # 원본 필드명 유지
+    l: float  # noqa: E741 (원본 필드명 유지)
     c: float
     v: float
 

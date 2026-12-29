@@ -88,7 +88,7 @@ class OhlcvDiskCache:
                 removed = int((~mask).sum())
                 if removed == 0:
                     continue
-                df[mask.values].to_parquet(pq)
+                df[mask].to_parquet(pq)
                 pruned_files += 1
                 pruned_rows += removed
             except Exception as e:

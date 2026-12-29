@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 서비스 전체 배포 스크립트.
-# 실행 순서: git pull -> collect.py -> cli.py -> signal-web build -> api/web restart.
+# 실행 순서: git pull -> collect.py -> cli.py -> build_judge.py -> signal-web build -> api/web restart.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,6 +20,7 @@ NPM_INSTALL="${NPM_INSTALL:-ci}" # ci | install | skip
 
 API_SERVICE="${API_SERVICE:-signal-api}"
 WEB_SERVICE="${WEB_SERVICE:-signal-web}"
+WEB_USER="${WEB_USER:-www-data}"
 SYSTEMD_DAEMON_RELOAD="${SYSTEMD_DAEMON_RELOAD:-1}"
 
 log() {
@@ -100,6 +101,9 @@ log "최근 6개월 전략 성과 생성"
   --cache-root "$CACHE_ROOT" \
   --output "$OUTPUT_DIR/strategy_performance.json"
 
+log "스크리너 판정 결과 생성"
+"$VENV_PYTHON" scripts/build_judge.py --data-dir "$OUTPUT_DIR" --cache-root "$CACHE_ROOT"
+
 log "signal-web 의존성/빌드"
 pushd signal-web >/dev/null
 case "$NPM_INSTALL" in
@@ -124,6 +128,11 @@ mkdir -p .next/standalone/.next
 cp -R .next/static .next/standalone/.next/static
 if [[ -d public ]]; then
   cp -R public .next/standalone/public
+fi
+# 웹 서비스는 www-data 로 실행하므로 캐시 디렉터리 쓰기 권한을 준다.
+mkdir -p .next/standalone/.next/cache
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+  chown "$WEB_USER" .next/standalone/.next/cache
 fi
 popd >/dev/null
 

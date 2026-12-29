@@ -58,3 +58,22 @@ def test_macro_indices_skips_unsuccessful_payload():
     fake.raise_for_status = MagicMock()
     with patch("core.data_sources.naver.requests.get", return_value=fake):
         assert NaverSource().get_macro_indices() == {}
+
+
+def test_macro_indices_computes_change_from_last_close_when_missing():
+    """변화량이 "-" 이면 전일 종가로 등락률을 계산한다 (WTI 실제 응답 형태)."""
+    fake = _detail("80.12", "-", "-")
+    fake.json.return_value["result"]["marketIndexTotalInfos"] = [
+        {"code": "lastClosePrice", "value": "80.93"},
+    ]
+    with patch("core.data_sources.naver.requests.get", return_value=fake):
+        out = NaverSource().get_macro_indices()
+
+    assert out["wti"] == {"value": 80.12, "change_pct": -1.0009}
+    assert out["kr_treasury_3y"]["change_pct"] == -0.81
+
+
+def test_macro_indices_skips_item_without_change_and_last_close():
+    """변화량도 전일 종가도 없으면 0% 로 꾸미지 않고 제외한다."""
+    with patch("core.data_sources.naver.requests.get", return_value=_detail("80.12", "-", "-")):
+        assert NaverSource().get_macro_indices() == {}

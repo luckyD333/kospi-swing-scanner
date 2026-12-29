@@ -123,3 +123,11 @@ def test_append_unions_columns_for_schema_migration(tmp_path):
     assert "foreign_rate" in reloaded2.columns
     assert pd.isna(reloaded2.loc[old_idx[0], "foreign_rate"])
     assert reloaded2.loc[new_idx[0], "foreign_rate"] == 49.5
+
+
+def test_prune_old_removes_only_rows_before_cutoff(tmp_path):
+    cache = OhlcvDiskCache(root=tmp_path)
+    recent = pd.Timestamp.now().strftime("%Y-%m-%d")
+    cache.write("005930", "1D", _make_df([("2020-01-02", 1.0), (recent, 2.0)]))
+    assert cache.prune_old(max_days=365) == (1, 1)
+    assert list(cache.read("005930", "1D")["close"]) == [2.0]
