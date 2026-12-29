@@ -28,10 +28,10 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.data_fetch import DataClient
-from core.data_sources.base import DailyDataSource
-from core.dates import latest_business_day
-from core.runner import ScanRunner
+from core.data_fetch import DataClient  # noqa: E402
+from core.data_sources.base import DailyDataSource  # noqa: E402
+from core.dates import latest_business_day  # noqa: E402
+from core.runner import ScanRunner  # noqa: E402
 
 LIMIT_SECONDS = 30 * 60
 # 외삽용 표본 종목 수. 첫 실행의 import 비용이 큰 표본에 붙도록 큰 쪽을 먼저 돌린다 (추정이 보수적이 됨)
