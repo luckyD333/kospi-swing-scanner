@@ -1,4 +1,5 @@
 import type { SignalComponent } from '@/lib/adapt';
+import { shortComponentLabel } from '@/lib/labels';
 
 export interface CardMetricItem {
   label: string;
@@ -40,7 +41,7 @@ export function buildReasonItem(
 
   return {
     label: '근거',
-    value: displayComponents.map((c) => c.label).join(' · '),
+    value: displayComponents.map((c) => shortComponentLabel(c.label)).join(' · '),
     sub: null,
     tone: okComponents.length > 0 ? 'var(--body)' : 'var(--quality-warn)',
   };

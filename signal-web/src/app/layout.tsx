@@ -26,7 +26,7 @@ const pretendard = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "SIG-BORA — Daily Stock Signals",
+  title: "SIG-BORA — 일일 주식 신호",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -58,7 +58,7 @@ function AboutBtn({ onOpen }: { onOpen: () => void }) {
         transition: 'border-color 150ms',
         flexShrink: 0,
       }}>?</span>
-      <span className="topnav-guide" style={{ letterSpacing: '0.08em' }}>ABOUT / 가이드</span>
+      <span className="topnav-guide" style={{ letterSpacing: '0.08em' }}>안내</span>
     </button>
   );
 }

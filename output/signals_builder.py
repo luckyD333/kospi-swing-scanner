@@ -511,8 +511,8 @@ def build_signals_payload(
     mi_display: dict[str, MarketIndexDisplay] = {}
     label_map = {
         "kospi": "코스피", "kosdaq": "코스닥",
-        "usd_krw": "USD/KRW", "wti": "WTI",
-        "kr_treasury_3y": "국고채3Y", "vix": "VIX",
+        "usd_krw": "원·달러 환율", "wti": "서부텍사스산 원유(WTI)",
+        "kr_treasury_3y": "국고채3Y", "vix": "미국 변동성 지수(VIX)",
     }
 
     def _fmt_index_value(key: str, val: float) -> str:

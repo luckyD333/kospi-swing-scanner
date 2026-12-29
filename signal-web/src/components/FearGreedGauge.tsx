@@ -64,7 +64,7 @@ function TrendChart({ history }: { history: FearGreedHistoryPoint[] }) {
         className="fng-chart"
         viewBox={`0 0 ${CHART.width} ${CHART.height}`}
         role="img"
-        aria-label={`F&G 추이 ${history[0].date}부터 ${history[last].date}까지, 최저 ${Math.min(...scores)}, 최고 ${Math.max(...scores)}, 최근 ${history[last].score}`}
+        aria-label={`공포·탐욕 지수 추이 ${history[0].date}부터 ${history[last].date}까지, 최저 ${Math.min(...scores)}, 최고 ${Math.max(...scores)}, 최근 ${history[last].score}`}
         onPointerMove={onPointerMove}
         onPointerLeave={() => setHovered(null)}
       >
@@ -95,7 +95,7 @@ export default function FearGreedGauge({ data }: Props) {
   return (
     <>
       <button popoverTarget={id} style={ts('caption')}>
-        F&amp;G <strong style={{ color }}>{data.score}</strong>
+        공포·탐욕 지수 <strong style={{ color }}>{data.score}</strong>
         <span className="topnav-greed" style={{ color }}>{LABEL_KO[data.label]}</span>
         <span aria-hidden="true">▾</span>
       </button>

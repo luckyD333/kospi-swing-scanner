@@ -129,8 +129,6 @@ export default function CatalogClient({ signalsFailed, children, cards, marketIn
     [router]
   );
 
-  const heading = <h2 style={{ font: 'var(--ts-title-md)', color: 'var(--ink)', padding: '20px' }}>전략 신호</h2>;
-
   if (signalsFailed || scanFreshnessWarning === true) {
     return (
       <div style={{ background: 'var(--canvas)', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -148,7 +146,6 @@ export default function CatalogClient({ signalsFailed, children, cards, marketIn
           onOpenAbout={() => setAboutOpen(true)}
         />
         <MenuRow />
-        {heading}
 
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', padding: '40px 20px', textAlign: 'center' }}>
           <h1 style={{ fontSize: '32px', fontWeight: '600', marginBottom: '20px', color: 'var(--ink)' }}>
@@ -214,8 +211,6 @@ export default function CatalogClient({ signalsFailed, children, cards, marketIn
         onTimeframe={setTimeframe}
         onSort={setSortBy}
       />
-
-      {heading}
 
       {activeCards.length > 0 && visible.length === 0 && (
         <div role="status" style={{ padding: 32, textAlign: 'center' }}>

@@ -36,7 +36,7 @@ describe('DetailClient - 다중 매칭 렌더링 데이터 구조', () => {
 
     // matches 1개 확인
     expect(detail.matches).toHaveLength(1);
-    expect(detail.matches[0].strategy.label).toBe('전략 1');
+    expect(detail.matches[0].strategy.label).toBe('과매도 반등');
     expect(detail.matches[0].strategy.timeframe).toBe('1D');
     expect(detail.matches[0].signalStrength).toBe(82);
     expect(detail.opportunityScore).toBe(68);
@@ -77,8 +77,8 @@ describe('DetailClient - 다중 매칭 렌더링 데이터 구조', () => {
 
     // matches 2개 확인
     expect(detail.matches).toHaveLength(2);
-    expect(detail.matches[0].strategy.label).toBe('전략 1');
-    expect(detail.matches[1].strategy.label).toBe('전략 6');
+    expect(detail.matches[0].strategy.label).toBe('과매도 반등');
+    expect(detail.matches[1].strategy.label).toBe('돌파 후 지지 확인');
     expect(detail.matches[0].signalStrength).toBe(82);
     expect(detail.matches[1].signalStrength).toBe(67);
     expect(detail.opportunityScore).toBe(68);

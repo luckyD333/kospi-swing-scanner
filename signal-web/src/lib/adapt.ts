@@ -141,8 +141,8 @@ export function getFactorLabel(key: string): string {
     // 잠재력 점수 factor
     'momentum_3m': '가격 모멘텀 (3개월)',
     'regime_score': '시장 국면',
-    'roe': 'ROE (수익성)',
-    'per': 'PER (저평가)',
+    'roe': '자기자본이익률(ROE)',
+    'per': '주가수익비율(PER)',
     'liquidity': '유동성',
     // 기회 점수 factor
     'bull_reward': '목표 수익',
@@ -181,8 +181,8 @@ export function adaptDetailV2(raw: any): DetailProps {
   const matches: MatchProps[] = (raw.matches || []).map((m: any) => ({
     strategy: {
       id: m.strategy?.id || '',
-      // 카탈로그 카드와 동일한 "전략 N" 표기로 통일
-      label: formatStrategyLabel(m.strategy?.id || '', m.strategy?.label || 'Unknown'),
+      // 카탈로그 카드와 동일한 전략 이름으로 통일
+      label: formatStrategyLabel(m.strategy?.id || '', m.strategy?.label || '알 수 없는 전략'),
       timeframe: m.strategy?.timeframe || '',
     },
     signalStrength: m.signal_strength ?? null,

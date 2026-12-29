@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { formatChange, formatPrice } from '@/lib/judge';
 import { compareStocks, readableText, type SortKey } from '@/lib/judge-screen';
+import { marketLabel } from '@/lib/labels';
 import { ts } from '@/lib/typography';
 import type { ScreenStock, Votes } from '@/types/judge-screen';
 import styles from './screen.module.css';
@@ -75,7 +76,7 @@ export function StockRow({ stock: s, ids, labels, expanded, toggle }: Tags & {
       <tr className={styles.stock} onClick={toggle}>
         <th scope="row">
           <button aria-expanded={expanded}>{expanded ? '▾' : '▸'} {s.name}</button>
-          <p className={styles.meta}>{s.code} · {s.market}</p>
+          <p className={styles.meta}>{s.code} · {marketLabel(s.market)}</p>
         </th>
         <td>{formatPrice(s.price)}</td>
         <td style={{ color: change > 0 ? 'var(--gain)' : change < 0 ? 'var(--loss)' : 'var(--flat)' }}>

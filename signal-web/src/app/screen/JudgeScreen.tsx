@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { formatKST, timestamp } from '@/lib/judge';
 import { conditionName, evaluate, isBatchStale, parseSelection, presets, serializeSelection, type Selection } from '@/lib/judge-screen';
+import { expandTerms } from '@/lib/labels';
 import { ts } from '@/lib/typography';
 import type { Algorithm, JudgeScreenResponse, ScreenData } from '@/types/judge-screen';
 import Results from './Results';
@@ -14,7 +15,7 @@ const groups = { core: '핵심 조합', strategy: '조건식', condition: '개�
 
 // 개별 조건은 '±1.5% 이내' 같은 정확한 기준이 원래 이름에만 있다.
 function criteria({ kind, name, desc }: Algorithm) {
-  return kind === 'condition' ? name + ' · ' + desc : desc;
+  return expandTerms(kind === 'condition' ? name + ' · ' + desc : desc);
 }
 
 function Scanner({ data, now }: { data: ScreenData; now: number }) {
@@ -50,7 +51,7 @@ function Scanner({ data, now }: { data: ScreenData; now: number }) {
   return (
     <>
       <header>
-        <p>{universe.definition} · <strong>{universe.count}종목</strong></p>
+        <p>{expandTerms(universe.definition)} · <strong>{universe.count}종목</strong></p>
         <p className={styles.meta}>생성 {formatKST(generated_at)} · {' '}
           {stale && <><span className={styles.warn}>오래된 데이터 · 최근 갱신 누락</span> · </>}평일 16:10 이후 하루 한 번 갱신
         </p>

@@ -66,8 +66,8 @@ export function formatTickerState(
   }
 
   const subParts = [
-    isFiniteNumber(rsi) ? `RSI ${rsi.toFixed(0)}` : null,
-    atrBucket ? (atrLabelKo[atrBucket] ?? `ATR ${atrBucket}`) : null,
+    isFiniteNumber(rsi) ? `상대강도 ${rsi.toFixed(0)}` : null,
+    atrBucket ? (atrLabelKo[atrBucket] ?? `변동폭 ${atrBucket}`) : null,
   ].filter(Boolean);
 
   return {

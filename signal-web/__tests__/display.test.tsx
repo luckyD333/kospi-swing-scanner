@@ -55,13 +55,13 @@ it('ETF 0건에서 세 필터를 초기화하고 가격 정렬을 유지한다',
   mount(<CatalogClient {...props} cards={cards} />);
   const click = (label: string) => flushSync(() =>
     [...host.querySelectorAll('button')].find(b => b.textContent === label)!.click());
-  ['가격', cards[0].strategyLabel, '1D', 'ETF'].forEach(click);
+  ['가격', cards[0].strategyLabel, '일봉', 'ETF'].forEach(click);
   expect(host.textContent).toContain('조건에 맞는 신호가 없습니다');
   expect(host.textContent).not.toContain('가나다');
   click('필터 초기화');
   expect(host.textContent).toMatch(/라마바[\s\S]*가나다/);
   expect(host.textContent).not.toContain('조건에 맞는 신호가 없습니다');
-  expect([...host.querySelectorAll('button')].filter(b => b.textContent === 'ALL' &&
+  expect([...host.querySelectorAll('button')].filter(b => b.textContent === '전체' &&
     b.getAttribute('style')?.includes('border-bottom: 1px solid var(--ink)'))).toHaveLength(3);
 });
 
@@ -87,6 +87,20 @@ it('진입가는 첫 HTML과 마운트 후 모두 3,835이며 애니메이션을
   expect(host.textContent).toContain('← 목록으로');
   expect(host.textContent).toMatch(/진입가\s*3,835/);
   expect(raf).not.toHaveBeenCalled();
+});
+
+it('상세 화면의 점수 설명을 한국어로 표시한다', () => {
+  const factor = { weight: 40, normalized: 0.6, contribution: 24 };
+  const detail = adaptDetailV2({
+    ticker: '000001', name: '테스트', potential_score: 75, fundamentals: { per: 12 },
+    potential_factors: [{ key: 'liquidity', ...factor }],
+    matches: [{ ...match, opportunity_score: 68, opportunity_factors: [{ key: 'bull_reward', ...factor }] }],
+  });
+  host.innerHTML = render(<DetailClient detail={detail} marketIndices={{}} />);
+  expect(host.textContent!.match(/점수 구성 요소/g)).toHaveLength(2);
+  expect(host.textContent).toContain('가중치 × 백분위');
+  expect(host.textContent).toContain('12배');
+  expect(host.textContent).not.toMatch(/Factor Breakdown|weights\.yml|percentile/);
 });
 
 it.each([false, true])('갱신 경고 %s에 따라 시각 색상을 표시한다', warning => {

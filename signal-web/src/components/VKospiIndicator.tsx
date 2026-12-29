@@ -17,7 +17,7 @@ export default function VKospiIndicator({ data }: Props) {
 
   return (
     <span title={tooltip}>
-      <span style={ts('caption-sm', 'var(--muted)')}>V-KOSPI</span>
+      <span style={ts('caption-sm', 'var(--muted)')}>코스피 변동성 지수(VKOSPI)</span>
       <span style={ts('caption', 'var(--body-strong)')}>{data.value.toFixed(2)}</span>
       <span style={ts('caption-sm', changeColor)}>{signedChange}</span>
     </span>

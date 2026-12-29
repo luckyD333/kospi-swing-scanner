@@ -40,6 +40,21 @@ def seeded(*signals):
     return state
 
 
+def test_account_labels():
+    # signal-web/src/lib/strategy.ts 의 accountLabel 과 같은 이름을 쓴다.
+    labels = {key: a["label"] for key, a in initial_state(DAY)["accounts"].items()}
+    assert labels == {
+        ONE: "과매도 반등",
+        SIX: "돌파 후 지지 확인",
+        "strategy_seven_cfi": "추세 전환",
+        "strategy_core_r1": "저점 급락 반전",
+        "strategy_core_r5": "신저가 반등",
+        R3: "수렴 돌파+수급 확인",
+        "strategy_core_r4": "3일 하락 후 첫 상승+수급 확인",
+        MUSE: "AI 추천",
+    }
+
+
 def test_selection_and_variants():
     keys = [
         ONE,

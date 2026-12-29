@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { CardProps } from '@/lib/adapt';
 import { HOLDING_GUIDE_ENABLED } from '@/lib/adapt';
+import { confirmationLabel, productTypeLabel, timeframeLabel } from '@/lib/labels';
 import { ts } from '@/lib/typography';
 import { confirmationColor, signalStatusBadge } from '@/lib/signal-colors';
 import { formatTickerState } from '@/lib/ticker-state';
@@ -88,7 +89,7 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
     if (Number.isNaN(expiry)) return null;
     const remainMin = Math.floor((expiry - Date.now()) / 60_000);
     if (remainMin <= 0) return '만료';
-    if (remainMin >= 60) return `${Math.floor(remainMin / 60)}h ${remainMin % 60}m`;
+    if (remainMin >= 60) return `${Math.floor(remainMin / 60)}시간 ${remainMin % 60}분`;
     return `${remainMin}분 남음`;
   })();
 
@@ -208,7 +209,7 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
           borderRadius: 'var(--radius-sm)',
           alignSelf: 'flex-start',
         }}>
-          {productType}
+          {productTypeLabel(productType)}
         </span>
       )}
 
@@ -381,7 +382,7 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
             fontFamily: 'var(--f-mono-stack)', fontSize: '13px', letterSpacing: 0,
             color: confirmationLevel ? confirmationColor(confirmationLevel) : 'transparent',
           }}>
-            {confirmationLevel ?? '—'}
+            {confirmationLevel ? confirmationLabel(confirmationLevel) : '—'}
           </div>
         </div>
 
@@ -390,10 +391,10 @@ export default React.memo(function TickerCard({ card, onNavigate, index }: Props
           {(() => {
             if (allStrategyTags && allStrategyTags.length > 1) {
               const labels = [...new Set(allStrategyTags.map(t => t.label))];
-              const tfs = [...new Set(allStrategyTags.map(t => t.timeframe))];
+              const tfs = [...new Set(allStrategyTags.map(t => timeframeLabel(t.timeframe)))];
               return [...labels, ...tfs];
             }
-            return [strategyLabel, timeframe];
+            return [strategyLabel, timeframeLabel(timeframe)];
           })().map(tag => (
             <span key={tag} style={{
               ...ts('caption-sm', 'var(--tag)'),

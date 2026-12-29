@@ -67,7 +67,7 @@ it('구 배치와 3개 부족 종목은 단계 후보가 없을 때만 일반 �
 it('확정 0건 안내와 조합명, 남은 조건, 탐색 링크를 표시한다', () => {
   const html = renderToStaticMarkup(<HomeCandidates data={select([stock('가', { score: 75 })])} />);
   expect(html).toContain('아래에서 신호에 근접한 종목을 확인하세요.');
-  expect(html).toContain('점수 75 · 저점권 급락 후 반전');
+  expect(html).toContain('점수 75 · 저점 급락 반전');
   expect(html).toContain('남은 조건: 거래량 1.5배↑');
   expect(html).toContain('href="/screen"');
 });

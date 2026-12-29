@@ -12,7 +12,7 @@ describe('card-display', () => {
 
     expect(buildReasonItem(components, 'MEAN REVERSION')).toEqual({
       label: '근거',
-      value: 'RSI 과매도 · 쌍바닥',
+      value: '상대강도 과매도 · 쌍바닥',
       sub: null,
       tone: 'var(--body)',
     });

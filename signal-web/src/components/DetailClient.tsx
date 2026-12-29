@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { DetailProps, MatchProps } from '@/lib/adapt';
 import { HOLDING_GUIDE_ENABLED } from '@/lib/adapt';
 import type { MarketIndex, RegimeScore, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
+import { componentLabel, componentValue, confirmationLabel, regimeLabel as regimeName, timeframeLabel } from '@/lib/labels';
 import { ts } from '@/lib/typography';
 import { tradingViewUrl } from '@/lib/external-links';
 import { confirmationColor, confirmationBg, signalStatusBadge } from '@/lib/signal-colors';
@@ -244,7 +245,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
           <span>
             {[
               matches.length > 1 && `${matches.length}개 전략 매칭`,
-              matches?.[0] && `${matches[0].strategy.label} · ${matches[0].strategy.timeframe}`,
+              matches?.[0] && `${matches[0].strategy.label} · ${timeframeLabel(matches[0].strategy.timeframe)}`,
               generatedAtDisplay,
               signalDate && `신호 시각 ${signalDate.replace(/T00:00:00$/, '').replace('T', ' ').slice(0, 16)}`,
             ].filter(Boolean).join(' · ')}
@@ -314,7 +315,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
             fontSize: '14px',
           }}>
             <span>⚠</span>
-            <span>STALE — 신호 만료{signalFreshness.bars_since_trigger != null ? ` (${signalFreshness.bars_since_trigger}${matches?.[0]?.strategy.timeframe === '1h' ? '시간' : '봉'} 경과)` : ''}</span>
+            <span>신호 만료{signalFreshness.bars_since_trigger != null ? ` (${signalFreshness.bars_since_trigger}${matches?.[0]?.strategy.timeframe === '1h' ? '시간' : '봉'} 경과)` : ''}</span>
           </div>
         )}
 
@@ -448,7 +449,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
           borderBottom: '1px solid var(--hairline)',
         }}>
           {[
-            { label: 'PER',     value: per != null && per > 0 ? `${per}x` : '—', sub: '주가수익비율' },
+            { label: '주가수익비율(PER)', value: per != null && per > 0 ? `${per}배` : '—', sub: '' },
             { label: '52주 고가', value: fmt(high52w), sub: '' },
             { label: '52주 저가', value: fmt(low52w),  sub: '' },
           ].map(({ label, value, sub }, i) => (
@@ -483,9 +484,9 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
           borderBottom: '1px solid var(--hairline)',
         }}>
           {[
-            { label: 'RSI(1D)',  value: rsi1d },
-            { label: 'RSI(1W)',  value: rsi1w },
-            { label: 'RSI(1h)',  value: rsi1h },
+            { label: '일봉 상대강도지수(RSI)', value: rsi1d },
+            { label: '주봉 상대강도지수(RSI)', value: rsi1w },
+            { label: '1시간봉 상대강도지수(RSI)', value: rsi1h },
           ].map(({ label, value }, i) => (
             <div key={label} style={{
               padding: '20px 0',
@@ -592,7 +593,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
                     color: confirmationColor(confirmationLevel),
                     fontSize: '12px', fontWeight: 600,
                   }}>
-                    {confirmationLevel}
+                    {confirmationLabel(confirmationLevel)}
                   </span>
                 )}
               </div>
@@ -600,16 +601,16 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
                 {dayRegime && (
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
                     <span style={{ ...ts('caption', regimeColor), letterSpacing: '0.5px' }}>
-                      {dayRegime.regime}
+                      {regimeName(dayRegime.regime)}
                     </span>
                     <span style={ts('caption-sm', 'var(--muted-soft)')}>
-                      {dayRegime.score} · 1D 시장 국면
+                      {dayRegime.score} · 일봉 시장 국면
                     </span>
                   </div>
                 )}
                 {activeRegime && activeRegime !== (dayRegime?.regime ?? '') && (
                   <span style={ts('caption-sm', 'var(--muted-soft)')}>
-                    신호 시점 {activeRegime}
+                    신호 시점 {regimeName(activeRegime)}
                   </span>
                 )}
                 {ensembleScore != null && (
@@ -619,7 +620,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
                     </span>
                     <span style={ts('caption-sm', 'var(--muted-soft)')}>
                       다전략 합의도
-                      {regimeLabel ? ` · ${regimeLabel} 가중` : ''}
+                      {regimeLabel ? ` · ${regimeName(regimeLabel)} 국면 가중` : ''}
                     </span>
                   </div>
                 )}
@@ -631,9 +632,9 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
               {summarySentence}
             </div>
 
-            {/* FACTOR BREAKDOWN 부제 */}
+            {/* 점수 구성 요소 부제 */}
             <div style={{ ...ts('caption-sm', 'var(--muted)'), paddingTop: '32px', paddingBottom: '12px' }}>
-              Factor Breakdown
+              점수 구성 요소
             </div>
 
             {/* 컬럼 헤더 */}
@@ -685,7 +686,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
             </div>
 
             <div style={{ ...ts('caption-sm', 'var(--muted-soft)'), marginTop: '16px', lineHeight: 1.6 }}>
-              가중치는 weights.yml 정책 비중, 기여도 막대는 해당 요인의 percentile 1.0 대비 달성도 (가득 차면 후보 풀 내 1위), 값은 가중치 × percentile.
+              가중치는 가중치 설정에서 정한 비중, 기여도 막대는 해당 요인의 백분위 1.0 대비 달성도 (가득 차면 전체 후보 중 1위), 값은 가중치 × 백분위.
             </div>
           </div>
         );
@@ -714,7 +715,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
             </div>
             {matches[0] && (
               <div style={ts('caption-sm', 'var(--muted-soft)')}>
-                {matches[0].strategy.label} · {matches[0].strategy.timeframe} 기준
+                {matches[0].strategy.label} · {timeframeLabel(matches[0].strategy.timeframe)} 기준
               </div>
             )}
           </div>
@@ -722,7 +723,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
           {opportunityFactors && opportunityFactors.length > 0 && (
             <>
               <div style={{ ...ts('caption-sm', 'var(--muted)'), paddingTop: '32px', paddingBottom: '12px' }}>
-                Factor Breakdown
+                점수 구성 요소
               </div>
               <div style={{
                 display: 'grid',
@@ -795,7 +796,7 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
                   {match.strategy.label}
                 </div>
                 <div style={ts('caption-sm', 'var(--muted)')}>
-                  {match.strategy.timeframe}
+                  {timeframeLabel(match.strategy.timeframe)}
                 </div>
                 {(() => {
                   const badge = signalStatusBadge(match.signalStatus);
@@ -845,12 +846,12 @@ export default function DetailClient({ detail, marketIndices, targetDateDisplay,
                           borderBottom: '1px solid var(--hairline)',
                         }}>
                           <div style={{ ...ts('caption', tone), fontWeight: 600 }}>{mark}</div>
-                          <div style={ts('caption', 'var(--ink)')}>{c.label}</div>
+                          <div style={ts('caption', 'var(--ink)')}>{componentLabel(c.label)}</div>
                           <div style={{
                             fontFamily: 'var(--f-mono-stack)', fontSize: '13px',
                             color: c.value ? 'var(--ink)' : 'var(--muted-soft)',
                           }}>
-                            {c.value ?? ''}
+                            {c.value ? componentValue(c.value) : ''}
                           </div>
                         </div>
                       );

@@ -1,5 +1,6 @@
 import { timestamp } from './judge';
 import { conditionName } from './judge-screen';
+import { CORE_NAMES } from './labels';
 import type { JudgeScreenResponse, ScreenData, ScreenStock } from '@/types/judge-screen';
 
 const coreIds = ['R1', 'R5', 'R3', 'R4'];
@@ -50,7 +51,7 @@ export function homeCandidates(data: ScreenData, signalCodes: readonly string[])
     if (stock.exclusions.length || signals.has(stock.code.toUpperCase())) continue;
     const matched = coreIds.find(id => stock.matched.includes(id));
     if (matched) {
-      met.push({ stock, combination: { id: matched, name: names.get(matched) ?? matched }, remaining: [] });
+      met.push({ stock, combination: { id: matched, name: names.get(matched) ?? CORE_NAMES[matched] }, remaining: [] });
       continue;
     }
 
@@ -63,7 +64,7 @@ export function homeCandidates(data: ScreenData, signalCodes: readonly string[])
       if (remaining.length === 2 && !parts.some(p => p.ok && !p.label.includes('미적용'))) continue;
       // 동률이면 coreIds에서 먼저 나온 조합을 유지한다.
       if (!best || remaining.length < best.remaining.length) {
-        best = { stock, combination: { id, name: names.get(id) ?? id }, remaining };
+        best = { stock, combination: { id, name: names.get(id) ?? CORE_NAMES[id] }, remaining };
       }
     }
     if (best?.remaining.length === 0) continue;

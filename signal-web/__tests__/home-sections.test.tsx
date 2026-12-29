@@ -5,7 +5,7 @@ import CandidatesPage from '@/app/candidates/page';
 import example from './fixtures/judge-screen.json';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
-vi.mock('@/lib/adapt', () => ({ adaptSignal: (signal: unknown) => signal }));
+vi.mock('@/lib/adapt', () => ({ HOLDING_GUIDE_ENABLED: false, adaptSignal: (signal: unknown) => signal }));
 
 function stock(code: string, score: number | null) {
   return { ...example.stocks[0], code, name: code, score, exclusions: [], matched: [],
@@ -22,7 +22,7 @@ function mockData(failure = '', empty = false) {
     const key = url.split('/').pop();
     if (failure === key) throw new Error('조회 실패');
     if (key === 'signals') return Response.json({
-      signals: [{ ticker: 'Ab1', strategyId: 'R1', strategyLabel: '전략', timeframe: '1d' }],
+      signals: [{ ticker: 'Ab1', name: '신호주식', signalComponents: [],strategyId: 'R1', strategyLabel: '전략', timeframe: '1d' }],
       scan_freshness_warning: failure === 'stale', market_indices: {},
     });
     if (key === 'muse-results') return Response.json({ latest: empty ? null : { generated_at: '2026-12-28T14:30:00+09:00', picks } });
@@ -62,6 +62,18 @@ it('홈에 순위순 추천 10개와 70점 이상만 점수순으로 표시하�
   expect(rows[1]).not.toContain('제외 사유 있음');
   expect(html.match(/>전략 신호<\/span>/g)).toHaveLength(2);
   expect(html).not.toMatch(/전체 신호 현황|단계별 관찰 후보/);
+});
+
+it('상단 지표, 필터, 신호 카드 순서를 유지하고 그 아래에 새 섹션을 표시하며 후보 단계는 없다', async () => {
+  mockData();
+  const html = renderToStaticMarkup(await Page());
+  const order = ['class="topnav"', '>추천순<', 'class="ticker-card"', '<h2>AI 추천</h2>', '<h2>스크리너 점수 70점 이상</h2>', '<footer']
+    .map(text => html.indexOf(text));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  // 필터와 카드 사이에는 제목을 넣지 않는다.
+  expect(html.slice(order[1], order[2])).not.toContain('<h2');
+  expect(html).not.toMatch(/전체 신호 현황|단계별 관찰 후보|신호 임박|준비 후보|일반 관심 종목|핵심조합 충족/);
 });
 
 it.each(['signals', 'stale'])('전략 신호 오류나 지연에도 다른 목록을 표시한다 (%s)', async failure => {

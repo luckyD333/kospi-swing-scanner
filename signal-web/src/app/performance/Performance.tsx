@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { accountLabel } from '@/lib/strategy';
 import type { Account, PerformanceResponse } from '@/types/performance';
 import EquityChart from './EquityChart';
 import { formatValue, money, pct } from './format';
@@ -59,7 +60,7 @@ export function Details({ account }: { account: Account }) {
 export default function Performance({ data }: { data: PerformanceResponse | null }) {
   const [sorted, setSorted] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const accounts = data?.accounts ?? [];
+  const accounts = (data?.accounts ?? []).map(a => ({ ...a, label: accountLabel(a.id, a.label) }));
   const active = accounts.find(a => a.id === selected);
   const ordered = sorted ? [...accounts].sort((a, b) => b.return_pct - a.return_pct) : accounts;
   const color = (a: Account) => colors[accounts.indexOf(a)];
@@ -80,7 +81,7 @@ export default function Performance({ data }: { data: PerformanceResponse | null
               <button aria-pressed={sorted} onClick={() => setSorted(true)}>수익률 높은 순</button>
             </div>
             <p>계좌명을 선택하면 해당 계좌의 곡선과 상세 내역을 볼 수 있습니다.</p>
-            <Table title="계좌 요약" headers={['계좌', '평가액', '누적 수익률', 'MDD', '승률', '거래 수', '보유 수']}
+            <Table title="계좌 요약" headers={['계좌', '평가액', '누적 수익률', '최대 낙폭(MDD)', '승률', '거래 수', '보유 수']}
               rows={ordered.map(a => [
                 <button key={a.id} aria-pressed={active === a} onClick={() => setSelected(active === a ? null : a.id)}>
                   <span style={{ color: color(a) }}>● </span>{a.label}

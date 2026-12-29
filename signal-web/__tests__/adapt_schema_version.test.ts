@@ -5,8 +5,8 @@ describe('getFactorLabel', () => {
   test('신규 factor key를 한국어로 매핑', () => {
     expect(getFactorLabel('momentum_3m')).toBe('가격 모멘텀 (3개월)');
     expect(getFactorLabel('regime_score')).toBe('시장 국면');
-    expect(getFactorLabel('roe')).toBe('ROE (수익성)');
-    expect(getFactorLabel('per')).toBe('PER (저평가)');
+    expect(getFactorLabel('roe')).toBe('자기자본이익률(ROE)');
+    expect(getFactorLabel('per')).toBe('주가수익비율(PER)');
     expect(getFactorLabel('liquidity')).toBe('유동성');
     expect(getFactorLabel('bull_reward')).toBe('목표 수익');
     expect(getFactorLabel('max_drawdown')).toBe('손절 위험 (역)');
@@ -56,7 +56,7 @@ describe('adaptDetailV2 - 상세 응답 파서', () => {
     const detail = adaptDetailV2(raw);
     expect(detail.potentialScore).toBe(75);
     expect(detail.matches.length).toBe(1);
-    expect(detail.matches[0].strategy.label).toBe('전략 1');
+    expect(detail.matches[0].strategy.label).toBe('과매도 반등');
     expect(detail.matches[0].signalStrength).toBe(82);
     expect(detail.opportunityScore).toBe(68);
   });

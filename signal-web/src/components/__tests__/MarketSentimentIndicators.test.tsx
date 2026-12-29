@@ -32,7 +32,7 @@ const PHASE: MarketPhaseSnapshot = {
 };
 
 describe('정보용 시장 심리 지표', () => {
-  it('F&G 상세에는 추이 차트와 다른 지수 비교만 표시한다', () => {
+  it('공포·탐욕 지수 상세에는 추이 차트와 다른 지수 비교만 표시한다', () => {
     const data: FearGreedSnapshot = {
       score: 42,
       label: 'Fear',
@@ -54,7 +54,7 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).not.toMatch(/시장 국면|변동성 역순위|매수 판단/);
   });
 
-  it('V-KOSPI를 F&G와 분리하고 방향성 지표가 아님을 표시한다', () => {
+  it('코스피 변동성 지수를 공포·탐욕 지수와 분리하고 방향성 지표가 아님을 표시한다', () => {
     const data: VKospiSnapshot = {
       value: 35.2,
       change_pct: 2.1,
@@ -65,7 +65,7 @@ describe('정보용 시장 심리 지표', () => {
 
     const html = renderToStaticMarkup(createElement(VKospiIndicator, { data }));
 
-    expect(html).toContain('V-KOSPI');
+    expect(html).toContain('코스피 변동성 지수(VKOSPI)');
     expect(html).toContain('35.20');
     expect(html).toContain('+2.10%');
     expect(html).toContain('var(--gain)');
@@ -74,7 +74,7 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).toContain('매수 판단 미반영');
   });
 
-  it('상단에 1D/1H HMM 국면 대신 KOSPI 장세를 F&G와 함께 표시한다', () => {
+  it('상단에 1D/1H HMM 국면 대신 코스피 장세를 공포·탐욕 지수와 함께 표시한다', () => {
     const fearGreed: FearGreedSnapshot = {
       score: 55.4,
       label: 'Greed',
@@ -101,7 +101,7 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).not.toContain('NEUTRAL');
   });
 
-  it('가격·장세·F&G는 한 줄에 한 번만 표시하고 국고채는 제외한다', () => {
+  it('가격, 장세, 공포·탐욕 지수는 한 줄에 한 번만 표시하고 국고채는 제외한다', () => {
     const fearGreed: FearGreedSnapshot = {
       score: 33, label: 'Fear', components: { momentum: 40, breadth: 35, volatility: 51 }, history: [], status: 'informational',
     };
@@ -118,10 +118,10 @@ describe('정보용 시장 심리 지표', () => {
     }));
 
     expect(html).not.toContain('국고채3Y');
-    expect(html.match(/코스피/g)).toHaveLength(1);
+    expect(html.match(/>코스피</g)).toHaveLength(1);
     expect(html).toContain('popover="auto"');
     const row = html.replace(/<div [^>]*popover="auto"[\s\S]*?<\/div>/g, '');
-    expect(row).toMatch(/<nav .*class="topnav-strip".*F&amp;G.*33.*지속하락장.*이번 주 매수 쉬기.*코스피.*V-KOSPI.*<\/nav>/);
+    expect(row).toMatch(/<nav .*class="topnav-strip".*공포·탐욕 지수.*33.*지속하락장.*이번 주 매수 쉬기.*>코스피<.*코스피 변동성 지수\(VKOSPI\).*<\/nav>/);
     expect(row).not.toMatch(/후반|거래일|다음 주|SIG-BORA<\/strong>/);
   });
 
@@ -136,9 +136,11 @@ describe('정보용 시장 심리 지표', () => {
     expect(html).toMatch(/이벤트 장세.*코스피/);
   });
 
-  it('KOSPI 장세의 큰 흐름, 세부 장세, 진행도와 전환 신호를 표시한다', () => {
+  it('코스피 장세의 큰 흐름, 세부 장세, 진행도와 전환 신호를 표시한다', () => {
     const html = renderToStaticMarkup(createElement(MarketPhaseIndicator, { data: PHASE }));
 
+    expect(html).toContain('코스피 장세');
+    expect(html).not.toContain('KOSPI');
     expect(html).toContain('하락 국면');
     expect(html).toContain('107거래일');
     expect(html).toContain('후반');

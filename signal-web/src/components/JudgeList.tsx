@@ -2,6 +2,7 @@ import { notice } from './judgeNotice';
 import JudgeVotes, { JudgeDiscussion } from './JudgeVotes';
 import type { CSSProperties } from 'react';
 import { formatChange, formatKST, formatPrice, isStale, timestamp } from '@/lib/judge';
+import { coreMatchLabel } from '@/lib/labels';
 import { ts } from '@/lib/typography';
 import type { MusePick, MuseResultsResponse, MuseSummary } from '@/types/muse-results';
 
@@ -39,7 +40,7 @@ function Recommendation({ pick }: { pick: MusePick }) {
           </span>
         )}
         <span style={muted}>추정 승률 {pick.win_prob == null ? '—' : pick.win_prob.toFixed(1) + '%'}</span>
-        {pick.core_matches?.map((match, i) => <span key={i} style={chip}>{match}</span>)}
+        {pick.core_matches?.map((match, i) => <span key={i} style={chip}>{coreMatchLabel(match)}</span>)}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%, 320px),1fr))', gap: 20 }}>
         <div style={{ whiteSpace: 'pre-line' }}>

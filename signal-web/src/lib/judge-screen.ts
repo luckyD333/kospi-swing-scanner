@@ -1,3 +1,4 @@
+import { CORE_NAMES, expandTerms } from './labels';
 import type { Algorithm, ScreenStock } from '@/types/judge-screen';
 
 export const presets = {
@@ -8,10 +9,7 @@ export const presets = {
 
 // 화면에는 코드 대신 이 이름을 쓴다. 정확한 기준은 API의 name과 desc로 보여 준다.
 const conditionNames: Record<string, string> = {
-  R1: '저점권 급락 후 반전',
-  R5: '신저가 부근 반등',
-  R3: '삼각수렴 돌파 + 외국인·기관 매수',
-  R4: '3일 연속 음봉 후 첫 양봉 + 외국인·기관 매수',
+  ...CORE_NAMES,
   P01: '20일선 상향 돌파 초기',
   P02: '과매도 급락 후 반등',
   P03: '상승 추세 5일선 눌림',
@@ -20,7 +18,7 @@ const conditionNames: Record<string, string> = {
   P06: '주봉 20주선 상향 전환',
   P07: '급등 후 조정과 이평선 수렴',
   P08: '60일선 지지 반등과 매집',
-  P09: 'RSI 저점 상승 반전',
+  P09: '상대강도지수(RSI) 저점 상승 반전',
   P10: '스토캐스틱 과매도 반등',
   P11: '60일 전고점 거래량 돌파',
   P12: '거래대금 500억 이상 + 20일 고가 돌파',
@@ -64,19 +62,19 @@ const conditionNames: Record<string, string> = {
   K27: '개인 매도, 외국인·기관 매수',
   K28: '거래량 20일 평균의 2배 이상',
   K29: '프로그램 비차익 순매수',
-  K30: 'RSI 40~65 (과열 아님)',
-  K31: 'RSI 30 이하 (과매도)',
-  K32: 'MACD 시그널선 상향 돌파',
-  K33: 'MACD 히스토그램 양수 전환',
+  K30: '상대강도지수(RSI) 40~65 (과열 아님)',
+  K31: '상대강도지수(RSI) 30 이하 (과매도)',
+  K32: '이동평균수렴·확산지수(MACD) 시그널선 상향 돌파',
+  K33: '이동평균수렴·확산지수(MACD) 히스토그램 양수 전환',
   K34: '스토캐스틱 상향 교차',
-  K35: '거래량 지표(OBV) 매집 우위',
+  K35: '누적 거래량 지표(OBV) 매집 우위',
   K36: '볼린저밴드 하단 이탈 후 복귀',
   K37: '시가총액 1,000억 이상',
   K38: '시가총액 5,000억 이상',
   K39: '시가총액 1조 이상',
-  K40: 'PBR 1배 이하, 분기 흑자',
-  K41: 'PER 10배 이하',
-  K42: 'ROE 10% 이상',
+  K40: '주가순자산비율(PBR) 1배 이하, 분기 흑자',
+  K41: '주가수익비율(PER) 10배 이하',
+  K42: '자기자본이익률(ROE) 10% 이상',
   K43: '영업이익률 10% 이상',
   K44: '매출 전년 대비 15% 이상 성장',
   K45: '분기 실적 예상치 상회 기대',
@@ -88,7 +86,7 @@ const conditionNames: Record<string, string> = {
 };
 
 export function conditionName({ id, name }: Pick<Algorithm, 'id' | 'name'>) {
-  return conditionNames[id] ?? (name.startsWith(id + ' ') ? name.slice(id.length + 1) : name);
+  return conditionNames[id] ?? expandTerms(name.startsWith(id + ' ') ? name.slice(id.length + 1) : name);
 }
 
 export interface Selection {
@@ -157,12 +155,12 @@ export function compareStocks(key: SortKey, descending: boolean) {
   };
 }
 
-// 판정 엔진의 문장은 원본과 글자까지 같게 유지하므로 조사, 띄어쓰기, 날짜는 화면에서만 다듬는다.
+// 판정 엔진의 문장은 원본과 글자까지 같게 유지하므로 조사, 띄어쓰기, 날짜, 지표 약어는 화면에서만 다듬는다.
 export function readableText(text: string) {
-  return text
+  return expandTerms(text
     .replace(/([가-힣])((?:\([^()]*\))?)은\(는\)/g, (_, last: string, note: string) =>
       last + note + ((last.charCodeAt(0) - 0xac00) % 28 ? '은' : '는'))
     .replace(/다\.(?=[가-힣])/g, '다. ')
     .replace(/\u6BD4/g, ' 대비')
-    .replace(/\b(20\d{2})(\d{2})(\d{2})\b/g, '$1-$2-$3');
+    .replace(/\b(20\d{2})(\d{2})(\d{2})\b/g, '$1-$2-$3'));
 }

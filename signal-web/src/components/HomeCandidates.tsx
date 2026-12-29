@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Candidate, homeCandidates } from '@/lib/home-candidates';
 import { isBatchStale } from '@/lib/judge-screen';
+import { expandTerms } from '@/lib/labels';
 import { timestamp, formatKST, formatChange, formatPrice } from '@/lib/judge';
 import styles from './HomeCandidates.module.css';
 
@@ -20,7 +21,7 @@ function Group({ title, color, items }: { title: string; color: string; items: C
                 <span style={{ color: tone }}>{formatPrice(stock.price)} {formatChange(stock.pct_change)}</span>
               </div>
               <p>점수 {stock.score ?? '—'} · {combination?.name ?? stock.verdict}</p>
-              {remaining.length > 0 && <p className={styles.remaining}>남은 조건: {remaining.join(' · ')}</p>}
+              {remaining.length > 0 && <p className={styles.remaining}>남은 조건: {remaining.map(expandTerms).join(' · ')}</p>}
             </li>
           );
         })}

@@ -33,7 +33,7 @@ export default function EquityChart({ accounts, benchmark, color, end }: Props) 
     })),
   }));
   if (kospi.length) series.push({
-    label: 'KOSPI', stroke: 'var(--ink)', dashed: true,
+    label: '코스피', stroke: 'var(--ink)', dashed: true,
     points: kospi.map(p => ({ date: p.date, value: p.normalized - 100 })),
   });
   const values = series.flatMap(s => s.points.map(p => p.value));
@@ -48,9 +48,9 @@ export default function EquityChart({ accounts, benchmark, color, end }: Props) 
         {[1, 3, 0].map(m => <button key={m} aria-pressed={months === m} onClick={() => setMonths(m)}>
           {m ? m + '개월' : '전체'}
         </button>)}
-        <span>{kospi.length ? '┄ KOSPI' : 'KOSPI 자료 없음'}</span>
+        <span>{kospi.length ? '┄ 코스피' : '코스피 자료 없음'}</span>
       </div>
-      <p>초기 자본 대비 마감 수익률 · KOSPI는 첫 유효 종가 기준입니다. 장중 평가액과 차이가 있을 수 있습니다.</p>
+      <p>초기 자본 대비 마감 수익률 · 코스피는 첫 유효 종가 기준입니다. 장중 평가액과 차이가 있을 수 있습니다.</p>
       <div className={styles.plot}>
         {[high, (high + low) / 2, low].map(v => (
           <div className={styles.grid} key={v} style={{ top: y(v) + '%' }}>

@@ -31,7 +31,7 @@ export default function Error({ error, reset }: Props) {
         color: 'var(--hairline-strong)',
         lineHeight: 1,
       }}>
-        SIGNAL
+        신호
       </div>
       <div style={ts('caption', 'var(--muted)')}>
         서버에 연결할 수 없어요

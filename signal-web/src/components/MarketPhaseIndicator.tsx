@@ -24,7 +24,7 @@ export default function MarketPhaseIndicator({ data }: Props) {
         <span aria-hidden="true">▾</span>
       </button>
       <div id={id} popover="auto" className="market-info">
-        <strong>KOSPI 장세 · {data.asof}</strong>
+        <strong>코스피 장세 · {data.asof}</strong>
         {[cycle, stage].map(run => (
           <p key={run.label}>
             {run.label}{run === cycle && ' 국면'} · {run.days}거래일{run.progress && ` · ${run.progress}`}

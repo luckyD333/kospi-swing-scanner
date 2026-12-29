@@ -13,7 +13,7 @@ const order = {
 };
 const holding = { ...order, quantity: 10, avg_price: 1000, entry_date: '2026-01-05', holding_days: 2 };
 const account: Account = {
-  id: 'one', label: '전략 1', initial_capital: 50000000, equity: 50001000,
+  id: 'strategy_one_d_v2', label: '전략 1', initial_capital: 50000000, equity: 50001000,
   return_pct: 0.002, mdd_pct: 0, trade_count: 1, win_rate_pct: 100,
   positions: [{ ...holding, current_price: 1100, unrealized_pnl: 1000 }],
   pending_orders: [{ ...order, name: '대기주' }],
@@ -29,7 +29,7 @@ describe('가상 매매 성과', () => {
     expect(render(<Performance data={null} />)).toContain('다시 시도');
   });
 
-  it('기본 화면에 8계좌와 KOSPI 곡선을 표시하고 상세는 숨긴다', () => {
+  it('기본 화면에 8계좌와 코스피 곡선을 표시하고 상세는 숨긴다', () => {
     const data: PerformanceResponse = {
       status: 'ok', started_at: '2026-01-02', last_run_date: '2026-01-06',
       accounts: Array.from({ length: 8 }, (_, i) => ({ ...account, id: String(i), label: '계좌' + i })),
@@ -37,7 +37,7 @@ describe('가상 매매 성과', () => {
     };
     const html = render(<Performance data={data} />);
     expect(html.match(/<polyline/g)).toHaveLength(9);
-    expect(html).toContain('KOSPI 누적 수익률');
+    expect(html).toContain('코스피 누적 수익률');
     expect(html).toContain('50,001,000원');
     expect(html).not.toContain('테스트주');
   });
@@ -77,16 +77,17 @@ describe('성과 화면 조작', () => {
     flushSync(() => button!.click());
   }
 
-  const second = { ...account, id: 'two', label: '전략 2', return_pct: 5 };
+  // label은 이전에 저장된 계좌 파일의 값이고 화면에는 id로 정한 새 이름이 나온다.
+  const second = { ...account, id: 'strategy_core_r1', label: '핵심 R1', return_pct: 5 };
   const curves = () => Array.from(container.querySelectorAll('svg'), s => s.getAttribute('aria-label'));
 
-  it('선택한 계좌와 KOSPI만 남기고 전체 복귀 또는 재선택 시 상세를 닫는다', () => {
+  it('선택한 계좌와 코스피만 남기고 전체 복귀 또는 재선택 시 상세를 닫는다', () => {
     mount([account, second], [{ date: '2026-01-06', normalized: 101 }]);
-    const all = ['전략 1 누적 수익률', '전략 2 누적 수익률', 'KOSPI 누적 수익률'];
-    for (const reset of ['전체 계좌', '전략 2']) {
-      click('전략 2');
+    const all = ['과매도 반등 누적 수익률', '저점 급락 반전 누적 수익률', '코스피 누적 수익률'];
+    for (const reset of ['전체 계좌', '저점 급락 반전']) {
+      click('저점 급락 반전');
       expect(curves()).toEqual(all.slice(1));
-      expect(container.textContent).toContain('전략 2 상세');
+      expect(container.textContent).toContain('저점 급락 반전 상세');
       click(reset);
       expect(curves()).toEqual(all);
       expect(container.querySelector('h3')).toBeNull();
@@ -94,15 +95,15 @@ describe('성과 화면 조작', () => {
   });
 
   it('수익률 내림차순으로 정렬한 뒤 원래 순서를 복원한다', () => {
-    mount([account, second, { ...account, id: 'three', label: '전략 3', return_pct: -1 }]);
+    mount([account, second, { ...account, id: 'muse_recommendation', label: '뮤즈 추천', return_pct: -1 }]);
     const labels = () => Array.from(container.querySelectorAll('tbody button'), b => b.textContent);
     click('수익률 높은 순');
-    expect(labels()).toEqual(['● 전략 2', '● 전략 1', '● 전략 3']);
+    expect(labels()).toEqual(['● 저점 급락 반전', '● 과매도 반등', '● AI 추천']);
     click('계좌 순');
-    expect(labels()).toEqual(['● 전략 1', '● 전략 2', '● 전략 3']);
+    expect(labels()).toEqual(['● 과매도 반등', '● 저점 급락 반전', '● AI 추천']);
   });
 
-  it('1개월 경계일부터 초기 자본과 KOSPI 기준 100 대비 수익률을 그린다', () => {
+  it('1개월 경계일부터 초기 자본과 코스피 기준 100 대비 수익률을 그린다', () => {
     const dates = ['2024-02-28', '2024-02-29', '2024-03-31'];
     mount([{ ...account, initial_capital: 400, equity_curve: dates.map((date, i) =>
       ({ date, equity: [800, 300, 500][i] })) }],
@@ -111,7 +112,7 @@ describe('성과 화면 조작', () => {
     expect(container.textContent).toContain('2024-02-29');
     expect(container.textContent).toContain('-25.00%');
     expect(container.textContent).toContain('25.00%');
-    // 축 범위 -25~25%에서 계좌는 -25→25%, KOSPI는 0→12.5%.
+    // 축 범위 -25~25%에서 계좌는 -25→25%, 코스피는 0→12.5%.
     expect(Array.from(container.querySelectorAll('polyline'), p => p.getAttribute('points')))
       .toEqual(['1,95 99,5', '1,50 99,27.5']);
     click('전체');
@@ -121,8 +122,8 @@ describe('성과 화면 조작', () => {
   it('승률이 null이고 벤치마크가 비어도 계좌 곡선을 유지한다', () => {
     mount([{ ...account, win_rate_pct: null }]);
     expect(container.querySelector('tbody td:nth-child(5)')?.textContent).toBe('—');
-    expect(container.textContent).toContain('KOSPI 자료 없음');
-    expect(curves()).toEqual(['전략 1 누적 수익률']);
+    expect(container.textContent).toContain('코스피 자료 없음');
+    expect(curves()).toEqual(['과매도 반등 누적 수익률']);
   });
 
   it.each([
@@ -132,7 +133,7 @@ describe('성과 화면 조작', () => {
       positions: [{ ...account.positions[0], unrealized_pnl: 1000 * factor }],
       trades: [{ ...account.trades[0], pnl: 800 * factor }],
     }]);
-    click('전략 1');
+    click('과매도 반등');
     const check = (table: string, column: number, value: string) => {
       const node = container.querySelector<HTMLElement>(
         `table[aria-label="${table}"] tbody td:nth-child(${column}) span`);

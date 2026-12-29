@@ -16,11 +16,14 @@ SIX = "strategy_six_channel_grid"
 R3 = "strategy_core_r3"
 MUSE = "muse_recommendation"
 LABELS = {
-    ONE: "전략 1",
-    SIX: "전략 6",
-    "strategy_seven_cfi": "전략 7",
-    **{f"strategy_core_r{i}": f"핵심 R{i}" for i in (1, 5, 3, 4)},
-    MUSE: "뮤즈 추천",
+    ONE: "과매도 반등",
+    SIX: "돌파 후 지지 확인",
+    "strategy_seven_cfi": "추세 전환",
+    "strategy_core_r1": "저점 급락 반전",
+    "strategy_core_r5": "신저가 반등",
+    R3: "수렴 돌파+수급 확인",
+    "strategy_core_r4": "3일 하락 후 첫 상승+수급 확인",
+    MUSE: "AI 추천",
 }
 KST = timezone(timedelta(hours=9))
 

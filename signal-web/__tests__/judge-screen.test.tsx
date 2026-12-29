@@ -133,7 +133,7 @@ describe('공유 쿼리 화면', () => {
 
   it('핵심 조합만 선택하면 충족 종목과 근거, 청산 기준을 표시한다', () => {
     const html = screen('a=R1');
-    expect(html).toContain('aria-pressed="true">저점권 급락 후 반전 <b>');
+    expect(html).toContain('aria-pressed="true">저점 급락 반전 <b>');
     expect(html).toContain(data.algorithms[0].evidence!);
     expect(html).toContain(data.algorithms[0].exit!);
     expect(html.split('<tbody>')[1]).toContain('나종목');
@@ -182,7 +182,7 @@ describe('판정 문장 다듬기', () => {
   it.each([
     ['충족이 근거다.다만 20일 고가 돌파은(는) 미충족이다.', '충족이 근거다. 다만 20일 고가 돌파는 미충족이다.'],
     ['장기 정배열은(는) 미충족', '장기 정배열은 미충족'],
-    ['ROE 10% 이상(9.3%)은(는) 미충족', 'ROE 10% 이상(9.3%)은 미충족'],
+    ['ROE 10% 이상(9.3%)은(는) 미충족', '자기자본이익률(ROE) 10% 이상(9.3%)은 미충족'],
     ['기준 장대양봉 — 20261223 12.9%', '기준 장대양봉 — 2026-12-23 12.9%'],
     ['C: 분기 EPS 전년\u6BD4 25%↑', 'C: 분기 EPS 전년 대비 25%↑'],
   ])('%s', (raw, expected) => expect(readableText(raw)).toBe(expected));

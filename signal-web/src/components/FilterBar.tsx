@@ -3,6 +3,7 @@
 import MenuRow from './MenuRow';
 import { useState } from 'react';
 import type { AssetGroup } from '@/lib/asset-filter';
+import { filterLabel } from '@/lib/labels';
 import { ts } from '@/lib/typography';
 
 interface FilterTabProps {
@@ -68,19 +69,19 @@ export default function FilterBar({
     <MenuRow>
       <div style={{ display: 'flex', flexShrink: 0 }}>
         {assetGroups.map(s => (
-          <FilterTab key={s} label={s} active={activeAssetGroup === s} onClick={() => onAssetGroup(s)} />
+          <FilterTab key={s} label={filterLabel(s)} active={activeAssetGroup === s} onClick={() => onAssetGroup(s)} />
         ))}
       </div>
       <div style={{ width: '1px', height: '24px', background: 'var(--hairline)', margin: '0 16px', flexShrink: 0 }} />
       <div style={{ display: 'flex', flexShrink: 0 }}>
         {strategies.map(s => (
-          <FilterTab key={s} label={s} active={activeStrategy === s} onClick={() => onStrategy(s)} />
+          <FilterTab key={s} label={filterLabel(s)} active={activeStrategy === s} onClick={() => onStrategy(s)} />
         ))}
       </div>
       <div style={{ width: '1px', height: '24px', background: 'var(--hairline)', margin: '0 16px', flexShrink: 0 }} />
       <div style={{ display: 'flex', flexShrink: 0 }}>
         {timeframes.map(t => (
-          <FilterTab key={t} label={t} active={activeTimeframe === t} onClick={() => onTimeframe(t)} />
+          <FilterTab key={t} label={filterLabel(t)} active={activeTimeframe === t} onClick={() => onTimeframe(t)} />
         ))}
       </div>
       <div style={{ flex: 1 }} />
