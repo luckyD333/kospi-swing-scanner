@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import JudgePage from '@/app/judge/page';
-import JudgeList from '@/components/JudgeList';
+import JudgeList, { PickReport } from '@/components/JudgeList';
 import { formatChange, formatKST, formatPrice, isStale } from '@/lib/judge';
 import type { DiscussionTurn, MusePick, MuseResultsResponse } from '@/types/muse-results';
 
@@ -117,7 +117,7 @@ describe('AI 추천', () => {
       judges24: Array.from({ length: 24 }, (_, i) => ({ name: '위원' + i, stance: stances[i % 4] })),
     };
     const [summary, details] = splitMeetings(renderVotes({ votes_detail, expert2_votes: { short: 3, mid: 1, long: 1 } }));
-    expect(summary.match(/aria-label=/g)).toHaveLength(10);
+    expect(summary.match(/aria-label=/g)).toHaveLength(11);
     for (const label of ['전문가0 · 매수', '거장0', '거장1', '거장2', '위원0 · 매수']) {
       expect(summary).toContain('aria-label="' + label);
     }
@@ -202,7 +202,7 @@ describe('AI 추천', () => {
     masters: [{ name: '박거장', stance: 'for', style: 'short' }], judges24: [{ name: '최위원', stance: 'buy' }],
   };
 
-  it('세로 순서로 결론을 기본 노출하고 과거 관점을 전문가로 한 번만 옮긴다', () => {
+  it('결론을 기본 노출하고 과거 관점을 전문가로 한 번만 옮긴다', () => {
     const names = ['시장 분석가', '뉴스 분석가', '여론 분석가', '리서치 매니저', '중립형', '트레이더'];
     const fields: Partial<MusePick> = {
       group_conclusions: { masters: '거장 의견', expert: '전문가 의견', judges: '과거 결론' },
@@ -214,10 +214,10 @@ describe('AI 추천', () => {
       },
     };
     const [summary, dialogs] = splitMeetings(renderVotes(fields));
-    expect(summary).toMatch(/선정 이유[\s\S]*거장 의견[\s\S]*전문가 의견[\s\S]*기술 분석/);
+    expect(summary).toMatch(/선정 이유[\s\S]*추정 승률[\s\S]*거장 의견[\s\S]*전문가 의견/);
     expect(summary).toContain('찬성 7표');
     expect(renderVotes({ expert1_votes: 8 })).toContain('찬성 8표');
-    expect(summary).not.toMatch(/과거 결론|grid-template-columns/);
+    expect(summary).not.toMatch(/과거 결론/);
     expect(dialogs).not.toMatch(/시장 분석가|판정단/);
     for (const name of ['시장분석가', '신규 분야', ...names.slice(1)]) {
       expect(meeting(fields)[1].split(name)).toHaveLength(2);
@@ -246,7 +246,7 @@ describe('AI 추천', () => {
     expect(meeting({ expert1_votes: null, group_conclusions: { expert: '잔여 결론' } }, discussion)).toHaveLength(1);
     const html = renderToStaticMarkup(<JudgeList now={now} data={{ ...data, latest: { ...latest, discussion } }} />);
     expect(html.match(/시장분석가 · 전문가/g)).toHaveLength(2);
-    expect(splitMeetings(html)[0]).toMatch(/선정 이유[\s\S]*거장 판정[\s\S]*전문가 회의[\s\S]*기술 분석[\s\S]*판정단 · 규칙 판정[\s\S]*마지막 판단/);
+    expect(splitMeetings(html)[0]).toMatch(/선정 이유[\s\S]*추정 승률[\s\S]*거장 판정[\s\S]*전문가 회의[\s\S]*판정단 · 규칙 판정[\s\S]*마지막 판단/);
   });
 
   it("그룹별 결론과 과거 집계를 표시한다", () => {
@@ -260,6 +260,40 @@ describe('AI 추천', () => {
     expect(html).toContain('거장 결론');
     expect(html).toContain('전문가 결론');
     expect(html).not.toContain('최종 회의 결론');
+  });
+
+  it('가격 계획을 의견보다 먼저 보여 주고 의견은 펼친 채로 둔다', () => {
+    const html = renderVotes({ group_conclusions: { expert: '추세 확인', masters: '관망' } });
+    const article = html.match(/<article[\s\S]*?<\/article>/)![0];
+    expect(article.indexOf('role="img"')).toBeGreaterThan(-1);
+    expect(article.indexOf('role="img"')).toBeLessThan(article.indexOf('거장 결론'));
+    expect(article).toContain('전문가 결론');
+    expect(article).not.toContain('<details');
+  });
+
+  it('현재가 바로 다음에 진입, 손절, 목표를 표시하고 그 뒤에 선정 이유를 둔다', () => {
+    const text = renderVotes({}).match(/<article[\s\S]*?<\/article>/)![0].replace(/<[^>]+>/g, ' ');
+    expect(text).toMatch(/\+[\d.]+%\s+진입\s+99,000원\s+손절\s+95,000원\s+목표\s+108,000원[\s\S]*선정 이유/);
+  });
+
+  it('선정 이유와 반대 근거를 같은 이름표와 글자 모양으로 표시한다', () => {
+    const box = document.createElement('div');
+    box.innerHTML = renderVotes({});
+    const items = [...box.querySelectorAll('article [data-reason]')];
+    expect(items.map(item => item.querySelector('dt')!.textContent)).toEqual(['선정 이유', '반대 근거']);
+    for (const tag of ['dt', 'dd']) {
+      const [reason, counter] = items.map(item => item.querySelector(tag)!);
+      expect(counter.getAttribute('style')).toBe(reason.getAttribute('style'));
+      expect(counter.className).toBe(reason.className);
+    }
+    for (const item of items) expect(item.querySelector('dd')!.getAttribute('style')).toContain('white-space:pre-line');
+  });
+
+  it('선정 이유와 의견의 두 열은 목록에만 쓰고 종목 상세는 세로 순서를 유지한다', () => {
+    expect(renderVotes({})).toMatch(/<dl[^>]*columns/);
+    const [detail] = splitMeetings(renderToStaticMarkup(<PickReport pick={pick} />));
+    expect(detail).not.toMatch(/columns/);
+    expect(detail).toMatch(/선정 이유[\s\S]*반대 근거[\s\S]*거장 판정[\s\S]*전문가 회의[\s\S]*기술 분석[\s\S]*점수 82\.5[\s\S]*50% 필터 통과[\s\S]*추정 승률[\s\S]*추세\+수급[\s\S]*판정단 · 규칙 판정/);
   });
 
   it('거장 회의와 규칙 집계를 분리한다', () => {
@@ -382,7 +416,7 @@ describe('AI 추천', () => {
       ...data, latest: { ...latest, picks: [sparse] },
     }} />);
     for (const text of ['삼성전자', '점수 — · 단계 —', '추정 승률 —', '진입 —', '손절 —', '목표 —']) {
-      expect(html).toContain(text);
+      expect(html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain(text);
     }
     expect(html).not.toMatch(/null|undefined|NaN|50% 필터/);
   });

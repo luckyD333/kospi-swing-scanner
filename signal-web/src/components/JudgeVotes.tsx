@@ -174,7 +174,9 @@ function GroupSection({ conclusion, role, title, tally, total, members, extra = 
 
 const isFinal = ({ role, stance }: DiscussionTurn) => role === '의장' && stance === 'final';
 
-export default function JudgeVotes({ pick, discussion, children }: { children: React.ReactNode; pick: MusePick; discussion?: DiscussionTurn[] }) {
+export default function JudgeVotes({ pick, discussion, children, columns }: {
+  pick: MusePick; discussion?: DiscussionTurn[]; children?: React.ReactNode; columns?: boolean;
+}) {
   const { expert1_votes: experts, expert2_votes: masters, judges24: votes } = pick;
   const { groups, judges } = meetingGroups(pick, discussion);
   const finals = discussion?.filter(turn => isFinal(turn) && turn.code?.toUpperCase() === pick.code.toUpperCase()) ?? [];
@@ -186,19 +188,21 @@ export default function JudgeVotes({ pick, discussion, children }: { children: R
   return (
     <div style={{ ...ts('button', 'var(--body-strong)'), lineHeight: 1.7, minWidth: 0 }}>
       {noSupport && <p style={caption}>매수 의견 없음</p>}
-      {groups.map(group => (
-        <section key={group.role} style={{ borderTop: line, padding: '10px 0' }}>
-          <p>{group.title} {group.tally}{!group.members.length && ' · 명단 미제공'}</p>
-          <Supporters members={group.members.filter(m => m.stance === 'buy' || m.stance === 'for')} />
-          {group.conclusion && <div className={styles.conclusion}>
-            <strong>{`${group.role} 결론`}</strong>
-            <p>{group.conclusion}</p>
-          </div>}
-          <ChatDialog button="회의 내용" title={pick.name + ' ' + group.role + ' 회의 내용'}>
-            <GroupSection {...group} pick={pick} />
-          </ChatDialog>
-        </section>
-      ))}
+      <div className={columns ? styles.columns : undefined}>
+        {groups.map(group => (
+          <section key={group.role} style={{ borderTop: line, padding: '10px 0' }}>
+            <p>{group.title} {group.tally}{!group.members.length && ' · 명단 미제공'}</p>
+            <Supporters members={group.members.filter(m => m.stance === 'buy' || m.stance === 'for')} />
+            {group.conclusion && <div className={styles.conclusion}>
+              <strong>{`${group.role} 결론`}</strong>
+              <p>{group.conclusion}</p>
+            </div>}
+            <ChatDialog button="회의 내용" title={pick.name + ' ' + group.role + ' 회의 내용'}>
+              <GroupSection {...group} pick={pick} />
+            </ChatDialog>
+          </section>
+        ))}
+      </div>
       {children}
       {votes && <section style={{ borderTop: line, padding: '10px 0' }}>
         <p>판정단 · 규칙 판정 전체 24명 집계 · 매수 {votes.buy} · 중립 {votes.neutral} · 매도 {votes.sell} · 유보 {votes.hold}</p>
