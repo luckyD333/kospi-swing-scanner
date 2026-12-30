@@ -1,7 +1,10 @@
+import Link from 'next/link';
 import JudgeRefresh from '@/components/JudgeRefresh';
 import HomeCandidates, { HomeSummary } from '@/components/HomeCandidates';
 import { MarketNav } from '@/components/MarketNav';
 import MenuRow from '@/components/MenuRow';
+import PageHeader from '@/components/PageHeader';
+import styles from '@/components/Page.module.css';
 import { fetchJudgeScreen, fetchSignals } from '@/lib/api';
 import { confirmedSignals } from '@/lib/catalog';
 import { readHomeCandidates } from '@/lib/home-candidates';
@@ -20,8 +23,14 @@ export default async function CandidatesPage() {
       <JudgeRefresh />
       <MarketNav data={data} />
       <MenuRow current="/candidates" />
-      <main>
-        {candidates && <HomeSummary data={candidates} />}
+      <main className={styles.page}>
+        <PageHeader
+          title="신호 대기"
+          meta={candidates && <HomeSummary data={candidates} />}
+          action={<Link href="/screen">스크리너에서 조건으로 찾기</Link>}
+        >
+          아직 매수 신호가 아닌 종목입니다. 핵심조합의 남은 조건이 적은 순서로 보여 주며, 신호가 확정된 종목은 홈에 있습니다
+        </PageHeader>
         <HomeCandidates data={candidates} />
       </main>
     </>

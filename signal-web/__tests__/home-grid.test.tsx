@@ -61,7 +61,7 @@ it('신호가 없어도 AI와 스크리너를 병합하고 세 출처가 모두 
   expect(html).toMatch(/>AI 추천<.*>스크리너<.*추천종목1.*고득점/);
   expect(html).not.toContain('현재 전략 신호가 없습니다');
   mockData('', true, true);
-  expect(renderToStaticMarkup(await Page())).toMatch(/현재 전략 신호가 없습니다.*후보 탭으로 이동/);
+  expect(renderToStaticMarkup(await Page())).toMatch(/현재 전략 신호가 없습니다.*신호 대기 종목 보기/);
 });
 
 it('모든 카드는 출처와 무관하게 상세로 이동하고, 중복 선정 종목은 해당하는 모든 출처 필터에 나온다', async () => {
@@ -144,8 +144,9 @@ it('AI 조회 실패 시에도 스크리너를 표시한다', async () => {
 it('후보 메뉴를 활성화하고 요약과 확정 종목을 제외한 목록을 표시한다', async () => {
   mockData();
   const html = renderToStaticMarkup(await CandidatesPage());
-  expect(html).toMatch(/href="\/candidates" aria-current="page"[^>]*>후보</);
+  expect(html).toMatch(/href="\/candidates" aria-current="page"[^>]*>신호 대기</);
   expect(html).toContain('전체 확정 1');
+  expect(html).toContain('스크리너에서 조건으로 찾기');
   expect(html).toContain('신호 임박');
   expect(html).toContain('고득점');
   expect(html).not.toContain('종목1');
@@ -156,7 +157,9 @@ it.each(['signals', 'judge-screen', 'stale'])('후보 조회 실패 또는 스�
   mockData(failure);
   const html = renderToStaticMarkup(await CandidatesPage());
   expect(html).toContain('후보를 불러오지 못했습니다');
-  expect(html).not.toMatch(/전체 신호 현황|단계별 관찰 후보/);
+  expect(html).toMatch(/<h1[^>]*>신호 대기<\/h1>/);
+  expect(html).toContain('아직 매수 신호가 아닌 종목입니다.');
+  expect(html).not.toMatch(/단계별 관찰 후보|<table/);
 });
 
 it('판정 배치 미실행을 점수 미달과 구분한다', async () => {

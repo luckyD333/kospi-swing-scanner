@@ -98,15 +98,13 @@ strong, b { font-weight: 600; }
 /* 화면 아래에 고정된 Footer(30px)가 마지막 내용을 가리지 않게 한다 */
 .page-with-footer { min-height: 100vh; padding-bottom: 60px; }
 
-/* 홈과 후보가 함께 쓰는 카드 그리드 */
+/* 홈이 쓰는 카드 그리드 */
 .card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(max(260px, 19%), 1fr));
 }
 .card-grid:not(:empty) { border-top: 1px solid var(--hairline); border-left: 1px solid var(--hairline); }
 .card-grid > * { border-right: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
-/* 목록 항목으로 감싸도 카드가 칸을 가득 채우게 한다 */
-.card-grid > li { display: grid; }
 .ticker-card {
   position: relative;
   display: flex;
