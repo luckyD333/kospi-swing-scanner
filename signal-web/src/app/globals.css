@@ -133,7 +133,6 @@ strong, b { font-weight: 600; }
   text-decoration: none;
 }
 .filters { display: flex; gap: 8px; margin-left: auto; padding: 8px 0; }
-.filters label { display: grid; gap: 4px; font: var(--ts-caption); color: var(--muted); min-width: 0; }
 .filters select {
   min-width: 0;
   height: 32px;
@@ -148,8 +147,7 @@ strong, b { font-weight: 600; }
 }
 @media (max-width: 760px) {
   .filters { width: 100%; padding: 0 8px 8px; }
-  .filters label { flex: 1; }
-  .filters select { width: 100%; height: 40px; }
+  .filters select { flex: 1; height: 40px; }
 }
 
 /* 포커스 링 — 키보드 탐색 시 accent 색상 */

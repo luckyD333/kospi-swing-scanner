@@ -3,7 +3,7 @@ import type { Briefing } from '@/types/muse-market';
 
 // 앱마다 '3줄 해석', '다가오는 주요 일정 (KST)'처럼 소제목을 조금씩 다르게 보낸다.
 const sections = {
-  analysis: /^(?:(?:시장 )?(?:\d+줄 )?해석|강세·약세 섹터)(?=$|[:\s(])/,
+  analysis: /^(?:(?:(?:시장|시황)\s*)?(?:\d+\s*줄\s*)?해석|섹터\s*(?:해석|전망)|(?:예상\s*)?(?:주목(?:할)?|(?:강세|약세)(?:\s*[·ㆍ・/&,]\s*(?:강세|약세))?)\s*(?:예상\s*)?섹터)(?=$|[:\s(·&/])/,
   news: /^(?:주요 뉴스|주요 헤드라인|새 뉴스)(?=$|[:\s(])/,
   events: /^다가오는 (?:\S+ )?일정(?=$|[:\s(])/,
   indicators: /^(?:주요|핵심) 지표(?=$|[:\s(])/,
@@ -18,8 +18,58 @@ function clean(text: string) {
   return text.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\*\*/g, '').trim();
 }
 
+// '주목 섹터 관련 뉴스'처럼 해석 이름으로 시작해도 뉴스·일정을 모은 소제목은 해석이 아니다.
+function isListing(title: string) {
+  return sections.analysis.test(title) && /^[^:(]*(?:뉴스|헤드라인|속보|일정)/.test(title);
+}
+
 function sectionOf(title: string): Section | undefined {
+  if (isListing(title)) return undefined;
   return (Object.keys(sections) as Section[]).find(key => sections[key].test(title));
+}
+
+// '미국 12/28(월) 정규장 마감 · 나스닥 상승'처럼 날짜와 장 상황을 적은 소제목은 시장 해석의 제목으로 본다.
+// 점 표기는 '2.5%' 같은 소수와 헷갈리므로 eventDate가 인정하는 날짜이거나 요일이 붙은 것만 날짜로 본다.
+function isSessionTitle(title: string, day: string) {
+  return (eventDate(title, day).highlight || /(?<![\d.])\d{1,2}\.\s*\d{1,2}\s*\([월화수목금토일]\)/.test(title))
+    && /미국|뉴욕|한국|국내|증시|정규장|시장|코스피|코스닥|나스닥|(?:^|\s)장\s*마감/.test(title)
+    && /마감|개장|장중|장전/.test(title)
+    && !/뉴스|헤드라인|속보|일정|지표|특징주|공시|실적|청약/.test(title);
+}
+
+// 글머리 기호와 강조, 띄어쓰기, 끝 마침표만 다른 문장은 같은 문장으로 본다. 물음표와 느낌표는 뜻이 달라 구별한다.
+function sentences(line: string) {
+  return line.trim().replace(bullet, '').split(/(?<=[.!?])\s+/)
+    .map(s => s.replace(/[\s*]+/g, '').replace(/(?<!\.)\.$/, '')).filter(Boolean);
+}
+
+// 이미 보여 준 문장만으로 된 줄과, 아래에 본문이 없는 소제목을 뺀다. 표와 코드 블록은 그대로 둔다.
+function prune(lines: string[], shown = new Set<string>()) {
+  const result: string[] = [];
+  let titles: { level: number; line: string }[] = [];
+  let close: RegExp | undefined;
+  for (const line of lines) {
+    const level = close ? 0 : line.match(/^\s*(#{1,6})\s/)?.[1].length ?? 0;
+    if (level) {
+      titles = [...titles.filter(t => t.level < level), { level, line }];
+      continue;
+    }
+    if (close) {
+      if (close.test(line)) close = undefined;
+    } else {
+      close = closingFence(line);
+      if (!close && !line.includes('|')) {
+        const parts = sentences(line);
+        if (parts.length && parts.every(s => shown.has(s))) continue;
+      }
+    }
+    if (line.trim()) {
+      result.push(...titles.map(t => t.line));
+      titles = [];
+    }
+    result.push(line);
+  }
+  return result.some(line => line.trim()) ? result : [];
 }
 
 function split(item: Briefing) {
@@ -27,16 +77,23 @@ function split(item: Briefing) {
   let section: Section = 'other';
   let close: RegExp | undefined;
   let hiddenTable = false;
+  // 장 상황 소제목은 바로 아래에 본문이 있을 때만 남긴다.
+  let caption = '';
+  function push(line: string) {
+    if (caption) parts[section].push(caption);
+    caption = '';
+    parts[section].push(line);
+  }
   for (const raw of item.body_markdown.split(/\r?\n/)) {
     const line = raw.trim();
     if (close) {
-      parts[section].push(raw);
+      push(raw);
       if (close.test(raw)) close = undefined;
       continue;
     }
     close = closingFence(line);
     if (close) {
-      parts[section].push(raw);
+      push(raw);
       continue;
     }
     // 소제목 없이 표 머리글에만 지표 이름을 적은 표도 숨긴다.
@@ -49,24 +106,32 @@ function split(item: Briefing) {
       continue;
     }
     if (/^#{4,6}\s/.test(line)) {
-      parts[section].push(line);
+      push(line);
       continue;
     }
     const heading = line.match(/^#{1,3}\s+(.+)/);
     if (heading || /^\*\*.+\*\*$/.test(line)) {
       const title = clean(heading?.[1] ?? line).replace(/^\d+[.)]\s+/, '');
-      if (title === clean(item.title)) continue;
+      const repeated = title === clean(item.title);
+      if (heading && !sectionOf(title) && isSessionTitle(title, item.generated_at)) {
+        section = 'analysis';
+        caption = repeated ? '' : line;
+        continue;
+      }
+      if (repeated) continue;
       const known = sectionOf(title);
+      const listing = isListing(title);
+      if (known || heading || listing) caption = '';
       if (known) {
         section = known;
         continue;
       }
-      if (heading) section = 'other';
+      if (heading || listing) section = 'other';
     }
     if (section === 'indicators') {
       // 지표 표 밖의 설명은 기타에 남긴다.
       if (!line.includes('|')) parts.other.push(line);
-    } else parts[section].push(raw.trimEnd());
+    } else push(raw.trimEnd());
   }
   return parts;
 }
@@ -129,14 +194,18 @@ export function merge(items: Briefing[]) {
   const news: { title: string; href: string; summary: string; time: string; kind: Briefing['kind'] }[] = [];
   const titles = new Set<string>();
   const urls = new Set<string>();
-  const parsed = items.map(item => ({ item, parts: split(item) }));
+  const parsed = items.map(item => {
+    const parts = split(item);
+    return { item, parts: { ...parts, analysis: prune(parts.analysis) } };
+  });
   for (const { item, parts } of parsed) {
     if (parts.analysis.length) {
       analysis.push({ item, body: parts.analysis.join('\n'), open: !sources.has(item.source) });
       sources.add(item.source);
     }
-    // 본문이 모두 다른 구역으로 옮겨져 제목만 남은 기타는 표시하지 않는다.
-    if (parts.other.some(line => line.trim() && !/^#{1,6}\s/.test(line))) other.push({ item, body: parts.other.join('\n') });
+    // 같은 브리핑의 시장 해석에 이미 있는 문장과 제목만 남은 기타는 표시하지 않는다.
+    const rest = prune(parts.other, new Set(parts.analysis.flatMap(sentences)));
+    if (rest.length) other.push({ item, body: rest.join('\n') });
     for (const text of rows(parts.events)) {
       const date = eventDate(text, item.generated_at);
       const title = date.highlight ? text.replace(date.highlight.label, '').replace(eventTime, '') : text;

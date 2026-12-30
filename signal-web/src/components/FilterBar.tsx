@@ -13,12 +13,9 @@ function Select<T extends string>({ label, value, options, onChange }: {
   onChange: (value: T) => void;
 }) {
   return (
-    <label>
-      {label}
-      <select aria-label={label} value={value} onChange={event => onChange(event.target.value as T)}>
-        {options.map(o => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
-      </select>
-    </label>
+    <select aria-label={label} value={value} onChange={event => onChange(event.target.value as T)}>
+      {options.map(o => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
+    </select>
   );
 }
 

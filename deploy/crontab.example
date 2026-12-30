@@ -19,10 +19,9 @@ LOCK=/tmp/kospi-scanner.lock
 # 마감 체인 실패 시 cron 메일로 알림. 당일 복구 절차는 docs/deploy.md 참조.
 10 16 * * 1-5 cd "$APP_DIR" && flock "$LOCK" bash deploy/close.sh || { echo "마감 배치 실패: $LOG_DIR 로그 확인 및 당일 복구 필요" >&2; exit 1; }
 
-# Job C30 (장중 1h 신호): 30분 간격 collect(1h) → cli 페어링
-# flock -n: 이미 실행 중이면 skip (Job B14와 충돌 방지)
-# weights.yml 존재 시 후회값 자동 계산 (signals.json ranking.decision.max_regret)
-1,31 9-15 * * 1-5 cd $APP_DIR && flock -n $LOCK sh -c "$VENV_PYTHON scripts/collect.py --market ALL --cache-root .cache --timeframes 1h >> $LOG_DIR/collect_intraday.log 2>&1 && $VENV_PYTHON cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui >> $LOG_DIR/signals_intraday.log 2>&1"
+# 평일 08:01~15:31 스크리너 재생성 (judge_intraday.log). 기존 09시부터의 수집 줄을 대체한다.
+# 공용 잠금이 바쁘면 건너뛴다. 09시부터 build_judge.py 실행 후 수집 → 스캔한다.
+1,31 8-15 * * 1-5 cd "$APP_DIR" && flock -n "$LOCK" bash deploy/intraday.sh 1h
 
 # Job B14 (14:00 1D 포함 전체 갱신): 오늘 14:00 현재가를 1D close로 반영
 # smart-skip 없이 1D 강제 갱신. flock으로 C30(14:01)과 직렬화

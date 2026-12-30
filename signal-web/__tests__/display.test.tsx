@@ -83,6 +83,7 @@ it('홈은 홈 탭만 활성화하고 출처·자산·정렬 필터만 메뉴 �
   const menu = checkMenu('/');
   expect([...menu.parentElement!.querySelectorAll('select')].map(s => s.getAttribute('aria-label')))
     .toEqual(['출처', '자산', '정렬']);
+  expect(menu.parentElement!.querySelector('.filters label')).toBeNull();
   expect(menu.querySelector('select')).toBeNull();
 });
 

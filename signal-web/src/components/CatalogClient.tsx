@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
@@ -10,6 +10,7 @@ import { activeSignalCards, groupSignalCards, isHidden } from '@/lib/catalog';
 import { cardsForSource, compareCards, mergeCards, sortableKeys, type homeMuse, type homeScreen, type SortKey } from '@/lib/home-grid';
 import { formatKST, isStale, timestamp } from '@/lib/judge';
 import { isBatchStale } from '@/lib/judge-screen';
+import JudgeRefresh from './JudgeRefresh';
 import TopNav from './TopNav';
 import FilterBar, { type SourceFilter } from './FilterBar';
 import TickerCard from './TickerCard';
@@ -41,11 +42,6 @@ export default function CatalogClient({ signalsFailed, muse, screen, cards, mark
   const [sortBy, setSortBy] = useState<SortKey>('composite');
   const [aboutOpen, setAboutOpen] = useState(false);
   const onCloseAbout = useCallback(() => setAboutOpen(false), []);
-
-  useEffect(() => {
-    const id = setInterval(() => router.refresh(), 120_000);
-    return () => clearInterval(id);
-  }, []);
 
   // 손절·만료 신호 제외 — 당일 재진입 기회 없음.
   const unavailable = signalsFailed || scanFreshnessWarning;
@@ -90,6 +86,7 @@ export default function CatalogClient({ signalsFailed, muse, screen, cards, mark
 
   return (
     <div className="page-with-footer">
+      <JudgeRefresh />
       <TopNav
         scanFreshnessWarning={scanFreshnessWarning}
         marketIndices={marketIndices}

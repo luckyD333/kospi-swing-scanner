@@ -18,12 +18,13 @@ KOSPI 스윙 스캐너의 수집(collect) 및 전략 스캔(strategy scan)을 cr
 
 ```
 [장중]
+  Job H30 (1,31 8-15): build_judge.py → judge_screen.json
   Job C (*/2 9-14): collect_live.py → market_snapshot.json 현재가만 패치 (경량)
   Job D (1,31 9-15): collect.py (1m 포함) → cli.py → signals.json + market_snapshot.json 전체 재빌드
 
 [장 마감 후]
-  Job A (16:10): collect.py (1D 1W 1h) → cache 채우기
-  Job H: build_judge.py → judge_screen.json
+  Job H (16:10): build_judge.py → judge_screen.json
+  Job A: collect.py (1D 1W 1h) → cache 채우기
   Job B: cli.py --strategy all → signals.json
   Job P: paper_trade.py → paper_trading.json
 ```
@@ -53,8 +54,9 @@ LOCK=/tmp/kospi-scanner.lock
 # Job C: 장중 현재가 경량 갱신 (2분 주기, 09:00-14:58 KST)
 */2 9-14 * * 1-5 cd /opt/apps/kospi-scanner && .venv/bin/python scripts/collect_live.py >> /opt/apps/logs/kospi-scanner/live.log 2>&1
 
-# Job D: 장중 30분 주기 수집 + 신호 재스캔 (09:01-15:31 KST)
-1,31 9-15 * * 1-5 cd /opt/apps/kospi-scanner && .venv/bin/python scripts/collect.py --market ALL --cache-root .cache --timeframes 1D 1h 1m >> /opt/apps/logs/kospi-scanner/collect_intraday.log 2>&1 && .venv/bin/python cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui >> /opt/apps/logs/kospi-scanner/signals_intraday.log 2>&1
+# 평일 08:01~15:31 스크리너 재생성 (judge_intraday.log). 기존 09시부터의 수집 줄을 대체한다.
+# 공용 잠금이 바쁘면 건너뛴다. 09시부터 build_judge.py 실행 후 수집 → 스캔한다.
+1,31 8-15 * * 1-5 cd "$APP_DIR" && flock -n "$LOCK" bash deploy/intraday.sh 1D 1h 1m
 ```
 
 ### Job 실행 시간표
@@ -62,6 +64,7 @@ LOCK=/tmp/kospi-scanner.lock
 | Job | 스케줄 | 역할 |
 |-----|--------|------|
 | A | H 성공 직후 | 장 마감 후 전체 OHLCV 수집 (1D 1W 1h) |
+| H30 | 평일 08:01~15:31, 30분 간격 | 스크리너 재생성. 15:30 전 또는 marketStatus가 OPEN이면 미확정 당일봉 제외 |
 | H | 평일 16:10 | 판정 파일 생성 |
 | B | A 종료 직후 | 전체 전략 스캔 → signals.json |
 | P | H·B 성공 및 당일 판정 검증 후 | 8계좌 정산 → paper_trading.json |
@@ -236,8 +239,8 @@ Logrotate 설정 (선택):
 ### 운영 영향
 
 **매일 평일 수집-스캔 사이클 강제 필수:**
-- Job A (16:10): `collect.py` 실행
-- 수집 직후 같은 lock에서 build_judge → cli → paper_trade 순으로 실행
+- Job H (16:10): `build_judge.py` 실행
+- 판정 직후 같은 lock에서 collect → cli → paper_trade 순으로 실행
 
 **cron miss 시 다음날 전체 1D 신호 STALE 마킹:**
 - signal-api 응답 root `scan_freshness_warning: true` 반환

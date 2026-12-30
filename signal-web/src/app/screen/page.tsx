@@ -1,3 +1,4 @@
+import JudgeRefresh from '@/components/JudgeRefresh';
 import MenuRow from '@/components/MenuRow';
 import fetchMarketNav from '@/components/MarketNav';
 import { fetchJudgeScreen } from '@/lib/api';
@@ -10,6 +11,7 @@ export default async function ScreenPage() {
   ]);
   return (
     <>
+      <JudgeRefresh />
       {nav}
       <MenuRow current="/screen" />
       <JudgeScreen data={data} now={Date.now()} />
