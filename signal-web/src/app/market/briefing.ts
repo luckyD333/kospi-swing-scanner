@@ -137,6 +137,8 @@ function split(item: Briefing) {
 }
 
 const eventTime = /(오전|오후)?\s*\b([01]?\d|2[0-3])(?::([0-5]\d)|시(?:\s*([0-5]?\d)분)?)/;
+// 날짜 바로 뒤의 기간 기호와 숫자. 그 숫자가 시각이면 기간이 아니다.
+const rangeEnd = /^\s*(?:\([월화수목금토일]\))?\s*[~∼–-]\s*(?!(?:[01]?\d|2[0-3])(?::[0-5]\d|시))\d/;
 function eventDate(text: string, day: string) {
   const base = Date.parse(day.slice(0, 10));
   const year = Number(day.slice(0, 4));
@@ -255,7 +257,10 @@ export function groupEvents(events: ReturnType<typeof merge>['events'], now = Da
   const groups = new Map<number, { label: string; today: boolean; items: string[] }>();
   for (const { text, day, highlight } of events) {
     let title = text.replaceAll('**', '');
-    if (highlight && title.startsWith(highlight.label)) title = title.slice(highlight.label.length);
+    // 기간은 시작 날짜를 떼면 뜻이 깨지므로 원문을 남긴다.
+    if (highlight && title.startsWith(highlight.label) && !rangeEnd.test(title.slice(highlight.label.length))) {
+      title = title.slice(highlight.label.length);
+    }
     title = title.replace(/^\s*\([월화수목금토일]\)/, '')
       .replace(new RegExp('(' + eventTime.source + ')\\s*:'), '$1')
       .replace(/^[\s:·]+/, '');

@@ -220,3 +220,16 @@ it('다음 날 종일 일정이 앞에 적혀도 23시 59분의 날짜가 먼저
   const { events } = merge([briefing('A', '15:27', '- 12/31 개장\n- 12/30 23:59 마감')]);
   expect(groupEvents(events).map(g => g.label)).toEqual(['12/30 수', '12/31 목']);
 });
+
+it.each(['12/30~12/31 FOMC 회의', '1/26~27 FOMC 회의', '1/26(화)~27(수) FOMC 회의', '1/26 - 1/27 FOMC 회의'])(
+  '기간 일정 "%s"은 첫 날짜 묶음에 원문 그대로 보여 준다', text => {
+    const { events } = merge([briefing('A', '15:27', '- ' + text)]);
+    expect(groupEvents(events).map(g => [g.label, g.items]))
+      .toEqual([[text.startsWith('12/30') ? '12/30 수' : '1/26 화', [text]]]);
+  });
+
+it.each(['12/30 - 정규장 폐장', '12/30 - 15:30 폐장', '12/30 - 15시 폐장'])(
+  '기간이 아닌 "%s"은 제목에서 날짜를 뺀다', text => {
+    const { events } = merge([briefing('A', '15:27', '- ' + text)]);
+    expect(groupEvents(events)[0].items).toEqual([text.slice('12/30 '.length)]);
+  });
