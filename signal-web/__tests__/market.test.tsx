@@ -102,7 +102,7 @@ it('가장 최근 날짜와 삭제된 원문을 구분한다', async () => {
   expect(html).toContain('aria-current="date">2026-12-28');
   expect(html).toContain('이전 본문');
   expect(await page(Response.json({ status: 'empty', history: [], selected: null }), 'deleted'))
-    .toMatch(/선택한 브리핑을 찾을 수 없습니다.*30일.*삭제/);
+    .toMatch(/선택한 브리핑을 찾을 수 없습니다.*오늘 시황만 보관합니다/);
 });
 
 it('12/29 장전 해석 4개와 뉴스 8개, 일정 10개만 합치고 원문을 보존한다', async () => {

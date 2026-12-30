@@ -65,3 +65,19 @@ async def test_returns_503_when_malformed(screen_path: Path, content: bytes) -> 
     assert response.json() == {"error": "judge_screen_malformed"}
     assert response.headers["cache-control"] == "no-cache"
     assert screen_path.read_bytes() == content
+
+
+async def test_revalidate_snapshot(screen_path: Path) -> None:
+    screen_path.write_text(json.dumps(BODY))
+    tag = (await _get()).headers["etag"]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        headers = {"If-None-Match": tag}
+        same = await client.get("/api/judge-screen", headers=headers)
+        assert same.status_code == 304 and same.content == b""
+        replacement = screen_path.with_suffix(".tmp")
+        replacement.write_text(json.dumps({**BODY, "stocks": []}))
+        replacement.replace(screen_path)
+        updated = await client.get("/api/judge-screen", headers=headers)
+        assert updated.headers["etag"] != tag and updated.json()["stocks"] == []
+        screen_path.write_text("invalid")
+        assert (await client.get("/api/judge-screen", headers=headers)).status_code == 503

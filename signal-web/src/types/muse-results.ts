@@ -58,3 +58,10 @@ export interface MuseResultsResponse {
   latest: (MuseSummary<MusePick> & { schema_version: string; source: string; discussion?: DiscussionTurn[] }) | null;
   history: MuseSummary[];
 }
+
+export interface MusePreview {
+  latest: {
+    generated_at: string;
+    picks: Pick<MusePick, 'code' | 'name' | 'price' | 'pct_change' | 'entry' | 'stop' | 'target' | 'score' | 'stage' | 'rank'>[];
+  } | null;
+}

@@ -21,7 +21,7 @@ async def client(tmp_path, monkeypatch):
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
-            return cls(2025, 1, 2, 9, tzinfo=tz)
+            return cls(2025, 1, 1, 12, tzinfo=tz)
 
     monkeypatch.setattr("app.api.muse_market.datetime", Clock)
     monkeypatch.setenv("MUSE_DATA_DIR", str(tmp_path))
@@ -127,7 +127,8 @@ async def test_history_limit_and_window(client):
             },
         )
         assert response.json()["duplicate_news"] == []
-    old = await client.post(URL, json=PAYLOAD | {"generated_at": "2024-12-03T08:59:59+09:00"})
+    old = await client.post(URL, json=PAYLOAD | {"generated_at": "2024-12-31T23:59:59+09:00"})
+    assert old.status_code == 200
     assert old.json()["status"] == "outside_history"
     history = (await client.get(URL)).json()["history"]
     assert [row["title"] for row in history] == [str(i) for i in range(100, -1, -1)]
@@ -160,15 +161,96 @@ async def test_date_and_expiration(client, tmp_path):
     first = (await client.post(URL, json=PAYLOAD)).json()
     path = tmp_path / "muse_market.json"
     stored = json.loads(path.read_text())
-    stored["history"][0]["generated_at"] = "2024-12-02T09:00:00+09:00"
+    stored["history"][0]["generated_at"] = YESTERDAY
     path.write_text(json.dumps(stored))
     await client.post(URL, json=PAYLOAD)
     assert len(json.loads(path.read_text())["history"]) == 1
     assert (await client.get(URL, params={"id": first["id"]})).json()["selected"] is None
-    await client.post(URL, json=PAYLOAD | {"generated_at": "2024-12-03T09:00:00+09:00"})
-    for date, day in [("latest", "2025-01-01"), ("2024-12-03", "2024-12-03")]:
+    await client.post(URL, json=PAYLOAD | {"generated_at": YESTERDAY})
+    for date, count in [("latest", 1), ("2025-01-01", 1), ("2024-12-31", 0)]:
         data = (await client.get(URL, params={"date": date})).json()
-        assert len(data["history"]) == 2
-        [row] = data["briefings"]
-        assert row["generated_at"].startswith(day)
-        assert row["body_markdown"] == PAYLOAD["body_markdown"]
+        assert len(data["history"]) == 1
+        assert [row["body_markdown"] for row in data["briefings"]] == [PAYLOAD["body_markdown"]] * count
+
+
+YESTERDAY = "2024-12-31T23:59:59.999999+09:00"
+
+
+def _stored(generated_at, title):
+    return PAYLOAD | {
+        "generated_at": generated_at, "title": title, "id": title,
+        "received_at": generated_at, "duplicate_news": [],
+    }
+
+
+def _write(path, *rows):
+    path.write_text(json.dumps({"history": [_stored(*row) for row in rows]}))
+
+
+def _titles(path):
+    return [row["title"] for row in json.loads(path.read_text())["history"]]
+
+
+async def test_only_yesterday_is_empty(client, tmp_path):
+    """오늘 것이 없으면 어제 것으로 대신하지 않으며, 조회만으로도 파일이 정리된다."""
+    path = tmp_path / "muse_market.json"
+    _write(path, (YESTERDAY, "어제"))
+    data = (await client.get(URL, params={"date": "latest", "id": "어제"})).json()
+    assert data == {
+        "status": "empty", "latest": None, "history": [], "briefings": [], "selected": None,
+    }
+    assert _titles(path) == []
+
+
+async def test_get_purges_past_and_keeps_today(client, tmp_path):
+    path = tmp_path / "muse_market.json"
+    _write(path, ("2025-01-01T00:00:00+09:00", "오늘"), (YESTERDAY, "어제"))
+    data = (await client.get(URL)).json()
+    assert data["latest"]["title"] == "오늘"
+    assert [row["title"] for row in data["history"]] == ["오늘"]
+    assert _titles(path) == ["오늘"]
+
+
+async def test_ignored_post_still_purges(client, tmp_path):
+    path = tmp_path / "muse_market.json"
+    _write(path, ("2025-01-01T00:00:00+09:00", "오늘"), (YESTERDAY, "어제"))
+    response = await client.post(URL, json=PAYLOAD | {"generated_at": YESTERDAY, "title": "늦은 전송"})
+    assert response.status_code == 200
+    assert (response.json()["status"], response.json()["history_count"]) == ("outside_history", 1)
+    assert _titles(path) == ["오늘"]
+
+
+async def test_get_survives_purge_failure(client, tmp_path, monkeypatch):
+    """파일을 정리하지 못해도 조회는 성공하고 어제 것은 노출하지 않는다."""
+    path = tmp_path / "muse_market.json"
+    _write(path, (YESTERDAY, "어제"))
+
+    def fail(*_args):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr("app.api.muse_results.os.replace", fail)
+    response = await client.get(URL)
+    assert response.status_code == 200
+    assert response.json()["status"] == "empty"
+    assert _titles(path) == ["어제"]
+
+
+async def test_tomorrow_within_tolerance_is_hidden_until_midnight(client, tmp_path, monkeypatch):
+    """허용 오차 안의 내일 날짜는 보관하되 자정이 지난 뒤에 노출한다."""
+    now = [datetime(2025, 1, 1, 23, 58)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now[0].replace(tzinfo=tz)
+
+    monkeypatch.setattr("app.api.muse_market.datetime", Clock)
+    await client.post(URL, json=PAYLOAD | {"title": "오늘"})
+    response = await client.post(
+        URL, json=PAYLOAD | {"generated_at": "2025-01-02T00:01:00+09:00", "title": "내일"}
+    )
+    assert response.json()["status"] == "stored"
+    assert (await client.get(URL)).json()["latest"]["title"] == "오늘"
+    now[0] = datetime(2025, 1, 2, 0, 2)
+    assert (await client.get(URL)).json()["latest"]["title"] == "내일"
+    assert _titles(tmp_path / "muse_market.json") == ["내일"]

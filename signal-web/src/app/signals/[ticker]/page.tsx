@@ -4,7 +4,7 @@ import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
 import { activeSignalCards, confirmedSignals, groupSignalCards, isHidden } from '@/lib/catalog';
 import { naverFinanceUrl } from '@/lib/external-links';
 import { orderedCandidates, readHomeCandidates } from '@/lib/home-candidates';
-import { directionOf, SCREEN_MIN_SCORE } from '@/lib/home-grid';
+import { directionOf } from '@/lib/home-grid';
 import { formatChange, formatKST } from '@/lib/judge';
 import { judgmentFor } from '@/lib/plan-judgments';
 import DetailClient, { type DetailSource } from '@/components/DetailClient';
@@ -38,8 +38,6 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   const candidates = confirmed && readHomeCandidates(screen, confirmed);
   const candidate = candidates ? orderedCandidates(candidates).find(c => same(c.stock.code)) : undefined;
 
-  // 홈·후보와 같은 기준으로 선정된 출처만 보여 준다.
-  const screenSelected = Boolean(stock && ((stock.score ?? 0) >= SCREEN_MIN_SCORE || candidate));
   // 전략 목록을 조회하지 못하면 만료 여부를 확인할 수 없으므로 선정된 것으로 보지 않는다.
   // 상세 API의 점수순 matches 대신 목록과 같은 순위의 유효한 전략을 먼저 놓는다.
   const cards = context && confirmed?.some(same)
@@ -55,12 +53,11 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
     m.strategy.id === representative?.strategyId && m.strategy.timeframe === representative.timeframe;
   matches.sort((a, b) => Number(primary(b)) - Number(primary(a)));
   const showStrategy = matches.length > 0;
-  const showScreen = screenSelected || (!signal && !pick);
 
   const sources: DetailSource[] = [];
   if (showStrategy && context) sources.push({ id: 'source-strategy', label: '전략 신호' });
   if (pick) sources.push({ id: 'source-ai', label: 'AI 추천' });
-  if (stock && showScreen) sources.push({ id: 'source-screen', label: '스크리너' });
+  if (stock) sources.push({ id: 'source-screen', label: '스크리너' });
 
   const notices: string[] = [];
   if (signal === undefined) {
@@ -78,7 +75,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   // 숨긴 전략의 가격과 지표는 쓰지 않고, 화면에 표시하는 출처의 가격을 쓴다.
   const quotes = [
     ...(pick ? [{ label: 'AI 추천', at: muse!.latest!.generated_at, item: pick }] : []),
-    ...(stock && showScreen ? [{ label: '스크리너', at: screen!.generated_at, item: stock }] : []),
+    ...(stock ? [{ label: '스크리너', at: screen!.generated_at, item: stock }] : []),
   ];
   const quote = showStrategy ? undefined : quotes.find(q => q.item.price != null) ?? quotes[0];
   const detail = adaptDetailV2(quote ? {
@@ -119,7 +116,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
     >
       {pick && <AiSection pick={pick} discussion={muse!.latest!.discussion}
         generatedAt={muse!.latest!.generated_at} now={now} />}
-      {stock && showScreen && <ScreenSection stock={stock} candidate={candidate} data={screen!} now={now}
+      {stock && <ScreenSection stock={stock} candidate={candidate} data={screen!} now={now}
         judgment={judgmentFor(judgments, stock)} />}
     </DetailClient>
   );

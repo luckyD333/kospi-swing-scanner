@@ -3,6 +3,7 @@ from __future__ import annotations
 import fcntl
 import hmac
 import json
+import logging
 import os
 import tempfile
 import threading
@@ -20,7 +21,7 @@ from fastapi.routing import APIRoute
 from ..models.muse import KST, MuseResultsFile, MuseResultsPayload
 from ..public_text import forbidden
 
-_MAX_HISTORY = 50
+logger = logging.getLogger(__name__)
 _MAX_BODY_BYTES = 256 * 1024
 _NO_CACHE = {"Cache-Control": "no-cache"}
 _write_lock = threading.Lock()
@@ -143,17 +144,27 @@ def _write_atomic(path: Path, body: dict[str, Any]) -> None:
         raise
 
 
-def _summarize(entry: dict[str, Any]) -> dict[str, Any]:
-    return {
-        **({"edition": entry["edition"]} if entry.get("edition") else {}),
-        "generated_at": entry["generated_at"],
-        "received_at": entry["received_at"],
-        "market_summary": entry["market_summary"],
-        "picks": [
-            {key: pick[key] for key in ("rank", "code", "name", "price")}
-            for pick in entry["picks"]
-        ],
-    }
+def _retain(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """최신순 이력에서 최신본과 최신 마감본만 남긴다(같은 건이면 1건).
+
+    마감본은 scripts/paper_trade.py 가 이 파일에서 직접 읽어 당일 주문을 만들므로,
+    이후 장중본이 도착해도 남겨야 한다.
+    """
+    close = next((i for i, row in enumerate(history) if row.get("edition") == "close"), 0)
+    return [row for i, row in enumerate(history) if i in (0, close)]
+
+
+def _purge_past(path: Path) -> None:
+    """지난 추천을 파일에서도 지운다. 실패해도 응답에는 최신본만 나가므로 조회를 막지 않는다."""
+    try:
+        with _exclusive_write(path.parent):
+            # 잠금을 기다리는 동안 새 추천이 저장됐을 수 있어 다시 읽는다.
+            history = _load_history(path)
+            kept = _retain(history)
+            if len(kept) < len(history):
+                _write_atomic(path, {"history": kept})
+    except (OSError, MuseResultsMalformedError):
+        logger.warning("지난 추천 정리 실패", exc_info=True)
 
 
 def _malformed_response() -> JSONResponse:
@@ -192,7 +203,7 @@ def _stock_codes(payload: MuseResultsPayload) -> set[str] | None:
 # 파일 I/O 와 잠금 대기가 event loop 를 막지 않도록 sync 함수로 두어 threadpool 에서 실행한다.
 @router.post("/muse-results", status_code=201)
 def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
-    """Muse 최종 추천 리스트를 검증해 생성 시각순으로 저장한다."""
+    """Muse 최종 추천 리스트를 검증해 최신본과 최신 마감본만 저장한다."""
     if datetime.fromisoformat(payload.generated_at) > datetime.now(KST) + timedelta(minutes=5):
         return JSONResponse(status_code=422, content={"error": "generated_at_in_future"})
     if forbidden(payload.model_dump()):
@@ -201,9 +212,13 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
     path.parent.mkdir(parents=True, exist_ok=True)
     with _exclusive_write(path.parent):
         try:
-            history = _load_history(path)
+            stored = _load_history(path)
         except MuseResultsMalformedError:
             return _malformed_response()
+        history = _retain(stored)
+        if len(history) < len(stored):
+            # 아래에서 중복이나 검증 실패로 끝나도 지난 추천은 정리한다.
+            _write_atomic(path, {"history": history})
         existing = next((row for row in history if row["source"] == payload.source
                          and row["generated_at"] == payload.generated_at), None)
         if existing:
@@ -217,15 +232,19 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
         if any(p.code.upper() not in codes for p in payload.picks):
             return JSONResponse(status_code=422, content={"error": "outside_stock_universe"})
         received_at = datetime.now(KST).isoformat()
-        history.insert(0, {**_dump_result(payload), "received_at": received_at})
-        history.sort(key=lambda entry: datetime.fromisoformat(entry["generated_at"]), reverse=True)
-        del history[_MAX_HISTORY:]
-        _write_atomic(path, {"history": history})
+        entry = {**_dump_result(payload), "received_at": received_at}
+        history.insert(0, entry)
+        history.sort(key=lambda row: datetime.fromisoformat(row["generated_at"]), reverse=True)
+        history = _retain(history)
+        # 늦게 도착한 지난 추천은 저장하지 않고 시황 API 와 같은 상태값으로 알린다.
+        accepted = any(row is entry for row in history)
+        if accepted:
+            _write_atomic(path, {"history": history})
 
     return JSONResponse(
         status_code=201,
         content={
-            "status": "stored",
+            "status": "stored" if accepted else "outside_history",
             "generated_at": payload.generated_at,
             "received_at": received_at,
             "history_count": len(history),
@@ -234,17 +253,29 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
 
 
 @router.get("/muse-results")
-def get_muse_results() -> JSONResponse:
-    """최신 추천 리스트 전체와 지난 리스트 요약을 반환한다."""
+def get_muse_results(view: str = "full") -> JSONResponse:
+    """최신 추천 리스트만 반환한다. history 는 하위호환용 빈 배열이다."""
+    path = _results_path()
     try:
-        history = _load_history(_results_path())
+        history = _load_history(path)
     except MuseResultsMalformedError:
         return _malformed_response()
+    if len(_retain(history)) < len(history):
+        _purge_past(path)
+    latest = history[0] if history else None
+    if latest and view in ("home", "timestamp"):
+        # 홈 카드와 스크리너 시각 비교에는 회의 전문·투표 내역이 필요 없다.
+        fields = ("code", "name", "price", "pct_change", "entry", "stop", "target", "score", "stage", "rank")
+        picks = latest["picks"] if view == "home" else []
+        latest = {
+            "generated_at": latest["generated_at"],
+            "picks": [{key: pick[key] for key in fields if key in pick} for pick in picks],
+        }
     return JSONResponse(
         content={
             "status": "ok" if history else "empty",
-            "latest": history[0] if history else None,
-            "history": [_summarize(entry) for entry in history],
+            "latest": latest,
+            "history": [],
         },
         headers=_NO_CACHE,
     )

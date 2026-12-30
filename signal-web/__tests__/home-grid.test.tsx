@@ -27,7 +27,7 @@ const picks = Array.from({ length: 11 }, (_, i) => ({
 
 function mockData(failure = '', empty = false, noSignals = false, aiScore: number | null = 82) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    const key = url.split('/').pop();
+    const key = new URL(url).pathname.split('/').pop();
     if (failure === key) throw new Error('조회 실패');
     if (key === 'signals') return Response.json({
       signals: noSignals ? [] : [{ ticker: 'Ab1', name: '신호주식', productType: 'STOCK', signalComponents: [], strategyId: 'R1', strategyLabel: '전략', timeframe: '1d' }],
@@ -184,21 +184,30 @@ it('스크리너 목표가에만 추정 표시를 붙이고 두 출처의 현재
   expect(rows[10]).toContain('>10,000<');
 });
 
-it('매매가 차단된 스크리너 계획에만 차단 배지를 붙인다', () => {
+it('차단된 계획을 제외하고 허용 및 이전 계획을 유지한다', () => {
   const plan = { ...example.stocks[0].plan, block_reasons: [] };
   const screen = homeScreen({ ...example, stocks: [
-    { ...stock('차단', 90), plan: { ...plan, trade_allowed: false } }, { ...stock('허용', 80), plan: { ...plan, trade_allowed: true } },
+    { ...stock('차단', 90), exclusions: ['악재 공시'], plan: { ...plan, trade_allowed: false } }, { ...stock('허용', 80), plan: { ...plan, trade_allowed: true } },
     stock('이전', 75),
   ] } as unknown as JudgeScreenResponse);
   const rows = renderToStaticMarkup(<CatalogClient cards={[]} screen={screen} marketIndices={{}} generatedAtDisplay="" />)
     .split('class="ticker-card"').slice(1);
-  expect(rows.map(row => row.includes('매매 차단'))).toEqual([true, false, false]);
+  expect(rows).toHaveLength(2);
+  expect(rows.join('')).not.toContain('차단');
+  const muse = homeMuse({ latest: { picks: [{ ...picks[10], code: '차단' }] } } as unknown as MuseResultsResponse);
+  const merged = mergeCards([], muse, screen);
+  expect(merged.find(c => c.ticker === '차단')?.sources).toEqual(['AI 추천']);
+  expect(cardsForSource(merged, 'AI 추천')[0].excluded).toBe(true);
+  const strategy = mergeCards([{ ticker: '차단' } as CardProps], null, screen);
+  expect(strategy[0]).toMatchObject({ sources: ['전략 신호'], excluded: true });
+  expect(cardsForSource(merged, '스크리너').map(c => c.ticker)).toEqual(['허용', '이전']);
 });
 
-it.each([null, 42, 82])('중복 카드는 AI 점수 %s에 스크리너 점수를 섞지 않고 대표 출처와 시각을 밝힌다', async score => {
+it.each([null, 42, 82])('중복 카드는 AI 점수 %s에 스크리너 점수를 섞지 않고 하단 문구를 생략한다', async score => {
   mockData('', false, true, score);
   const row = renderToStaticMarkup(await Page()).split('class="ticker-card"')[1];
-  expect(row).toMatch(new RegExp(`스크리너.*추천종목1.*12,000.*>${score ?? '—'}<.*상승.*표시 기준: AI 추천 · 2026-12-28 14:30 KST`));
+  expect(row).toMatch(new RegExp(`스크리너.*추천종목1.*12,000.*>${score ?? '—'}<.*상승`));
+  expect(row).not.toContain('표시 기준');
   expect(row).not.toContain('>70<');
 });
 

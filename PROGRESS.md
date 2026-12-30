@@ -1,5 +1,16 @@
 # PROGRESS
 
+## v14 로딩 개선 전후 (로컬 측정)
+
+| 항목 | 개선 전 | 개선 후 |
+| --- | ---: | ---: |
+| judge-screen 재조회 응답 본문 | 993,473B | 0B (304) |
+| judge-screen 재조회 시간 | 21.64ms | 0.73ms |
+| muse-results 홈용 | 113,173B | 1,694B |
+| muse-results 시각용 | 113,173B | 93B |
+| First Load JS 홈 | 126kB | 123kB |
+| First Load JS 상세 | 125kB | 122kB |
+
 ## 끝난 단계
 - 2026-12-28: 저장소 클론(~/workspace/apps/kospi-swing-scanner), 구조 확인. 서버 sigbora.com 응답 확인(/api/health ok, signals 2026-12-28 16:41 생성분).
 - 2026-12-28: TASK.md 요구사항·설계 재작성(유니버스 500∩500, 규칙+LLM 논의, 전송 API). 승인 대기.

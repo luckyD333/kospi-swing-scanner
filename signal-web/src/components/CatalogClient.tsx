@@ -15,7 +15,7 @@ import TopNav from './TopNav';
 import FilterBar, { type SourceFilter } from './FilterBar';
 import TickerCard from './TickerCard';
 import Footer from './Footer';
-import AboutOverlay from './AboutOverlay';
+import AboutOverlay from './LazyAboutOverlay';
 import styles from './Catalog.module.css';
 
 interface Props {

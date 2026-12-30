@@ -41,26 +41,27 @@
 ```
 
 생성 시각 내림차순으로 정렬하며 동률이면 나중에 수신한 건이 앞선다.
-생성 시각이 수신 시각보다 30일 넘게 오래된 경우에는 `status=outside_history`로 응답하며 해당 ID는 이력에 남지 않는다.
+생성 시각이 오늘(KST) 이전 날짜이면 저장하지 않고 `status=outside_history`로 응답하며 해당 ID는 이력에 남지 않는다. 보관 범위를 벗어난 전송은 원래 200으로 응답했으므로 상태 코드는 그대로다.
 
 ### 중복 판정
 
 두 앱이 같은 뉴스를 번갈아 전송할 수 있어 source와 kind를 구분하지 않는다.
-저장 직전 최신 20건의 news_items에서 URL 또는 제목 하나라도 일치하면 이번 요청의 해당 객체를
+저장 직전 오늘(KST) 항목 중 최신 20건의 news_items에서 URL 또는 제목 하나라도 일치하면 이번 요청의 해당 객체를
 입력 순서대로 duplicate_news에 기록한다. 두 조건이 모두 맞아도 입력 항목당 한 번만 기록한다.
 양끝 공백만 제거해 비교하며 대소문자와 URL 쿼리는 유지한다. 같은 요청 안의 항목끼리는 비교하지 않는다.
 오탐으로 내용이 사라지지 않도록 본문과 news_items는 보존하고 전송마다 새 ID를 부여한다.
 
 ## GET /api/muse-market
 
-`?date=YYYY-MM-DD`는 KST 해당 날짜, `?date=latest`는 보관 중인 가장 최근 날짜의 전체 객체를 최신순으로 `briefings` 배열에 추가한다. 해당 날짜에 자료가 없으면 빈 배열이다. latest와 history는 전체 보관 기간 기준이다.
+오늘(KST) 시황만 반환한다. 오늘 자료가 없으면 지난 자료로 대신하지 않고 `status=empty`다.
+`?date=latest` 또는 오늘 날짜(`?date=YYYY-MM-DD`)는 오늘의 전체 객체를 최신순으로 `briefings` 배열에 추가한다. 다른 날짜는 항상 빈 배열이다.
 
 인증 없이 조회한다. 모든 조회 응답에 `Cache-Control: no-cache`를 설정한다.
 선택적으로 `?id=<브리핑 ID>`를 지정하면 200 응답에 `selected`가 추가된다. 보관 중인 항목이면 latest와 같은 형식의 전체 객체를, 없으면 null을 반환한다. latest는 항상 최신 항목을 가리킨다.
 
 - 200에서 `status=ok`이면 latest는 요청 필드에 id, received_at, duplicate_news를 추가한 최신 항목이다.
   history는 최신 항목을 포함하며 각 항목의 id, generated_at, received_at, source, kind, title을 반환한다.
-- 파일이 없거나 이력이 비어 있으면 200과 `{"status":"empty","latest":null,"history":[]}`를 반환한다.
+- 파일이 없거나 오늘 항목이 없으면 200과 `{"status":"empty","latest":null,"history":[]}`를 반환한다.
 - 읽기 실패 또는 구조 손상이 있으면 503과 `{"error":"muse_market_malformed"}`를 반환한다.
 
 ## 저장 위치
@@ -78,5 +79,5 @@ flush 및 fsync한 뒤 os.replace로 원자적으로 교체한다.
 일정은 한 줄에 하나씩 KST로 적고 연도가 바뀌면 연도도 쓴다(예시 `- 2027/01/02 15:30 행사`).
 기존 형식도 수신하며 핵심 지표 표를 포함한 원문은 보존한다.
 
-`generated_at` 기준 최근 30일 전송분을 건수 제한 없이 조회할 수 있다.
-30일을 초과한 전송은 `outside_history`로 저장하지 않으며 기존 만료분은 새 브리핑 저장 시 파일에서 삭제한다.
+`generated_at` 기준 오늘(KST) 전송분만 건수 제한 없이 조회할 수 있다.
+지난 날짜 전송은 `outside_history`로 저장하지 않으며 기존 지난 항목은 다음 조회나 전송 때 파일에서 삭제한다.

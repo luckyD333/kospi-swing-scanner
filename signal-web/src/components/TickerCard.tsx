@@ -3,12 +3,11 @@
 import React from 'react';
 import type { GridCard } from '@/lib/home-grid';
 import { HOLDING_GUIDE_ENABLED } from '@/lib/adapt';
-import { confirmationLabel, productTypeLabel, timeframeLabel } from '@/lib/labels';
+import { confirmationLabel, productTypeLabel } from '@/lib/labels';
 import { confirmationColor, signalStatusBadge } from '@/lib/signal-colors';
 import { formatTickerState } from '@/lib/ticker-state';
 import { buildCheckItem, buildReasonItem } from '@/lib/card-display';
 import CardShell, { MetricRow, type Badge } from './CardShell';
-import styles from './Card.module.css';
 
 const fmtNum = (v: number | null): string =>
   v == null ? '—' : v.toLocaleString('ko-KR');
@@ -30,11 +29,10 @@ function expiryText(signalDate: string | null) {
 }
 
 function SignalBody({ card }: { card: GridCard }) {
-  const { currentPrice, stop, target1, timeframe, strategyLabel, allStrategyTags, confirmationLevel,
+  const { currentPrice, stop, target1, timeframe, strategyLabel, confirmationLevel,
     recommendedHoldingBars, holdingConfidence, holdingStatus } = card;
   const isIntraday = timeframe === '1h';
   const tickerState = formatTickerState(card.rsi, card.perTickerRegime, card.atrBucket);
-  const tags = allStrategyTags?.length ? allStrategyTags : [{ label: strategyLabel, timeframe }];
 
   return (
     <>
@@ -62,9 +60,6 @@ function SignalBody({ card }: { card: GridCard }) {
         { label: '잠재력 점수', value: fmtScore(card.decisionScore) },
         { label: '기회 점수', value: fmtScore(card.decisionRegretScore) },
       ]} />
-      <p className={styles.note}>
-        {[...new Set([...tags.map(t => t.label), ...tags.map(t => timeframeLabel(t.timeframe))])].join(' · ')}
-      </p>
     </>
   );
 }
@@ -75,7 +70,6 @@ export default React.memo(function TickerCard({ card, index }: { card: GridCard;
   const status = signalStatusBadge(signalStatus);
   const badges: Badge[] = (card.sources ?? []).map(label => ({ label }));
   if (card.excluded) badges.push({ label: '스크리너 제외 사유 있음', tone: 'var(--quality-warn)' });
-  if (card.tradeBlocked) badges.push({ label: '매매 차단 · 계획 참고용', tone: 'var(--quality-warn)' });
   if (status) badges.push({ label: status.label, tone: status.color });
   if (signalFreshness?.plan_expired) badges.push({ label: '신호 만료', tone: 'var(--quality-warn)' });
 
@@ -106,9 +100,6 @@ export default React.memo(function TickerCard({ card, index }: { card: GridCard;
             : { label: '판정', value: card.strategyLabel },
         ]} />
       ) : <SignalBody card={card} />}
-      {(card.sources?.length ?? 0) > 1 && (
-        <p className={styles.note}>표시 기준: {[source, card.sourceTime].filter(Boolean).join(' · ')}</p>
-      )}
     </CardShell>
   );
 });

@@ -59,34 +59,36 @@ export default function CardShell({
       opacity: visible ? (dimmed ? 0.55 : 1) : 0,
       transform: visible ? 'none' : 'translateY(16px)',
     }}>
-      {badges.length > 0 && (
-        <div className={styles.badges}>
-          {badges.map(({ label, tone }) => (
-            <span key={label} style={tone ? { color: tone } : undefined}>{label}</span>
-          ))}
+      <div className={styles.heading}>
+        {badges.length > 0 && (
+          <div className={styles.badges}>
+            {badges.map(({ label, tone }) => (
+              <span key={label} style={tone ? { color: tone } : undefined}>{label}</span>
+            ))}
+          </div>
+        )}
+
+        {/* 링크 영역이 카드 전체를 덮는다. 외부 서비스 아이콘만 그 위에 둔다. */}
+        <Link href={`/signals/${encodeURIComponent(ticker)}`} prefetch={false} className={styles.name}
+          style={name.length > 12 ? { fontSize: Math.max(18, Math.round(27 * 12 / name.length)) } : undefined}>
+          {name}
+        </Link>
+
+        <div className={styles.code}>
+          <span>{ticker}</span>
+          {productLabel && <span>{productLabel}</span>}
+          <span className={styles.external}>
+            <NaverIconLink ticker={ticker} name={name} />
+            <TradingViewIconLink ticker={ticker} name={name} />
+          </span>
         </div>
-      )}
 
-      {/* 링크 영역이 카드 전체를 덮는다. 외부 서비스 아이콘만 그 위에 둔다. */}
-      <Link href={`/signals/${encodeURIComponent(ticker)}`} prefetch={false} className={styles.name}
-        style={name.length > 12 ? { fontSize: Math.max(18, Math.round(27 * 12 / name.length)) } : undefined}>
-        {name}
-      </Link>
+        <div className={styles.price} style={{ color }}>
+          <span>{priceDisplay}</span>
+          <small>{changeDisplay !== '—' && glyph} {changeDisplay}</small>
+        </div>
 
-      <div className={styles.code}>
-        <span>{ticker}</span>
-        {productLabel && <span>{productLabel}</span>}
-        <span className={styles.external}>
-          <NaverIconLink ticker={ticker} name={name} />
-          <TradingViewIconLink ticker={ticker} name={name} />
-        </span>
       </div>
-
-      <div className={styles.price} style={{ color }}>
-        <span>{priceDisplay}</span>
-        <small>{changeDisplay !== '—' && glyph} {changeDisplay}</small>
-      </div>
-
       <div className={styles.body}>{children}</div>
     </div>
   );

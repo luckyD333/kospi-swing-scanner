@@ -1,6 +1,7 @@
-"""공개 시황·뉴스 브리핑 수신 및 조회."""
+"""공개 시황·뉴스 브리핑 수신 및 조회. 오늘(KST) 것만 보관한다."""
 
 import json
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -23,6 +24,7 @@ from .muse_results import (
     _write_atomic,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(route_class=_MuseRoute)
 _DUPLICATE_WINDOW = 20
 
@@ -38,8 +40,35 @@ def _load_history(path: Path) -> list[StoredMuseMarket] | None:
         return None
 
 
-def _recent(history: list[StoredMuseMarket], cutoff: datetime) -> list[StoredMuseMarket]:
-    return [row for row in history if datetime.fromisoformat(row.generated_at) >= cutoff]
+def _today() -> str:
+    return datetime.now(KST).date().isoformat()
+
+
+def _drop_past(history: list[StoredMuseMarket], today: str) -> list[StoredMuseMarket]:
+    """어제 이전 항목을 뺀다. generated_at 은 항상 +09:00 이라 앞 10자가 KST 날짜다.
+
+    자정 직전에는 허용 오차(5분) 안의 내일 날짜가 올 수 있어 보관 대상에 둔다.
+    """
+    return [row for row in history if row.generated_at[:10] >= today]
+
+
+def _write_history(path: Path, history: list[StoredMuseMarket]) -> None:
+    _write_atomic(path, MuseMarketFile(history=history).model_dump())
+
+
+def _purge_past(path: Path) -> None:
+    """지난 시황을 파일에서도 지운다. 실패해도 응답은 따로 거르므로 조회를 막지 않는다."""
+    try:
+        with _exclusive_write(path.parent, path.stem):
+            # 잠금을 기다리는 동안 새 항목이 저장됐을 수 있어 다시 읽는다.
+            stored = _load_history(path)
+            if stored is None:
+                return
+            kept = _drop_past(stored, _today())
+            if len(kept) < len(stored):
+                _write_history(path, kept)
+    except OSError:
+        logger.warning("지난 시황 정리 실패", exc_info=True)
 
 
 def _malformed_response() -> JSONResponse:
@@ -67,36 +96,39 @@ def _duplicates(
 
 @router.post("/muse-market")
 def post_muse_market(payload: MuseMarketPayload) -> JSONResponse:
-    now = datetime.now(KST)
     generated = datetime.fromisoformat(payload.generated_at)
-    if generated > now + timedelta(minutes=5):
+    if generated > datetime.now(KST) + timedelta(minutes=5):
         return JSONResponse(
             status_code=422, content={"error": "generated_at_in_future"}
         )
     path = _results_path().with_name("muse_market.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     with _exclusive_write(path.parent, path.stem):
-        history = _load_history(path)
-        if history is None:
+        stored = _load_history(path)
+        if stored is None:
             return _malformed_response()
-        cutoff = now - timedelta(days=30)
-        history = _recent(history, cutoff)
+        # 잠금을 기다리는 동안 자정이 지날 수 있어 잠금 안에서 오늘 날짜를 정한다.
+        today = _today()
+        history = _drop_past(stored, today)
         entry = StoredMuseMarket(
             **payload.model_dump(),
             id=uuid4().hex,
             received_at=datetime.now(KST).isoformat(),
             duplicate_news=_duplicates(payload.news_items, history),
         )
-        if generated >= cutoff:
+        # 지난 날짜는 기존 계약(200 + outside_history)대로 저장하지 않고 무시한다.
+        accepted = payload.generated_at[:10] >= today
+        if accepted:
             history.insert(0, entry)
             history.sort(
                 key=lambda row: datetime.fromisoformat(row.generated_at), reverse=True
             )
-            _write_atomic(path, MuseMarketFile(history=history).model_dump())
+        if accepted or len(history) < len(stored):
+            _write_history(path, history)
 
     return JSONResponse(
         content={
-            "status": "stored" if generated >= cutoff else "outside_history",
+            "status": "stored" if accepted else "outside_history",
             "history_count": len(history),
             **entry.model_dump(
                 include={"id", "generated_at", "received_at", "duplicate_news"}
@@ -107,10 +139,15 @@ def post_muse_market(payload: MuseMarketPayload) -> JSONResponse:
 
 @router.get("/muse-market")
 def get_muse_market(id: str | None = None, date: str | None = None) -> JSONResponse:
-    history = _load_history(_results_path().with_name("muse_market.json"))
-    if history is None:
+    """오늘(KST) 시황만 반환한다. 오늘 것이 없으면 지난 것으로 대신하지 않고 empty 다."""
+    path = _results_path().with_name("muse_market.json")
+    stored = _load_history(path)
+    if stored is None:
         return _malformed_response()
-    history = _recent(history, datetime.now(KST) - timedelta(days=30))
+    today = _today()
+    if len(_drop_past(stored, today)) < len(stored):
+        _purge_past(path)
+    history = [row for row in stored if row.generated_at[:10] == today]
     content = {
         "status": "ok" if history else "empty",
         "latest": history[0].model_dump() if history else None,
@@ -120,10 +157,8 @@ def get_muse_market(id: str | None = None, date: str | None = None) -> JSONRespo
         ],
     }
     if date is not None:
-        if date == "latest" and history:
-            date = history[0].generated_at[:10]
         content["briefings"] = [
-            row.model_dump() for row in history if row.generated_at[:10] == date
+            row.model_dump() for row in history if date in ("latest", today)
         ]
     if id is not None:
         content["selected"] = next(

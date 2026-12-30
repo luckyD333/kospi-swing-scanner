@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <circle cx="32" cy="32" r="32" fill="hsl(150,54%,32%)"/>
+  <path d="M17 9h30v4H17zm4 6h22v5H21z" fill="white" fill-opacity=".75" fill-rule="evenodd"/>
+  <text x="32" y="49" text-anchor="middle" font-family="sans-serif" font-size="29" font-weight="bold" fill="white">C</text>
+</svg>

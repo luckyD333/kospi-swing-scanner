@@ -1,6 +1,6 @@
 import type { MuseMarketResponse } from '@/types/muse-market';
 import type { JudgeScreenResponse } from '@/types/judge-screen';
-import type { MuseResultsResponse } from '@/types/muse-results';
+import type { MusePreview, MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import type { PerformanceResponse, PlanPerformanceResponse } from '@/types/performance';
 import type { PlanJudgmentsResponse } from '@/types/plan-judgments';
@@ -47,16 +47,30 @@ export async function fetchPlanJudgments(): Promise<PlanJudgmentsResponse> {
   return res.json() as Promise<PlanJudgmentsResponse>;
 }
 
-export async function fetchMuseResults(): Promise<MuseResultsResponse> {
-  const res = await fetch(`${API_BASE_URL}/api/muse-results`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-  if (!res.ok) throw new Error(`API ${res.status}: /api/muse-results`);
-  return res.json() as Promise<MuseResultsResponse>;
+export function fetchMuseResults(): Promise<MuseResultsResponse>;
+export function fetchMuseResults(view: 'home' | 'timestamp'): Promise<MusePreview>;
+export async function fetchMuseResults(view?: 'home' | 'timestamp'): Promise<MusePreview> {
+  const path = `/api/muse-results${view ? `?view=${view}` : ''}`;
+  const res = await fetch(API_BASE_URL + path, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
+  return res.json();
 }
 
+// SSR 프로세스당 한 건만 보관하고 매 요청마다 API에서 최신 여부를 확인한다.
+let snapshot: { tag: string; data: JudgeScreenResponse } | undefined;
+
 export async function fetchJudgeScreen(): Promise<JudgeScreenResponse> {
-  const res = await fetch(`${API_BASE_URL}/api/judge-screen`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+  const previous = snapshot;
+  const res = await fetch(`${API_BASE_URL}/api/judge-screen`, {
+    cache: 'no-store', signal: AbortSignal.timeout(5000),
+    headers: previous ? { 'If-None-Match': previous.tag } : undefined,
+  });
+  if (res.status === 304 && previous) return previous.data;
   if (!res.ok) throw new Error(`API ${res.status}: /api/judge-screen`);
-  return res.json() as Promise<JudgeScreenResponse>;
+  const data: JudgeScreenResponse = await res.json();
+  const tag = res.headers.get('etag');
+  snapshot = tag ? { tag, data } : undefined;
+  return data;
 }
 
 export async function fetchMuseMarket(id?: string, signal?: AbortSignal, date?: string): Promise<MuseMarketResponse> {

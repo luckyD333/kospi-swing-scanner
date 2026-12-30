@@ -14,7 +14,7 @@ import TopNav from './TopNav';
 import PriceDisplay from './PriceDisplay';
 import DetailSection, { StatGrid } from './DetailSection';
 import Footer from './Footer';
-import AboutOverlay from './AboutOverlay';
+import AboutOverlay from './LazyAboutOverlay';
 import styles from './Detail.module.css';
 
 export interface DetailSource {

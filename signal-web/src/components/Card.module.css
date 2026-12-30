@@ -27,8 +27,6 @@
 .price { display: flex; align-items: baseline; gap: 8px; font: 400 20px/1.2 var(--f-mono-stack); }
 .price small { font: var(--ts-caption); }
 
-/* 카드 높이가 달라도 본문은 바닥에 맞춘다 */
-.body { margin-top: auto; }
 .body > * { border-top: 1px solid var(--hairline); padding: 14px 0; }
 .body > :last-child { padding-bottom: 0; }
 
@@ -45,3 +43,17 @@
 .metrics[data-compact] .value { font-size: 12px; }
 .sub { margin-top: 4px; font: var(--ts-caption-sm); color: var(--muted-soft); overflow-wrap: anywhere; }
 .note { font: var(--ts-caption); color: var(--body); overflow-wrap: anywhere; }
+
+.heading { display: flex; flex-direction: column; gap: 12px; }
+
+@supports (grid-template-rows: subgrid) {
+  :global(.card-grid) > :global(.ticker-card) > .heading {
+    justify-content: flex-end;
+    padding-bottom: 12px;
+  }
+  :global(.card-grid) > :global(.ticker-card) > .body {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+  }
+}

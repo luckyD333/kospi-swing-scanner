@@ -8,7 +8,7 @@ export default async function ScreenPage() {
   const [data, nav, muse, judgments] = await Promise.all([
     fetchJudgeScreen().catch(() => null),
     fetchMarketNav(),
-    fetchMuseResults().catch(() => null),
+    fetchMuseResults('timestamp').catch(() => null),
     fetchPlanJudgments().catch(() => null),
   ]);
   return (

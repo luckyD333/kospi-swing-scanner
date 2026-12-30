@@ -99,7 +99,7 @@ describe('AI 추천', () => {
     expect(html).toContain('전문가 회의 찬성 0/6 · 명단 미제공');
     expect(html).toContain('회의 내용');
     const absent = renderVotes({ expert1_votes: null, expert2_votes: null, judges24: null });
-    expect(absent).toContain('규칙 판정 안건 아님');
+    expect(absent).not.toContain('회의 내용');
     expect(absent).not.toContain('—/6');
   });
 
@@ -116,7 +116,7 @@ describe('AI 추천', () => {
       })),
       judges24: Array.from({ length: 24 }, (_, i) => ({ name: '위원' + i, stance: stances[i % 4] })),
     };
-    const [summary, details] = renderVotes({ votes_detail, expert2_votes: { short: 3, mid: 1, long: 1 } }).split('<dialog');
+    const [summary, details] = splitMeetings(renderVotes({ votes_detail, expert2_votes: { short: 3, mid: 1, long: 1 } }));
     expect(summary.match(/aria-label=/g)).toHaveLength(10);
     for (const label of ['전문가0 · 매수', '거장0', '거장1', '거장2', '위원0 · 매수']) {
       expect(summary).toContain('aria-label="' + label);
@@ -186,13 +186,17 @@ describe('AI 추천', () => {
     expect(renderVotes({})).toMatch(/<a [^>]*href="\/signals\/005930"[^>]*>삼성전자<\/a>/);
   });
 
+  function splitMeetings(html: string) {
+    const dialogs = html.match(/<dialog[\s\S]*?<\/dialog>/g) ?? [];
+    return [html.replace(/<dialog[\s\S]*?<\/dialog>/g, ''), dialogs.join('')];
+  }
+
   function meeting(fields: Partial<MusePick>, discussion?: DiscussionTurn[]) {
     const container = document.createElement('div');
     container.innerHTML = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, latest: { ...latest, discussion, picks: [{ ...pick, ...fields }] },
     }} />);
-    const dialog = [...container.querySelectorAll('dialog')].find(d => d.getAttribute('aria-label')?.endsWith('회의 내용'));
-    return [...dialog?.querySelectorAll('section') ?? []].map(s => s.textContent!);
+    return [...container.querySelectorAll('dialog[aria-label$="회의 내용"] section')].map(s => s.textContent!);
   }
   const votes_detail: MusePick['votes_detail'] = {
     masters: [{ name: '박거장', stance: 'for', style: 'short' }], judges24: [{ name: '최위원', stance: 'buy' }],
@@ -208,11 +212,19 @@ describe('AI 추천', () => {
     const sections = meeting({ votes_detail });
     expect(sections).toHaveLength(3);
     expect(sections[1]).toMatch(/^거장 판정.*박거장.*최종 회의 결론결론 미제공 · 집계 기반 요약찬성 3\/8 \(단기 3\/4 · 중기 0\/4\)$/);
-    expect(sections[2]).toMatch(/^규칙 판정.*최위원.*최종 회의 결론결론 미제공 · 집계 기반 요약매수 15 · 중립 5 · 매도 2 · 유보 2$/);
-    expect(sections.join()).not.toMatch(/판정단|최종 추천 논의|최종 결론/);
+    expect(sections[2]).toMatch(/^판정단 · 규칙 판정.*최위원.*최종 회의 결론결론 미제공 · 집계 기반 요약전체 24명 집계 · 매수 15 · 중립 5 · 매도 2 · 유보 2$/);
+    expect(sections.join()).not.toMatch(/최종 추천 논의|최종 결론/);
   });
 
-  it('회의 내용은 이 종목의 발언과 전체 최종 결론을 저장 순서대로 표시한다', () => {
+  it('판정단 명단에서 거장 이름과 별칭을 제외한다', () => {
+    const groups = meeting({ votes_detail: { ...votes_detail, judges24: [
+      { name: '박 거장', stance: 'buy' }, { name: '워렌 버핏', stance: 'buy' }, { name: '최위원', stance: 'buy' },
+    ] } });
+    expect(groups[2]).toContain('최위원');
+    expect(groups[2]).not.toMatch(/박 거장|버핏/);
+  });
+
+  it('종목과 그룹별로 발언을 나누고 공통 결론은 전체 논의에만 둔다', () => {
     const discussion: DiscussionTurn[] = [
       { speaker: '의장', role: '의장', text: '시황 점검' },
       { speaker: '나', role: '판정단', code: pick.code, stance: 'buy', text: '첫 발언' },
@@ -221,13 +233,17 @@ describe('AI 추천', () => {
       { speaker: '의장', role: '의장', code: pick.code, stance: 'final', text: '종목 결론' },
       { speaker: '의장', role: '의장', stance: 'final', text: '전체 결론' },
     ];
-    const talk = meeting({ votes_detail }, discussion).at(-1)!;
-    expect(talk).toMatch(/^최종 추천 논의.*나 · 규칙 판정.*첫 발언.*라 · 거장 판정.*둘째 발언.*최종 결론종목 결론.*최종 결론전체 결론$/);
-    expect(talk).not.toMatch(/시황 점검|다른 종목|판정단/);
-    // 명단이 없어도 저장된 논의가 있으면 회의 내용을 열 수 있다.
-    expect(meeting({}, discussion).at(-1)).toBe(talk);
-    // 최종 결론 턴이 없으면 결론을 만들어 내지 않는다.
+    const [expert, masters, judges] = meeting({ votes_detail }, discussion);
+    expect(masters).toMatch(/라 · 거장 판정.*둘째 발언/);
+    expect(masters).not.toContain('첫 발언');
+    expect(judges).toMatch(/나 · 규칙 판정.*첫 발언/);
+    expect(judges).not.toContain('둘째 발언');
+    expect(expert).not.toMatch(/첫 발언|둘째 발언/);
+    expect([expert, masters, judges].join()).not.toMatch(/시황 점검|다른 종목|종목 결론|전체 결론/);
+    expect(meeting({}, discussion).at(-1)).toContain('첫 발언');
     expect(meeting({}, discussion.slice(0, 4)).at(-1)).not.toContain('최종 결론');
+    const fallback = meeting({ votes_detail }, [{ speaker: '박거장', role: '의장', code: pick.code, text: '추가 의견' }]);
+    expect(fallback.map(t => t.includes('추가 의견'))).toEqual([false, true, false]);
   });
 
   it('일부 상세 명단으로 원본 집계를 덮어쓰지 않는다', () => {
@@ -261,7 +277,7 @@ describe('AI 추천', () => {
     expect(html).toContain('일부 명단 1/8명 기준');
   });
 
-  it('SFA반도체 카드의 겹치는 두 이름은 합치고 상세의 36표는 유지한다', () => {
+  it('SFA반도체 카드와 상세에서 거장 중복을 제거하고 원본 집계는 유지한다', () => {
     const votes_detail: NonNullable<MusePick['votes_detail']> = {
       masters: Array.from({ length: 12 }, (_, i) => ({
         name: '위원' + i, style: (['short', 'mid', 'long'] as const)[i % 3], stance: i < 2 ? 'for' : 'hold',
@@ -272,17 +288,17 @@ describe('AI 추천', () => {
     };
     const fields = { name: 'SFA반도체', judges24: { buy: 9, neutral: 8, sell: 0, hold: 7 },
       expert2_votes: { short: 1, mid: 1, long: 0 }, votes_detail };
-    const [card, modal] = renderVotes(fields).split('<dialog');
-    expect(card.match(/aria-label="위원/g)).toHaveLength(9);
+    const [card, modal] = splitMeetings(renderVotes(fields));
+    expect(card.match(/aria-label="위원/g)).toHaveLength(2);
     expect(card).not.toMatch(/전문가 판정1|거장 단기 1\/4/);
     for (const part of [card, modal]) {
       expect(part).toContain('AI가 각 투자자의 관점을 가정해 작성한 의견이며 실제 발언이 아닙니다');
       expect(part).toContain('매수 9 · 중립 8 · 매도 0 · 유보 7');
     }
-    expect(modal.match(/<li /g)).toHaveLength(36);
-    expect(modal.split('</header>')[1]).not.toMatch(/<p|평단/);
+    expect(modal.match(/<li /g)).toHaveLength(24);
+    expect(modal.split('</header>')[1].split('</dialog>')[0]).not.toMatch(/<p|평단/);
     const alone = renderVotes({ ...fields, expert2_votes: null });
-    expect(alone.match(/<li /g)).toHaveLength(24);
+    expect(alone.match(/<li /g)).toHaveLength(12);
     expect(alone).not.toContain('거장 판정');
     const zero = { buy: 0, neutral: 24, sell: 0, hold: 0 };
     const hmm = renderVotes({ ...fields, expert1_votes: null, judges24: zero,
@@ -342,18 +358,18 @@ describe('AI 추천', () => {
     }} />)).toContain('아직 추천이 없습니다');
   });
 
-  it('이력에서 최신본 및 같은 생성 시각을 제외한다', () => {
+  it('중복된 과거 이력도 표시하지 않는다', () => {
     const past = { ...latest, generated_at: '2026-12-27T10:00:00+09:00',
       picks: [{ rank: 1, name: '이전종목', code: '111111', price: null }] };
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, history: [latest, past, past],
     }} />);
-    expect(html.split('지난 추천')[1].match(/<details/g)).toHaveLength(1);
-    expect(html).toContain('2026-12-27 10:00 KST');
-    expect(html).toContain('이전종목');
+    expect(html).not.toContain('지난 추천');
+    expect(html).not.toContain('2026-12-27 10:00 KST');
+    expect(html).not.toContain('이전종목');
   });
 
-  it('KST와 UTC로 표기한 같은 시각은 최신본과 이력 모두에서 중복 제거한다', () => {
+  it('KST와 UTC가 섞인 과거 이력도 숨긴다', () => {
     const past = { ...latest, generated_at: '2026-12-27T15:40:00+09:00' };
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, history: [
@@ -361,8 +377,8 @@ describe('AI 추천', () => {
         past, { ...past, generated_at: '2026-12-27T06:40:00Z' },
       ],
     }} />);
-    expect(html.split('지난 추천')[1].match(/<details/g)).toHaveLength(1);
-    expect(html).toContain('2026-12-27 15:40 KST');
+    expect(html).not.toContain('지난 추천');
+    expect(html).not.toContain('2026-12-27 15:40 KST');
   });
 
   it.each(['503', '연결 실패'])('%s에도 내비게이션과 오류 안내를 제공한다', async (error) => {

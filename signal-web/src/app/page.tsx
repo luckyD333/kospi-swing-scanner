@@ -7,7 +7,7 @@ export default async function Page() {
   const [data, screen, muse] = await Promise.all([
     fetchSignals().catch(() => null),
     fetchJudgeScreen().catch(() => null),
-    fetchMuseResults().catch(() => null),
+    fetchMuseResults('home').catch(() => null),
   ]);
   const cards = data?.signals.map(s => adaptSignal(s, data.generated_at_display)) ?? [];
 

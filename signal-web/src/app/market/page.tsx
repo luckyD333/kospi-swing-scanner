@@ -87,7 +87,7 @@ export default async function MarketPage({ searchParams }: Props) {
           <a href={'/market?date=' + selected.generated_at.slice(0, 10)}>{selected.generated_at.slice(0, 10)} 시황 보기</a>
           <h2><Stamp item={selected} /> · {selected.title} · 원문</h2>
           <Markdown source={selected.body_markdown} />
-        </article> : <p role="alert">선택한 브리핑을 찾을 수 없습니다. 전송 후 30일이 지나 삭제되었을 수 있습니다. <a href="/market">최신 시황 보기</a></p>
+        </article> : <p role="alert">선택한 브리핑을 찾을 수 없습니다. 오늘 시황만 보관합니다. <a href="/market">최신 시황 보기</a></p>
         : data.status === 'empty' ? <p>등록된 시황이 없습니다.</p>
         : <>
           <nav aria-label="시황 날짜">

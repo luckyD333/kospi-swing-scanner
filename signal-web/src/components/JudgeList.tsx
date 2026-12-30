@@ -2,10 +2,10 @@ import { notice } from './judgeNotice';
 import JudgeVotes, { JudgeDiscussion } from './JudgeVotes';
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
-import { formatChange, formatKST, formatPrice, isStale, timestamp } from '@/lib/judge';
+import { formatChange, formatKST, formatPrice, isStale } from '@/lib/judge';
 import { coreMatchLabel } from '@/lib/labels';
 import { ts } from '@/lib/typography';
-import type { DiscussionTurn, MusePick, MuseResultsResponse, MuseSummary } from '@/types/muse-results';
+import type { DiscussionTurn, MusePick, MuseResultsResponse } from '@/types/muse-results';
 
 const line = '1px solid var(--hairline)';
 const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px' };
@@ -75,39 +75,6 @@ function Recommendation({ pick, discussion }: { pick: MusePick; discussion?: Dis
   );
 }
 
-function History({ history, latest }: { history: MuseSummary[]; latest?: string }) {
-  const seen = new Set<number | string>();
-  function key(value: string) {
-    const time = timestamp(value);
-    return Number.isFinite(time) ? time : value;
-  }
-  if (latest !== undefined) seen.add(key(latest));
-  const past = history.filter(({ generated_at }) => {
-    const id = key(generated_at);
-    if (seen.has(id)) return false;
-    seen.add(id);
-    return true;
-  });
-  if (!past.length) return null;
-  return (
-    <section style={{ marginTop: 40 }}>
-      <h2 style={{ ...ts('title-md'), marginBottom: 16 }}>지난 추천</h2>
-      {past.map(item => (
-        <details key={item.generated_at} style={{ borderTop: line, padding: '16px 0' }}>
-          <summary style={{ cursor: 'pointer', color: 'var(--link)' }}>{formatKST(item.generated_at)}</summary>
-          <p style={{ ...muted, margin: '12px 0' }}>{item.market_summary}</p>
-          {ranked(item.picks ?? []).map(pick => (
-            <div key={pick.rank} style={{ ...row, padding: '6px 0' }}>
-              {pick.rank}위 {pick.name} <span style={muted}>{pick.code}</span>
-              <span style={{ marginLeft: 'auto' }}>{formatPrice(pick.price)}</span>
-            </div>
-          ))}
-        </details>
-      ))}
-    </section>
-  );
-}
-
 export default function JudgeList({ data, now }: { data: MuseResultsResponse | null; now: number }) {
   const latest = data?.status === 'ok' ? data.latest : null;
   return (
@@ -139,7 +106,6 @@ export default function JudgeList({ data, now }: { data: MuseResultsResponse | n
           <Recommendation key={pick.rank} pick={pick} discussion={latest.discussion} />
         ))
       ) : <p>아직 추천이 없습니다.</p>}
-      <History history={data?.history ?? []} latest={latest?.generated_at} />
     </main>
   );
 }

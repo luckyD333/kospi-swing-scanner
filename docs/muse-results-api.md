@@ -5,7 +5,7 @@ Muse 앱이 고른 최종 추천 종목(원칙 10개)을 받아 저장하고 조
 | 메서드 | 경로 | 인증 | 용도 |
 |---|---|---|---|
 | `POST` | `/api/muse-results` | `X-Muse-Token` | 추천 리스트 저장 |
-| `GET` | `/api/muse-results` | 없음 | 최신 리스트 전체 + 지난 리스트 요약 |
+| `GET` | `/api/muse-results` | 없음 | 최신 리스트만 반환 |
 
 POST는 서버 간 호출 전용이다. CORS는 GET만 허용하므로 브라우저에서는 호출할 수 없다.
 
@@ -183,7 +183,7 @@ curl -X POST https://sigbora.com/api/muse-results \
 }
 ```
 
-같은 `source`와 KST로 정규화한 `generated_at`의 재전송은 최초 저장본과 수신 시각을 유지한다. 변경본은 새 생성 시각으로 전송한다. 시간별 추천은 그대로 조회하며 정산기는 당일 KST 최신 `close`가 없으면 신규 AI 주문을 보류한다.
+같은 `source`와 KST로 정규화한 `generated_at`의 재전송은 최초 저장본과 수신 시각을 유지한다. 변경본은 새 생성 시각으로 전송한다. 서버는 최신본과 최신 마감본(`edition=close`)만 보관하므로 `history_count`는 최대 2다. 더 새로운 추천이 이미 있어 저장하지 않은 전송은 201과 `status=outside_history`로 응답하며 재전송하지 않는다. 정산기는 당일 KST 최신 `close`가 없으면 신규 AI 주문을 보류한다.
 
 서버는 `SIGNAL_API_DATA_DIR/judge_screen.json`의 주식 코드(stocks와 failed)로 검증한다. 판본과 관계없이 `generated_at` 당일 또는 직전 XKRX 거래일 파일을 허용한다. 평일 KST 08:45~15:45 매시 45분 AI 추천을 수신하며 홈·AI 추천 화면은 2분마다 재조회한다. 15:45 마감 확정본은 수신 시점의 최신 스크리너 목록으로 검증한다. ETF 등 목록 밖 코드는 422, 검증 파일 누락·날짜 불일치는 503이다. 마감본은 16:10 마감 배치 전에 도착해야 한다. 정산은 당일 목록으로 다시 확인하므로 당일 목록에서 빠진 종목은 주문하지 않는다.
 
@@ -197,7 +197,7 @@ curl https://sigbora.com/api/muse-results
 |---|---|
 | `status` | `ok` 또는 `empty` |
 | `latest` | 생성 시각이 가장 최근인 리스트 전체(`received_at` 포함). 없으면 `null` |
-| `history` | 최신순 요약(최신본 포함). 선택적인 `edition`, `generated_at`, `received_at`, `market_summary`, `picks[].rank/code/name/price` |
+| `history` | 항상 빈 배열. 지난 추천은 제공하지 않으며 하위호환을 위해 필드만 유지한다 |
 
 저장된 리스트가 없으면 `200 {"status":"empty","latest":null,"history":[]}`. 503을 포함한 모든 GET 응답에 `Cache-Control: no-cache`가 붙는다.
 
@@ -222,7 +222,7 @@ curl https://sigbora.com/api/muse-results
 
 (`picks` 내용은 생략)
 
-- 생성 시각 기준 최신순(동일하면 나중에 수신한 건 우선), 최대 50건. 초과분은 오래된 것부터 삭제한다.
+- 생성 시각 기준 최신순(동일하면 나중에 수신한 건 우선)으로 최신본 1건과 최신 마감본(`edition=close`) 1건, 최대 2건만 남긴다. 최신본이 마감본이면 1건이다. 마감본은 `scripts/paper_trade.py`가 당일 주문에 쓴다. 나머지는 다음 조회나 전송 때 파일에서 삭제한다.
 - `received_at`은 서버 수신 시각(KST)이다.
 - 임시 파일에 쓴 뒤 교체하므로 조회 중에 반쯤 쓰인 파일이 보이지 않는다. 교체에 실패하면 기존 파일은 그대로 남는다.
 - 읽을 때마다 모든 이력을 POST와 같은 스키마(`received_at` 추가 필수)로 검증한다. 한 건이라도 어긋나거나 `NaN`/`Infinity`가 있으면 손상으로 보고 GET과 POST 모두 503을 반환하며, 파일은 수정하지 않는다.

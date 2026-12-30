@@ -114,6 +114,15 @@ strong, b { font-weight: 600; }
   outline-offset: -1px;
   transition: outline-color 200ms ease-out, opacity 400ms ease-out, transform 400ms ease-out;
 }
+/* 같은 줄에서 제목 한 행과 지표 최대 네 행(보유 가이드 포함)의 높이를 공유한다. */
+@supports (grid-template-rows: subgrid) {
+  .card-grid > .ticker-card {
+    display: grid;
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+}
 .ticker-card:hover { outline-color: var(--hairline-strong); }
 
 /* 메뉴 탭은 왼쪽, 필터는 오른쪽에 둔다 */

@@ -260,7 +260,7 @@ async def test_post_then_get_round_trip(results_path):
         "status": "stored",
         "generated_at": second["generated_at"],
         "received_at": receipt["received_at"],
-        "history_count": 2,
+        "history_count": 1,
     }
 
     assert response.status_code == 200
@@ -273,11 +273,9 @@ async def test_post_then_get_round_trip(results_path):
         pick["votes_detail"] = None
         pick["group_conclusions"] = None
     assert body["latest"] == {**second, "received_at": receipt["received_at"]}
-    assert [entry["market_summary"] for entry in body["history"]] == ["코스피 강보합", "이전"]
-    assert set(body["history"][0]) == {"generated_at", "received_at", "market_summary", "picks"}
-    assert body["history"][0]["picks"][0] == {
-        "rank": 1, "code": "000001", "name": "종목1", "price": 15050,
-    }
+    # 지난 추천은 응답에도 파일에도 남지 않는다.
+    assert body["history"] == []
+    assert "이전" not in results_path.read_text(encoding="utf-8")
     # 임시 파일이 남지 않아야 한다.
     assert {p.name for p in results_path.parent.iterdir()} == {
         "muse_results.json", ".muse_results.lock",
@@ -386,39 +384,139 @@ async def test_delayed_delivery_keeps_newest_pick(tmp_path, monkeypatch, results
     directory = tmp_path / "muse"
     monkeypatch.setenv("MUSE_DATA_DIR", str(directory))
     async with _client() as client:
-        for time in ["2026-12-28T15:40:00", "2026-12-28T06:30:00Z"]:
+        for time, status in [
+            ("2026-12-28T15:40:00", "stored"),
+            ("2026-12-28T06:30:00Z", "outside_history"),
+        ]:
             stored = await client.post(URL, json=_payload(generated_at=time), headers=HEADERS)
             assert stored.status_code == 201
+            assert stored.json()["status"] == status
+            assert stored.json()["history_count"] == 1
         future = await client.post(URL, json=_payload(generated_at="2099-01-01T00:00:00Z"), headers=HEADERS)
         assert future.status_code == 422
         body = (await client.get(URL)).json()
     assert body["latest"]["generated_at"] == "2026-12-28T15:40:00+09:00"
-    assert body["history"][1]["generated_at"] == "2026-12-28T15:30:00+09:00"
+    assert body["history"] == []
     assert (directory / results_path.name).exists()
     assert not results_path.exists()
 
 
-async def test_history_is_capped_at_50(results_path):
+def _summaries(path: Path) -> list[str]:
+    history = json.loads(path.read_text(encoding="utf-8"))["history"]
+    return [entry["market_summary"] for entry in history]
+
+
+async def test_history_keeps_latest_and_latest_close(results_path):
+    """마감본 2건 뒤에 장중본이 이어져도 최신본과 최신 마감본만 남는다."""
     async with _client() as client:
         for i in range(52):
             response = await client.post(
-                URL, json=_payload(generated_at=f"2026-12-28T15:40:{i:02d}+09:00", market_summary=str(i), picks=[_pick()]), headers=HEADERS,
+                URL, json=_payload(
+                    generated_at=f"2026-12-28T15:40:{i:02d}+09:00", market_summary=str(i),
+                    edition="close" if i in (3, 7) else "intraday", picks=[_pick()],
+                ), headers=HEADERS,
             )
+        body = (await client.get(URL)).json()
 
-    assert response.json()["history_count"] == 50
-    history = json.loads(results_path.read_text(encoding="utf-8"))["history"]
-    assert [entry["market_summary"] for entry in history] == [str(i) for i in range(51, 1, -1)]
+    assert response.json()["history_count"] == 2
+    assert _summaries(results_path) == ["51", "7"]
+    assert body["latest"]["market_summary"] == "51"
+    assert body["history"] == []
 
 
 def test_concurrent_posts_do_not_lose_entries(results_path):
+    """도착 순서와 관계없이 최신본(19)과 최신 마감본(18)이 유실되지 않는다."""
     payloads = [
-        MuseResultsPayload(**_payload(generated_at=f"2026-12-28T15:40:{i:02d}+09:00", market_summary=str(i), picks=[_pick()])) for i in range(20)
+        MuseResultsPayload(**_payload(
+            generated_at=f"2026-12-28T15:40:{i:02d}+09:00", market_summary=str(i),
+            edition="intraday" if i % 2 else "close", picks=[_pick()],
+        )) for i in range(20)
     ]
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(post_muse_results, payloads))
 
+    assert _summaries(results_path) == ["19", "18"]
+
+
+def _legacy_file(path: Path) -> None:
+    """이전 버전이 쌓아 둔 이력. 최신순이며 마감본이 여러 건이다."""
+    rows = [
+        ("2026-12-28T15:50:00+09:00", None, "최신"),
+        ("2026-12-28T15:45:00+09:00", "close", "마감"),
+        ("2026-12-28T14:45:00+09:00", "intraday", "지난 장중"),
+        ("2026-12-24T15:45:00+09:00", "close", "지난 마감"),
+    ]
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"history": [
+        _payload(generated_at=at, received_at=at, edition=edition, market_summary=summary)
+        for at, edition, summary in rows
+    ]}), encoding="utf-8")
+
+
+async def test_get_purges_legacy_history(results_path):
+    _legacy_file(results_path)
+    async with _client() as client:
+        body = (await client.get(URL)).json()
+        assert _summaries(results_path) == ["최신", "마감"]
+        cleaned = results_path.read_bytes()
+        assert (await client.get(URL)).json() == body
+    assert body["latest"]["market_summary"] == "최신"
+    assert body["history"] == []
+    assert results_path.read_bytes() == cleaned
+
+
+@pytest.mark.parametrize(("at", "status", "kept"), [
+    ("2026-12-28T15:55:00+09:00", "stored", ["새 추천", "마감"]),
+    ("2026-12-28T15:45:00+09:00", "stored", ["최신", "마감"]),  # 중복 재전송
+    ("2026-12-28T15:00:00+09:00", "outside_history", ["최신", "마감"]),
+])
+async def test_post_purges_legacy_history(results_path, at, status, kept):
+    _legacy_file(results_path)
+    async with _client() as client:
+        response = await client.post(
+            URL, json=_payload(generated_at=at, market_summary="새 추천"), headers=HEADERS,
+        )
+    assert response.status_code == 201
+    assert (response.json()["status"], response.json()["history_count"]) == (status, 2)
+    assert _summaries(results_path) == kept
+
+
+async def test_get_survives_purge_failure(results_path, monkeypatch):
+    """디렉터리에 쓸 수 없어도 조회는 성공하고 지난 추천은 노출하지 않는다."""
+    _legacy_file(results_path)
+    original = results_path.read_bytes()
+
+    def fail(*_args: Any) -> None:
+        raise OSError("replace failed")
+
+    monkeypatch.setattr("app.api.muse_results.os.replace", fail)
+    async with _client() as client:
+        response = await client.get(URL)
+    assert response.status_code == 200
+    assert response.json()["latest"]["market_summary"] == "최신"
+    assert response.json()["history"] == []
+    assert results_path.read_bytes() == original
+
+
+async def test_paper_trading_reads_close_after_newer_intraday(results_path):
+    """성과 계좌는 저장 파일을 직접 읽는다. 마감본 뒤에 장중본이 와도 마감본으로 주문한다."""
+    from core.paper_trading import MUSE, candidates, initial_state
+
+    day = "2026-12-28"
+    async with _client() as client:
+        for at, edition, rank in [("15:45", "close", 1), ("15:50", "intraday", 2)]:
+            response = await client.post(URL, json=_payload(
+                generated_at=f"{day}T{at}:00+09:00", edition=edition, picks=[_pick(rank)],
+            ), headers=HEADERS)
+            assert response.json()["status"] == "stored"
+        latest = (await client.get(URL)).json()["latest"]
+    assert latest["edition"] == "intraday"
+
     history = json.loads(results_path.read_text(encoding="utf-8"))["history"]
-    assert {entry["market_summary"] for entry in history} == {str(i) for i in range(20)}
+    state = initial_state(day)
+    orders = candidates(state, day, [], history, frozenset({"000001", "000002"}))[MUSE]
+    assert [order["ticker"] for order in orders] == ["000001"]
+    assert state["consumed_muse_generated_at"] == [f"{day}T15:45:00+09:00"]
 
 
 async def test_get_returns_empty_when_file_missing():
@@ -495,7 +593,7 @@ async def test_discussion_round_trip(results_path):
     assert saved == result["latest"]["discussion"] == [
         dict(_TURN, stance=None), dict(turns[1], code=None)
     ]
-    assert "discussion" not in result["history"][0]
+    assert result["history"] == []
 
 
 @pytest.mark.parametrize("changes", [
@@ -572,3 +670,14 @@ async def test_close_blocks_etf_with_previous_snapshot(tmp_path, results_path):
     assert response.status_code == 422
     assert response.json() == {"error": "outside_stock_universe"}
     assert not results_path.exists()
+
+
+async def test_summary_views(results_path):
+    async with _client() as client:
+        assert (await client.post(URL, json=_payload(), headers=HEADERS)).status_code == 201
+        full = (await client.get(URL)).json()["latest"]
+        home = (await client.get(URL + "?view=home")).json()["latest"]
+        stamp = (await client.get(URL + "?view=timestamp")).json()["latest"]
+        assert stamp == {"generated_at": full["generated_at"], "picks": []}
+        assert home["picks"][0]["code"] == full["picks"][0]["code"]
+        assert "discussion" not in home and "reason" not in home["picks"][0]

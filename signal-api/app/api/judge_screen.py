@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Header
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
 
 router = APIRouter()
@@ -26,16 +28,27 @@ class _ScreenFile(BaseModel):
     failed: list[dict[str, Any]]
 
 
+# 배치 파일이 교체되면 즉시 새 응답을 만든다. 요청별 헤더는 캐시하지 않는다.
+@lru_cache(maxsize=1)
+def _snapshot(path: Path, version: tuple[int, ...]) -> tuple[bytes, str]:
+    body = json.loads(path.read_text(encoding="utf-8"))
+    _ScreenFile.model_validate(body)
+    payload = JSONResponse(content={**body, "status": "ok"}).body
+    return payload, f'W/"{hashlib.sha256(payload).hexdigest()}"'
+
+
 # 1MB 안팎의 파일을 읽는 동안 event loop 를 막지 않도록 sync 함수로 둔다.
 @router.get("/judge-screen")
-def get_judge_screen() -> JSONResponse:
+def get_judge_screen(if_none_match: str | None = Header(None)) -> Response:
     """판정단 스크리너 결과. 배치가 아직 돌지 않았으면 status=empty 를 반환한다."""
     path = Path(os.getenv("SIGNAL_API_DATA_DIR", "data")) / "judge_screen.json"
     try:
-        body = json.loads(path.read_text(encoding="utf-8"))
-        _ScreenFile.model_validate(body)
-        # NaN 과 1e400(파싱하면 inf)은 응답 직렬화에서 ValueError 가 나므로 응답도 try 안에서 만든다
-        return JSONResponse(content={**body, "status": "ok"}, headers=_NO_CACHE)
+        stat = path.stat()
+        payload, tag = _snapshot(path, (stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+        headers = {**_NO_CACHE, "ETag": tag}
+        if if_none_match == tag:
+            return Response(status_code=304, headers=headers)
+        return Response(payload, media_type="application/json", headers=headers)
     except FileNotFoundError:
         return JSONResponse(
             content={

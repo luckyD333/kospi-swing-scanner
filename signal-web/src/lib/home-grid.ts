@@ -1,12 +1,12 @@
 import type { CardProps } from './adapt';
 import type { JudgeScreenResponse } from '@/types/judge-screen';
-import type { MuseResultsResponse } from '@/types/muse-results';
+import type { MusePreview } from '@/types/muse-results';
 import { formatChange, formatKST } from './judge';
 
 // 이 점수부터 스크리너가 선정한 종목으로 본다.
 export const SCREEN_MIN_SCORE = 70;
 
-export function homeMuse(data: MuseResultsResponse | null) {
+export function homeMuse(data: MusePreview | null) {
   if (!data?.latest) return data ? { picks: [], generated_at: null } : null;
   const picks = [...data.latest.picks].sort((a, b) => a.rank - b.rank).slice(0, 10)
     .map(({ code, name, price, pct_change, entry, stop, target, score, stage, rank }) =>
@@ -16,11 +16,14 @@ export function homeMuse(data: MuseResultsResponse | null) {
 
 export function homeScreen(data: JudgeScreenResponse | null) {
   if (!data) return null;
-  const stocks = data.stocks.filter(s => s.score != null && s.score >= SCREEN_MIN_SCORE)
+  const stocks = data.stocks.filter(s => s.plan?.trade_allowed !== false && s.score != null && s.score >= SCREEN_MIN_SCORE)
     .sort((a, b) => b.score! - a.score!)
     .map(({ code, name, price, pct_change, plan, score, stage, stage_name, verdict, exclusions }) =>
       ({ code, name, price, pct_change, plan, score, stage, stage_name, verdict, excluded: exclusions.length > 0 }));
-  return { stocks, generated_at: data.generated_at, status: data.status };
+  const blockedExclusions = data.stocks
+    .filter(s => s.plan?.trade_allowed === false && s.exclusions.length > 0)
+    .map(s => s.code.toUpperCase());
+  return { stocks, blockedExclusions, generated_at: data.generated_at, status: data.status };
 }
 
 export function directionOf(change: number | null | undefined) {
@@ -45,8 +48,6 @@ export type GridCard = Omit<CardProps, 'entry' | 'stop' | 'signalStatus'> & {
   stage?: string | null;
   excluded?: boolean;
   targetEstimated?: boolean;
-  // 스크리너 계획이 참고용인지. 다른 출처의 카드에는 붙이지 않는다.
-  tradeBlocked?: boolean;
 };
 
 type Muse = NonNullable<ReturnType<typeof homeMuse>>;
@@ -64,7 +65,6 @@ function standaloneCard(item: Muse['picks'][number] | Screen['stocks'][number], 
     direction: directionOf(item.pct_change),
     entry: plan?.entry ?? null, stop: plan?.stop ?? null, target1: plan?.target ?? null,
     targetEstimated: !ai && item.plan?.target_estimated,
-    tradeBlocked: !ai && item.plan?.trade_allowed === false,
     strategyId: ai ? 'muse' : 'screen', strategyLabel: ai ? 'AI 추천' : item.verdict || stage || '—',
     stage, score: item.score ?? null, rank: ai ? item.rank : null,
     signalStatus: null, signalComponents: [], timeframe: '—', generatedAtDisplay: '—',
@@ -88,11 +88,12 @@ export function mergeCards(signals: CardProps[], muse?: Muse | null, screen?: Sc
   for (const pick of muse?.picks ?? []) add(standaloneCard(pick, muse!.generated_at));
   for (const stock of screen?.stocks ?? []) add(standaloneCard(stock, screen!.generated_at));
 
-  return [...groups.values()].map(group => {
+  const blocked = new Set(screen?.blockedExclusions);
+  return [...groups.entries()].map(([code, group]) => {
     // 종목 자체의 속성만 공유한다.
     const { name, productType, pool } = group[0];
     const sources = group.map(v => v.source!);
-    const excluded = group.some(v => v.excluded);
+    const excluded = blocked.has(code) || group.some(v => v.excluded);
     const views = group.map(v => ({ ...v, name, productType, pool, sources, excluded }));
     return { ...views[0], views };
   });

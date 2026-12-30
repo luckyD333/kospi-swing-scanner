@@ -62,6 +62,9 @@ function mockData({ signal, expired, second, staleScan, ai, score, candidate, fa
     });
     return Response.json({ ...example, stocks: score === undefined ? [] : [{
       ...example.stocks[0], score,
+      judges: Array.from({ length: 24 }, (_, i) => ({
+        ...example.stocks[0].judges[0], no: i + 1, name: '위원' + (i + 1),
+      })),
       core_parts: { R1: [{ label: '거래량 1.5배↑', ok: candidate ? false : null }] },
     }] });
   }));
@@ -88,10 +91,17 @@ it('중복 선정 종목은 출처별 이유와 진입·손절·목표를 각각
   expect(text).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
 });
 
-it('선정되지 않은 출처는 데이터가 있어도 표시하지 않는다', async () => {
-  const { sources, text } = await render({ signal: true, score: 40 });
-  expect(sources).toEqual(['전략 신호']);
-  expect(text).not.toContain('규칙 판정 24명');
+it('전략 상세에도 선정 점수 미만의 스크리너 분석을 표시한다', async () => {
+  const { sources, text, host } = await render({ signal: true, score: 40 });
+  const report = host.querySelector('#source-screen')!;
+  const masters = report.querySelector('[aria-label="거장"]')!;
+  expect(masters.querySelectorAll('article')).toHaveLength(12);
+  expect(masters.textContent).toMatch(/위원8.*위원19/);
+  expect(report.querySelectorAll('[aria-label="판정단"] article')).toHaveLength(12);
+  expect(report.textContent).not.toContain('회의 내용');
+  expect(sources).toEqual(['전략 신호', '스크리너']);
+  expect(text).toContain('점수 70점 미만');
+  expect(text).toContain('규칙 판정 24명');
 });
 
 it.each([
@@ -157,12 +167,15 @@ it('목록 복귀는 방문 기록과 무관하게 홈으로 이동하고 외부
     .toEqual(['가나 네이버 금융에서 보기', '가나 트레이딩뷰 차트 보기']);
 });
 
-it('상세의 회의 내용에도 저장된 논의와 최종 결론을 표시한다', async () => {
+it('상세의 전문가 회의에 공통 의장 결론을 섞지 않는다', async () => {
   const { host } = await render({ ai: true, discussion: [
     { speaker: '가', role: '전문가', code, stance: 'for', text: '수급 개선' },
     { speaker: '의장', role: '의장', code, stance: 'final', text: '돌파를 근거로 선정' },
   ] });
-  expect(host.querySelector('#source-ai dialog')!.textContent).toMatch(/회의 내용.*수급 개선.*최종 결론.*돌파를 근거로 선정/);
+  const dialog = host.querySelector('#source-ai dialog')!;
+  expect(dialog.textContent).toMatch(/전문가 회의 내용.*수급 개선/);
+  expect(host.querySelector('#source-ai [aria-label="의장 최종 결론"]')?.textContent).toContain('돌파를 근거로 선정');
+  expect(dialog.textContent).not.toContain('돌파를 근거로 선정');
 });
 
 it('상세의 스크리너 구역에 LLM 판정을 표시하고, 판정이 없거나 조회에 실패하면 생략한다', async () => {
@@ -191,4 +204,11 @@ it('만료 전략과 유효 전략이 함께 있으면 유효한 계획만 보�
   expect(sources).toEqual(['전략 신호']);
   expect(text).toContain('3,333');
   expect(text).not.toContain('1,111');
+});
+
+it('AI 추천만 있어도 낮은 점수의 스크리너 분석을 붙이고 없는 논의는 생략한다', async () => {
+  const { host, sources } = await render({ ai: true, score: 40 });
+  expect(sources).toEqual(['AI 추천', '스크리너']);
+  expect(host.querySelector('#source-screen')!.textContent).toMatch(/40.*9,700원.*체크리스트/);
+  expect(host.querySelector('#source-ai dialog')).toBeNull();
 });

@@ -169,7 +169,9 @@ it('스크리너 행은 상세로 연결하고, 링크를 눌러도 행을 펼�
   expect(row.getAttribute('aria-expanded')).toBe('true');
   expect(host.textContent).toContain('규칙 판정 24 · 매수');
   expect(host.textContent).toContain('거장 판정 12 · 매수');
-  expect(host.textContent).not.toContain('판정단');
+  expect(host.textContent).toContain('판정단');
+  expect(host.querySelector('[aria-label=거장]')).not.toBeNull();
+  expect(host.textContent).not.toContain('회의 내용');
 });
 
 it.each([false, true])('갱신 경고 %s에도 홈 공통 시각을 숨긴다', warning => {
