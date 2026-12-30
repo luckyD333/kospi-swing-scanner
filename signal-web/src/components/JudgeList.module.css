@@ -1,0 +1,29 @@
+.card {
+  display: grid;
+  gap: 14px;
+  padding: 24px 0 24px 32px;
+  border-top: 1px solid var(--hairline);
+}
+.summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 176px minmax(0, 1.618fr);
+  align-items: baseline;
+  gap: 8px 24px;
+}
+/* 순위는 본문 왼쪽 여백에 두어 종목명과 선정 이유의 시작선을 맞춘다 */
+.rank { display: inline-block; width: 32px; margin-left: -32px; }
+.name { display: inline; }
+.name a { color: inherit; text-decoration: none; }
+.name a:hover { text-decoration: underline; }
+
+.reasons { display: grid; gap: 8px; }
+.columns { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+.columns > :only-child { grid-column: 1 / -1; }
+
+.technical { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+
+@media (max-width: 760px) {
+  .card { padding-left: 0; }
+  .rank { width: auto; margin: 0 8px 0 0; }
+  .summary, .columns { grid-template-columns: minmax(0, 1fr); }
+}

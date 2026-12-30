@@ -1,37 +1,41 @@
 .main {
-  max-width: 1280px;
-  margin: auto;
-  padding: 40px clamp(16px, 4vw, 48px) 80px;
-  font: var(--ts-body-sm);
   font-variant-numeric: tabular-nums;
   color: var(--body);
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-.main h1 { font: var(--ts-display-md); color: var(--ink); }
 .main h2 { font: var(--ts-title-md); color: var(--ink); margin-right: auto; }
 .main h3 { font: var(--ts-title-sm); color: var(--ink); margin: 24px 0 8px; }
-.main p { margin: 14px 0; color: var(--muted); }
+.main section p { margin: 14px 0; color: var(--muted); }
 .main [role="alert"] { color: var(--quality-warn); }
-.main section { margin-top: 32px; border-top: 1px solid var(--hairline); padding-top: 24px; }
-.row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.main button {
-  background: transparent;
-  font: inherit;
-  color: var(--link);
-  cursor: pointer;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-sm);
-  padding: 6px 10px;
+.main section { margin-top: 32px; }
+.columns { display: grid; grid-template-columns: minmax(0, 1.618fr) minmax(0, 1fr); gap: 0 40px; align-items: start; }
+@media (max-width: 1180px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
 }
-.main button:hover, .main button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); background: #102339; }
+.title { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .scroll { overflow-x: auto; }
 .main table { width: 100%; border-collapse: collapse; white-space: nowrap; }
 .main th, .main td { padding: 10px; text-align: right; border-bottom: 1px solid var(--hairline); }
+.main .summary :is(th, td) { padding: 10px 6px; }
 .main th, .main small, .dates, .grid { font: var(--ts-caption); color: var(--muted); }
 .main th:first-child, .main td:first-child { text-align: left; padding-left: 0; }
-.main td button { border-color: transparent; }
-.plot { position: relative; height: clamp(220px, 28vw, 320px); margin-left: 74px; }
+.main td button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 6px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+  cursor: pointer;
+}
+.main td button:hover, .main td button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); }
+.main tr:has([data-idle]) td { color: var(--muted); }
+.plot { position: relative; height: 320px; margin-left: 74px; }
 .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .grid { position: absolute; width: 100%; border-top: 1px solid var(--hairline-strong); }
 .grid span { position: absolute; right: calc(100% + 8px); transform: translateY(-50%); white-space: nowrap; }

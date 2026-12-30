@@ -8,13 +8,22 @@
   font-variant-numeric: tabular-nums;
 }
 section.panel { border-bottom: 1px solid var(--hairline); }
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 12px;
-}
 .panel a { color: var(--link); }
 .warn { color: var(--quality-warn); }
-.stage { padding: 24px 20px 12px; color: var(--ink); font: var(--ts-title-sm); }
+
+.list { word-break: keep-all; }
+.list a { color: inherit; }
+.list .remaining { color: var(--ink); }
+
+/* 좁은 화면: 1줄 종목명·현재가·등락률, 2줄 남은 조건, 그 아래 나머지 값 */
+@media (max-width: 640px) {
+  .list .verdict p { display: inline; margin-right: 8px; }
+  .list, .list tbody { display: block; }
+  .list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .list tbody tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--hairline); }
+  .list tbody td { padding: 0; border: 0; }
+  .list .name { flex: 1; min-width: 0; }
+  .list .remaining, .list .verdict { order: 1; flex-basis: 100%; }
+  .list .extra { order: 2; font: var(--ts-caption); }
+  .list td[data-label]::before { content: attr(data-label) ' '; color: var(--muted-soft); }
+}
