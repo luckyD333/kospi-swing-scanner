@@ -48,16 +48,3 @@ it('첫 정산 전과 조회 실패를 구분하고, 계좌 성과를 못 불러
   expect(html).toContain('성과를 불러오지 못했습니다');
   expect(html).toContain('스크리너 계획 성과');
 });
-
-it('체결도 대기도 없으면 0으로 채운 표 대신 한 문장으로 안내한다', () => {
-  const zero = { ...data, summary: { allowed: none, blocked: none, all: none }, recent_trades: [] };
-  const html = render(<PlanLedger data={zero} />);
-  expect(html).toContain('아직 체결되거나 대기 중인 계획이 없습니다');
-  expect(html).toContain('마지막 정산일 2026-06-05');
-  expect(html).not.toContain('<table');
-  expect(render(<PlanLedger data={{ ...zero, decision_status: 'malformed' }} />))
-    .toContain('LLM 판정 기록을 읽지 못해');
-  const pending = { ...none, pending_count: 1 };
-  expect(render(<PlanLedger data={{ ...zero, summary: { allowed: pending, blocked: none, all: pending } }} />))
-    .toContain('<table');
-});

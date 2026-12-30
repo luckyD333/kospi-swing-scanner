@@ -3,17 +3,8 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api.judge_screen import router as judge_screen_router
-from .api.llm_judgments import router as llm_judgments_router
-from .api.llm_state import router as llm_state_router
-from .api.llm_targets import router as llm_targets_router
-from .api.market import router as market_router
-from .api.muse_market import router as muse_market_router
-from .api.muse_results import router as muse_results_router
-from .api.paper_trading import router as paper_trading_router
-from .api.plan_judgments import router as plan_judgments_router
-from .api.plan_performance import router as plan_performance_router
-from .api.signals import router as signals_router
+from .api.external import EXTERNAL_ROUTERS
+from .api.web import WEB_ROUTERS
 
 app = FastAPI(title="Signal API", version="1.0.0")
 
@@ -25,14 +16,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(signals_router, prefix="/api")
-app.include_router(market_router, prefix="/api")
-app.include_router(paper_trading_router, prefix="/api")
-app.include_router(plan_performance_router, prefix="/api")
-app.include_router(plan_judgments_router, prefix="/api")
-app.include_router(llm_targets_router, prefix="/api")  # /llm-judgments/{ticker} 보다 먼저 등록해야 한다
-app.include_router(llm_judgments_router, prefix="/api")
-app.include_router(llm_state_router, prefix="/api")
-app.include_router(muse_results_router, prefix="/api")
-app.include_router(judge_screen_router, prefix="/api")
-app.include_router(muse_market_router, prefix="/api")
+# web용 API와 외부 연동용 API를 분리해 등록한다. 경로는 기존과 동일하다.
+for _router in WEB_ROUTERS:
+    app.include_router(_router, prefix="/api")
+for _router in EXTERNAL_ROUTERS:
+    app.include_router(_router, prefix="/api")

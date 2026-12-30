@@ -40,6 +40,7 @@
   overflow-wrap: anywhere;
 }
 .sub { margin-top: 4px; font: var(--ts-caption-sm); color: var(--muted-soft); overflow-wrap: anywhere; }
+.note { font: var(--ts-caption); color: var(--body); overflow-wrap: anywhere; }
 
 .heading { display: flex; flex-direction: column; gap: 12px; }
 

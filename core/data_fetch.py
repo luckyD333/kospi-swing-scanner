@@ -16,7 +16,7 @@ import pandas as pd
 
 from .cache.ohlcv_disk import OhlcvDiskCache
 from .data_sources.base import DailyDataSource, EtfListUnavailable
-from .data_sources.naver import NaverSource
+from .collector import create_source
 
 logger = logging.getLogger(__name__)
 
@@ -40,9 +40,9 @@ class DataClient:
         ohlcv_sources: list[DailyDataSource] | None = None,
     ):
         # NaverSource 인스턴스 공유 (크롤링 결과 캐시 공유)
-        naver = NaverSource()
-        self.ticker_list_sources = ticker_list_sources or [naver]
-        self.ohlcv_sources = ohlcv_sources or [naver]
+        default = create_source()
+        self.ticker_list_sources = ticker_list_sources or [default]
+        self.ohlcv_sources = ohlcv_sources or [default]
 
     def get_tickers(self, market: str, target_date: str) -> list[str]:
         etf_error: EtfListUnavailable | None = None

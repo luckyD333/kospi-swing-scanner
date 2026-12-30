@@ -2,11 +2,10 @@
 
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import PageHeader from '@/components/PageHeader';
-import page from '@/components/Page.module.css';
 import { formatKST, timestamp } from '@/lib/judge';
 import { conditionName, evaluate, isBatchStale, parseSelection, presets, serializeSelection, type Selection } from '@/lib/judge-screen';
 import { expandTerms } from '@/lib/labels';
+import { ts } from '@/lib/typography';
 import type { Algorithm, JudgeScreenResponse, ScreenData } from '@/types/judge-screen';
 import type { LlmSummaries } from '@/types/llm-judgment';
 import type { PlanJudgmentsResponse } from '@/types/plan-judgments';
@@ -31,8 +30,6 @@ function Scanner({ data, judgments, llm }: {
   const [group, setGroup] = useState<Algorithm['kind']>(
     () => algorithms.find(a => a.id === ids[0])?.kind ?? 'core'
   );
-  // 처음 연 주소에 선택이 있으면 펼친다. 이후에는 사용자가 여닫은 상태를 유지한다.
-  const [open, setOpen] = useState(ids.length > 0);
   const labels = new Map(algorithms.map(a => [a.id, conditionName(a)]));
   const selected = algorithms.filter(a => ids.includes(a.id));
   let unknownCount = 0;
@@ -56,47 +53,44 @@ function Scanner({ data, judgments, llm }: {
 
   return (
     <>
-      {universe.partial && <p role="alert">순위 일부를 불러오지 못해 종목 구성이 달라질 수 있습니다.</p>}
-      {!!failed.length && <details className={styles.warn}>
-        <summary>판정 실패 {failed.length}종목 제외</summary>
-        {failed.map(f => <p key={f.code}>{f.name} ({f.code}) · {f.reason}</p>)}
-      </details>}
-      <section aria-label="조건" className={styles.row}>
+      <header>
+        <p>{expandTerms(universe.definition)} · <strong>{universe.count}종목</strong></p>
+        {universe.partial && <p role="alert">순위 일부를 불러오지 못해 종목 구성이 달라질 수 있습니다.</p>}
+        {!!failed.length && <details className={styles.warn}>
+          <summary>판정 실패 {failed.length}종목 제외</summary>
+          {failed.map(f => <p key={f.code}>{f.name} ({f.code}) · {f.reason}</p>)}
+        </details>}
+      </header>
+      <section aria-label="빠른 선택" className={styles.row}>
+        <strong>빠른 선택</strong>
         {(Object.keys(presets) as (keyof typeof presets)[]).map(key =>
-          <button key={key} className={page.button} title={key === 'score' ? undefined : buyCondition}
-            aria-pressed={preset === key} onClick={() => update({ ids: [], mode: 'and', preset: key })}>
-            {presets[key]}
-          </button>)}
-        <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-          <summary>조건 고르기 {algorithms.length}개</summary>
-          <p className={styles.meta}>{expandTerms(universe.definition)}</p>
-          <div className={styles.tabs}>
-            {(Object.keys(groups) as Algorithm['kind'][]).map(kind =>
-              <button key={kind} aria-pressed={group === kind} onClick={() => setGroup(kind)}>
-                {groups[kind]} {algorithms.filter(a => a.kind === kind).length}
-              </button>)}
-          </div>
-          <div className={styles.row}>
-            {algorithms.filter(a => a.kind === group).map(a =>
-              <button key={a.id} title={criteria(a)} aria-pressed={ids.includes(a.id)}
-                className={[page.button, !a.matched_count && styles.zero, !a.computable && styles.unavailable].filter(Boolean).join(' ')}
-                onClick={() => toggle(a.id)}>
-                {labels.get(a.id)} <b>{a.matched_count}</b>
-                {!!a.unknown_count && <span className={styles.meta}> 확인 불가 {a.unknown_count}</span>}
-                {!a.computable && ' · 데이터 없음'}
-              </button>)}
-          </div>
-        </details>
+          <button key={key} title={key === 'score' ? undefined : buyCondition} aria-pressed={preset === key}
+            onClick={() => update({ ids: [], mode: 'and', preset: key })}>{presets[key]}</button>)}
       </section>
-      {(!!ids.length || preset) && <div className={styles.row}>
-        {ids.length >= 2 && <>
-          <button className={page.button} aria-pressed={mode === 'and'} onClick={() => update({ ...selection, mode: 'and' })}>모두 충족</button>
-          <button className={page.button} aria-pressed={mode === 'or'} onClick={() => update({ ...selection, mode: 'or' })}>하나 이상 충족</button>
-        </>}
-        {preset && <button className={page.button} onClick={() => update({ ids, mode })}>{presets[preset]} ×</button>}
-        {ids.map(id => <button key={id} className={page.button} onClick={() => toggle(id)}>{labels.get(id)} ×</button>)}
-        <button className={page.button} onClick={() => update({ ids: [], mode: 'and' })}>초기화</button>
-      </div>}
+      <section aria-label="조건">
+        <div className={styles.tabs}>
+          {(Object.keys(groups) as Algorithm['kind'][]).map(kind =>
+            <button key={kind} aria-pressed={group === kind} onClick={() => setGroup(kind)}>
+              {groups[kind]} {algorithms.filter(a => a.kind === kind).length}
+            </button>)}
+        </div>
+        <div className={styles.row}>
+          {algorithms.filter(a => a.kind === group).map(a =>
+            <button key={a.id} title={criteria(a)} aria-pressed={ids.includes(a.id)}
+              className={a.computable ? undefined : styles.unavailable} onClick={() => toggle(a.id)}>
+              {labels.get(a.id)} <b>{a.matched_count}</b>
+              {!!a.unknown_count && <span className={styles.meta}> 확인 불가 {a.unknown_count}</span>}
+              {!a.computable && ' · 데이터 없음'}
+            </button>)}
+        </div>
+      </section>
+      <div className={styles.row}>
+        <button aria-pressed={mode === 'and'} onClick={() => update({ ...selection, mode: 'and' })}>모두 충족</button>
+        <button aria-pressed={mode === 'or'} onClick={() => update({ ...selection, mode: 'or' })}>하나 이상 충족</button>
+        {preset && <button onClick={() => update({ ids, mode })}>{presets[preset]} ×</button>}
+        {ids.map(id => <button key={id} onClick={() => toggle(id)}>{labels.get(id)} ×</button>)}
+        <button onClick={() => update({ ids: [], mode: 'and' })}>초기화</button>
+      </div>
       {preset && preset !== 'score' && <p className={styles.meta}>{presets[preset]} · {buyCondition}</p>}
       {selected.map(a => <p key={a.id} className={a.computable ? styles.meta : styles.warn}>
         <strong>{labels.get(a.id)}</strong> · {a.computable ? criteria(a) : '필요한 공개 데이터가 없어 모든 종목에서 확인할 수 없습니다.'}
@@ -115,13 +109,13 @@ export default function JudgeScreen({ data, now, museAt, judgments, llm }: {
   const screenAt = data?.generated_at;
   const stale = screenAt && isBatchStale(timestamp(screenAt), now);
   return (
-    <main className={page.page + ' ' + styles.main}>
-      <PageHeader title="스크리너" meta={<>
-        {data?.universe && data.universe.count + '종목 · '}
+    <main className={styles.main}>
+      <h1 style={ts('display-md')}>스크리너</h1>
+      <p className={styles.meta}>
         조건식 {screenAt ? formatKST(screenAt) + ' 갱신' : '아직 없음'}
         {stale && <> · <span className={styles.warn}>오래된 데이터 · 최근 갱신 누락</span></>}
         {' · '}거장·판정단 {museAt ? formatKST(museAt) + ' 갱신' : '아직 없음'}
-      </>} />
+      </p>
       {!data ? <p role="alert">판정 결과를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
         : data.status === 'empty' ? <p>아직 배치가 실행되지 않았습니다. 첫 실행 후 판정 결과가 표시됩니다.</p>
         : <Scanner data={data} judgments={judgments} llm={llm} />}
