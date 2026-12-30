@@ -90,7 +90,7 @@ class JudgeVote(_Vote):
 
 
 class VotesDetail(_StrictModel):
-    expert1: list[ExpertVote] | None = None
+    expert1: Annotated[list[ExpertVote], Field(max_length=16)] | None = None
     masters: Annotated[list[MasterVote], Field(max_length=12)] | None = None
     judges24: Annotated[list[JudgeVote], Field(max_length=24)] | None = None
 

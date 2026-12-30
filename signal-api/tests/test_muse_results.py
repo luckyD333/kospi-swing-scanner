@@ -691,3 +691,17 @@ async def test_expanded_expert_votes(results_path):
         pick = (await client.get(URL)).json()["latest"]["picks"][0]
     assert pick["expert1_votes"] == 8
     assert pick["votes_detail"]["expert1"] == detail["expert1"]
+
+
+@pytest.mark.parametrize(("count", "expected_status"), [(12, 201), (16, 201), (17, 422)])
+async def test_expert1_votes_detail_limit(results_path, count, expected_status):
+    experts = [{"name": f"전문가{i}", "stance": "for", "reason": None} for i in range(count)]
+    payload = _payload(picks=[_pick(expert1_votes=count, votes_detail={"expert1": experts})])
+    async with _client() as client:
+        response = await client.post(URL, json=payload, headers=HEADERS)
+        assert response.status_code == expected_status
+        if expected_status == 201:
+            pick = (await client.get(URL)).json()["latest"]["picks"][0]
+            assert pick["votes_detail"]["expert1"] == experts
+        else:
+            assert not results_path.exists()
