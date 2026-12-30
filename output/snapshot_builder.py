@@ -130,7 +130,7 @@ def build_market_snapshot(
                 logger.warning(f"snapshot 안전망 실패 ({st}): {e}")
 
     indices = {
-        k: MarketIndexRaw(value=v["value"], change_pct=v["change_pct"])
+        k: MarketIndexRaw(value=v["value"], change_pct=v["change_pct"], quoted_at=v.get("quoted_at"))
         for k, v in market_indices.items()
         if isinstance(v, dict) and "value" in v
     }

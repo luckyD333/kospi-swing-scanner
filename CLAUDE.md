@@ -94,6 +94,7 @@ ETF 는 판정 목록과 별도로 더한다: `collect.py` 가 커버드콜·ETN
 - [Cron 자동화](./docs/cron_examples.md) — 수집/전략 schedule job 운영 예시
 - [VM 배포 가이드](./docs/deploy.md) — DigitalOcean Droplet + signal-api/web + nginx + 로컬 dev 모드
 - [LLM shadow 판정 API](./docs/plan-judgments-api.md) — Muse 가 마감 계획을 승인·축소·거부로 판정해 전송 (주문 미반영, 원장과 신호일+종목+input_hash 로 조인)
+- [LLM 필터·가격 판정 API](./docs/llm-judgments-api.md) — 원시 상태 조회, 판정 수신·검증·저장, 종목 상세 공개 (주문·모의 계좌 미반영)
 - [Detailed README](./README.md) — CLI 옵션, 환경변수, 트러블슈팅
 - [Trading system audit](./docs/audit/trading_system_audit.md) — 거래 시스템 감사 (CONDITIONAL PASS, High/Medium 이슈 + F1~F6 민감도)
 

@@ -49,6 +49,7 @@ from core.judge_data.collect import (
     collect_stock,
     drop_unconfirmed,
     fetch_index_bars,
+    save_index_bars,
     write_json_atomic,
 )
 from core.judge_data.convert import KST
@@ -212,6 +213,10 @@ def build_payload(
                 cache.save("KOSPI", {bar.date: bar.c for bar in confirmed})
             except (OSError, ValueError) as exc:
                 logger.warning("KOSPI 벤치마크 저장 실패: %s", exc)
+        try:
+            save_index_bars(cache, index_bars, now)
+        except (OSError, ValueError) as exc:
+            logger.warning("지수 일봉 저장 실패: %s", exc)
 
         def judge(entry: UniverseEntry) -> dict[str, Any] | str:
             """종목 결과 또는 실패 사유."""

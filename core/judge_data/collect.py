@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, time, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -38,6 +39,8 @@ _LIST_ITEMS = {"trend", "disclosure", "news"}
 
 STOCK_CHART_DAYS = 365 * 3
 INDEX_CHART_DAYS = 400
+INDEX_CACHE = "index_bars"  # judge_cache/index_bars.json: {시장: {fetched_at, bars}}
+SAVED_INDEX_BARS = 10  # LLM 상태는 5봉을 쓴다. 지난 시각의 상태를 만들 때 뒤의 봉을 빼도 남도록 더 둔다
 MARKET_CLOSE = time(15, 30)
 # 엔진이 직접 보는 최대 구간은 270봉(P17)이다. RSI·MACD 처럼 시작점의 영향을 받는 지표가
 # 3년치를 받았을 때와 같은 값으로 수렴하도록 여유를 둔다.
@@ -139,6 +142,21 @@ def _fetch_chart(client: NaverJudgeClient, kind: str, code: str, days: int, now:
 
 def fetch_index_bars(client: NaverJudgeClient, market: str, now: datetime) -> list[Bar] | None:
     return parse_index_bars(_fetch_chart(client, "index", market, INDEX_CHART_DAYS, now))
+
+
+def save_index_bars(cache: RawCache, index_bars: dict[str, list[Bar] | None], now: datetime) -> None:
+    """시장별 최근 지수 일봉을 진행 중인 당일 봉까지 남긴다. 받지 못한 시장은 이전 값과 시각을 유지한다."""
+    stored = cache.load(INDEX_CACHE)
+    for market, bars in index_bars.items():
+        valid = [
+            bar for bar in bars or []
+            if min(bar.o, bar.h, bar.l, bar.c) > 0 and all(map(math.isfinite, (bar.o, bar.h, bar.l, bar.c, bar.v)))
+        ]
+        if valid:
+            recent = sorted(valid, key=lambda bar: bar.date)[-SAVED_INDEX_BARS:]
+            stored[market] = {"fetched_at": now.isoformat(), "bars": [asdict(bar) for bar in recent]}
+    if stored:
+        cache.save(INDEX_CACHE, stored)
 
 
 def drop_unconfirmed(bars: list[Bar], market_status: Any, now: datetime) -> tuple[list[Bar], bool]:

@@ -1,5 +1,6 @@
 import type { MuseMarketResponse } from '@/types/muse-market';
 import type { JudgeScreenResponse } from '@/types/judge-screen';
+import type { LlmJudgmentsResponse } from '@/types/llm-judgment';
 import type { MusePreview, MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import type { PerformanceResponse, PlanPerformanceResponse } from '@/types/performance';
@@ -45,6 +46,15 @@ export async function fetchPlanJudgments(): Promise<PlanJudgmentsResponse> {
   const res = await fetch(`${API_BASE_URL}/api/plan-judgments`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
   if (!res.ok) throw new Error(`API ${res.status}: /api/plan-judgments`);
   return res.json() as Promise<PlanJudgmentsResponse>;
+}
+
+export async function fetchLlmJudgments(ticker: string): Promise<LlmJudgmentsResponse> {
+  const path = `/api/llm-judgments/${encodeURIComponent(ticker)}`;
+  const res = await fetch(API_BASE_URL + path, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+  // 종목 코드 형식이 아니면 조회 실패가 아니라 판정이 없는 것이다. 그래야 잘못된 주소가 404 로 끝난다.
+  if (res.status === 404 || res.status === 422) return { status: 'empty', code: ticker, name: null, judgments: [] };
+  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
+  return res.json() as Promise<LlmJudgmentsResponse>;
 }
 
 export function fetchMuseResults(): Promise<MuseResultsResponse>;

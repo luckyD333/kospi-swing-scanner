@@ -1,0 +1,155 @@
+{
+  "ticks": [
+    {"price": 1999, "down": 1999, "up": 1999},
+    {"price": 1999.5, "down": 1999, "up": 2000},
+    {"price": 2000, "down": 2000, "up": 2000},
+    {"price": 2001, "down": 2000, "up": 2005},
+    {"price": 4999, "down": 4995, "up": 5000},
+    {"price": 5000, "down": 5000, "up": 5000},
+    {"price": 5001, "down": 5000, "up": 5010},
+    {"price": 19999, "down": 19990, "up": 20000},
+    {"price": 20001, "down": 20000, "up": 20050},
+    {"price": 49999, "down": 49950, "up": 50000},
+    {"price": 50001, "down": 50000, "up": 50100},
+    {"price": 199999, "down": 199900, "up": 200000},
+    {"price": 200001, "down": 200000, "up": 200500},
+    {"price": 499999, "down": 499500, "up": 500000},
+    {"price": 500000, "down": 500000, "up": 500000},
+    {"price": 500001, "down": 500000, "up": 501000}
+  ],
+  "judgments": [
+    {
+      "name": "손익비 정확히 1.5, chaseLimit 생략",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9600, "target": 10600},
+      "passed": true, "reasons": [],
+      "prices": {"entry": 10000, "stop": 9600, "target": 10600, "chaseLimit": 10000}
+    },
+    {
+      "name": "chaseLimit null 은 진입가",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9600, "target": 10600, "chaseLimit": null},
+      "passed": true, "reasons": [],
+      "prices": {"entry": 10000, "stop": 9600, "target": 10600, "chaseLimit": 10000}
+    },
+    {
+      "name": "손익비 1.5 바로 아래",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9600, "target": 10590},
+      "passed": false, "reasons": ["rr_insufficient"],
+      "prices": {"entry": 10000, "stop": 9600, "target": 10590, "chaseLimit": 10000}
+    },
+    {
+      "name": "보정 전 손익비 1.5 가 보정 후 미달",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9890, "target": 10165},
+      "passed": false, "reasons": ["rr_insufficient"],
+      "prices": {"entry": 10000, "stop": 9890, "target": 10160, "chaseLimit": 10000}
+    },
+    {
+      "name": "손절만 올리고 나머지는 내림, 보정 후 손익비로 통과",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10009, "stop": 9591, "target": 10609, "chaseLimit": 10109},
+      "passed": true, "reasons": [],
+      "prices": {"entry": 10000, "stop": 9600, "target": 10600, "chaseLimit": 10100}
+    },
+    {
+      "name": "스윙 손절폭 정확히 8%",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9200, "target": 11200},
+      "passed": true, "reasons": [],
+      "prices": {"entry": 10000, "stop": 9200, "target": 11200, "chaseLimit": 10000}
+    },
+    {
+      "name": "스윙 손절폭 8.1%",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9190, "target": 11220},
+      "passed": false, "reasons": ["stop_cap_exceeded"],
+      "prices": {"entry": 10000, "stop": 9190, "target": 11220, "chaseLimit": 10000}
+    },
+    {
+      "name": "단타 손절폭 정확히 4%",
+      "style": "day", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9600, "target": 10600},
+      "passed": true, "reasons": [],
+      "prices": {"entry": 10000, "stop": 9600, "target": 10600, "chaseLimit": 10000}
+    },
+    {
+      "name": "단타 손절폭 4.1%",
+      "style": "day", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9590, "target": 10620},
+      "passed": false, "reasons": ["stop_cap_exceeded"],
+      "prices": {"entry": 10000, "stop": 9590, "target": 10620, "chaseLimit": 10000}
+    },
+    {
+      "name": "같은 4.1% 도 스윙이면 통과",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9590, "target": 10620},
+      "passed": true, "reasons": [],
+      "prices": {"entry": 10000, "stop": 9590, "target": 10620, "chaseLimit": 10000}
+    },
+    {
+      "name": "가격마다 다른 구간의 호가 단위",
+      "style": "day", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 50000, "stop": 47975, "target": 53090},
+      "passed": true, "reasons": [],
+      "prices": {"entry": 50000, "stop": 48000, "target": 53000, "chaseLimit": 50000}
+    },
+    {
+      "name": "보정하면 손절가와 진입가가 같아짐",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10005, "stop": 9999, "target": 10100},
+      "passed": false, "reasons": ["price_order_invalid"],
+      "prices": {"entry": 10000, "stop": 10000, "target": 10100, "chaseLimit": 10000}
+    },
+    {
+      "name": "손절가 0",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 0, "target": 11000},
+      "passed": false, "reasons": ["price_order_invalid"],
+      "prices": {"entry": 10000, "stop": 0, "target": 11000, "chaseLimit": 10000}
+    },
+    {
+      "name": "목표가와 진입가가 같음",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9600, "target": 10000},
+      "passed": false, "reasons": ["price_order_invalid"],
+      "prices": {"entry": 10000, "stop": 9600, "target": 10000, "chaseLimit": 10000}
+    },
+    {
+      "name": "chaseLimit 이 진입가보다 낮음",
+      "style": "swing", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9600, "target": 10600, "chaseLimit": 9990},
+      "passed": false, "reasons": ["chase_limit_below_entry"],
+      "prices": {"entry": 10000, "stop": 9600, "target": 10600, "chaseLimit": 9990}
+    },
+    {
+      "name": "손절폭과 손익비 모두 위반",
+      "style": "day", "filter_win_prob": 60, "price_win_prob": 60,
+      "input": {"entry": 10000, "stop": 9500, "target": 10100},
+      "passed": false, "reasons": ["stop_cap_exceeded", "rr_insufficient"],
+      "prices": {"entry": 10000, "stop": 9500, "target": 10100, "chaseLimit": 10000}
+    },
+    {
+      "name": "두 win_prob 모두 정확히 50",
+      "style": "swing", "filter_win_prob": 50, "price_win_prob": 50,
+      "input": {"entry": 10000, "stop": 9600, "target": 10600},
+      "passed": true, "reasons": [],
+      "prices": {"entry": 10000, "stop": 9600, "target": 10600, "chaseLimit": 10000}
+    },
+    {
+      "name": "필터 win_prob 만 50 미만",
+      "style": "swing", "filter_win_prob": 49.9, "price_win_prob": 90,
+      "input": {"entry": 10000, "stop": 9600, "target": 10600},
+      "passed": false, "reasons": ["filter_win_prob_low"],
+      "prices": {"entry": 10000, "stop": 9600, "target": 10600, "chaseLimit": 10000}
+    },
+    {
+      "name": "가격 win_prob 만 50 미만",
+      "style": "swing", "filter_win_prob": 90, "price_win_prob": 49.9,
+      "input": {"entry": 10000, "stop": 9600, "target": 10600},
+      "passed": false, "reasons": ["price_win_prob_low"],
+      "prices": {"entry": 10000, "stop": 9600, "target": 10600, "chaseLimit": 10000}
+    }
+  ]
+}

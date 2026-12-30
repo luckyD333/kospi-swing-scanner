@@ -34,6 +34,7 @@ class TickerSnapshot(BaseModel):
 class MarketIndexRaw(BaseModel):
     value: float
     change_pct: float
+    quoted_at: Optional[str] = None  # 이 지수를 받은 시각
 
 
 class MarketSnapshot(BaseModel):

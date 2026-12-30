@@ -100,15 +100,20 @@ def main() -> None:
     if not snapshot:
         logger.warning("전체 snapshot 없음, 부분 갱신 생략")
         return
+    # collected_at 은 받지 못한 지수에도 적용되므로 지수별 시각을 따로 남긴다. 시각이 없던 지수는 전체 수집 시각이다
+    stored_indices = snapshot.setdefault("market_indices", {})
+    for index in stored_indices.values():
+        index.setdefault("quoted_at", snapshot.get("generated_at"))
     if indices:
-        snapshot.setdefault("market_indices", {}).update(indices)
+        stored_indices.update({key: {**index, "quoted_at": now.isoformat()} for key, index in indices.items()})
         logger.info(f"  시장 지수 갱신: {list(indices.keys())}")
 
     existing_tickers = snapshot.setdefault("tickers", {})
     updated = 0
     for ticker, data in prices.items():
         if ticker in existing_tickers:
-            existing_tickers[ticker].update(data)
+            # collected_at 은 갱신하지 않은 종목에도 적용되므로 종목별 시각을 따로 남긴다
+            existing_tickers[ticker].update(data, quoted_at=now.isoformat())
             updated += 1
         # full snapshot 없는 ticker는 skip — partial entry 생성 시 TickerSnapshot 검증 실패
     logger.info(f"  현재가 갱신: {updated}/{len(tickers)}개 ({len(prices)-updated}개 full snapshot 없어 skip)")

@@ -36,7 +36,7 @@ from core.judge_screen_file import load_judge_screen
 from core.paper_trading import account_tickers
 from core.plan_ledger import active_tickers
 from core.universe import UniverseFilter, build_universe, from_judge_screen
-from output.snapshot_builder import build_market_snapshot
+from output.snapshot_builder import KST, build_market_snapshot
 
 logging.basicConfig(
     level=logging.INFO,
@@ -992,7 +992,8 @@ def _fetch_vix_history(period: str = "6mo"):
 
 
 def _fetch_market_indices(target_date: str) -> dict[str, dict]:
-    """KOSPI/KOSDAQ + 매크로 지수(USD/KRW, WTI, 국고채3Y, VIX) 수집."""
+    """KOSPI/KOSDAQ + 매크로 지수(USD/KRW, WTI, 국고채3Y, VIX) 수집. 지수마다 받은 시각 quoted_at 을 붙인다."""
+    quoted_at = datetime.now(KST).isoformat()
     try:
         from core.data_sources.naver import NaverSource
         src = NaverSource()
@@ -1006,7 +1007,7 @@ def _fetch_market_indices(target_date: str) -> dict[str, dict]:
         vix = _fetch_vix()
         if vix:
             result["vix"] = vix
-        return result
+        return {key: {**index, "quoted_at": quoted_at} for key, index in result.items()}
     except Exception as e:
         logger.warning(f"시장 인덱스 수집 실패 (계속 진행): {e}")
         return {}

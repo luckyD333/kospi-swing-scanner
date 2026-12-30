@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { fetchJudgeScreen, fetchMuseResults, fetchPlanJudgments, fetchSignal, fetchSignals } from '@/lib/api';
+import { fetchJudgeScreen, fetchLlmJudgments, fetchMuseResults, fetchPlanJudgments, fetchSignal, fetchSignals } from '@/lib/api';
 import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
 import { activeSignalCards, confirmedSignals, groupSignalCards, isHidden } from '@/lib/catalog';
 import { naverFinanceUrl } from '@/lib/external-links';
@@ -8,6 +8,7 @@ import { directionOf } from '@/lib/home-grid';
 import { formatChange, formatKST } from '@/lib/judge';
 import { judgmentFor } from '@/lib/plan-judgments';
 import DetailClient, { type DetailSource } from '@/components/DetailClient';
+import LlmSection from '@/components/LlmSection';
 import { AiSection, ScreenSection } from '@/components/SourceSections';
 
 export default async function Page({ params }: { params: Promise<{ ticker: string }> }) {
@@ -15,22 +16,24 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   const same = (code: string) => code.toUpperCase() === ticker.toUpperCase();
 
   // 신호가 없으면 null, 조회에 실패하면 undefined
-  const [signal, context, muse, judge, judgments] = await Promise.all([
+  const [signal, context, muse, judge, judgments, llm] = await Promise.all([
     fetchSignal(ticker).catch((error: Error) => error.message.startsWith('API 404') ? null : undefined),
     fetchSignals().catch(() => null),
     fetchMuseResults().catch(() => null),
     fetchJudgeScreen().catch(() => null),
     fetchPlanJudgments().catch(() => null),
+    fetchLlmJudgments(ticker).catch(() => null),
   ]);
 
   const screen = judge?.status === 'ok' ? judge : null;
   const pick = muse?.latest?.picks.find(p => same(p.code));
   const stock = screen?.stocks.find(s => same(s.code));
   const item = pick ?? stock;
+  const llmJudgments = llm?.judgments ?? [];
 
-  if (!signal && !item) {
+  if (!signal && !item && !llmJudgments.length) {
     // 일부 조회가 실패했다면 없는 종목이라고 단정할 수 없다.
-    if (signal === undefined || !muse || !judge) throw new Error('종목 데이터를 불러오지 못했습니다');
+    if (signal === undefined || !muse || !judge || !llm) throw new Error('종목 데이터를 불러오지 못했습니다');
     notFound();
   }
 
@@ -58,6 +61,8 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   if (showStrategy && context) sources.push({ id: 'source-strategy', label: '전략 신호' });
   if (pick) sources.push({ id: 'source-ai', label: 'AI 추천' });
   if (stock) sources.push({ id: 'source-screen', label: '스크리너' });
+  // 탈락한 판정만 있으면 선정 출처가 아니므로 배지를 달지 않고 구역만 보여 준다.
+  if (llmJudgments.some(j => j.passed)) sources.push({ id: 'source-llm', label: 'LLM 판정' });
 
   const notices: string[] = [];
   if (signal === undefined) {
@@ -71,6 +76,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   }
   if (!muse) notices.push('AI 추천을 불러오지 못했습니다');
   if (!judge) notices.push('스크리너를 불러오지 못했습니다');
+  if (!llm) notices.push('LLM 판정을 불러오지 못했습니다');
 
   // 숨긴 전략의 가격과 지표는 쓰지 않고, 화면에 표시하는 출처의 가격을 쓴다.
   const quotes = [
@@ -91,10 +97,16 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
       change_pct: quote.item.pct_change,
       _display: { change: formatChange(quote.item.pct_change), direction: directionOf(quote.item.pct_change) },
     },
-  } : { ...signal, matches });
-  const priceSource = quote
-    ? `${quote.label} · ${formatKST(quote.at)}`
-    : ['전략 신호', detail.generatedAtDisplay || context?.generated_at_display].filter(Boolean).join(' · ');
+  } : signal ? { ...signal, matches } : {
+    // LLM 판정만 있는 종목. 판정 가격은 현재가가 아니므로 상단 가격을 비워 둔다.
+    ticker: ticker.toUpperCase(),
+    name: llm?.name,
+    external_links: { naver_finance: naverFinanceUrl(ticker.toUpperCase()) },
+  });
+  const signalSource = signal
+    ? ['전략 신호', detail.generatedAtDisplay || context?.generated_at_display].filter(Boolean).join(' · ')
+    : undefined;
+  const priceSource = quote ? `${quote.label} · ${formatKST(quote.at)}` : signalSource;
   const now = Date.now();
 
   return (
@@ -118,6 +130,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
         generatedAt={muse!.latest!.generated_at} now={now} />}
       {stock && <ScreenSection stock={stock} candidate={candidate} data={screen!} now={now}
         judgment={judgmentFor(judgments, stock)} />}
+      {llmJudgments.length > 0 && <LlmSection judgments={llmJudgments} now={now} />}
     </DetailClient>
   );
 }

@@ -281,6 +281,8 @@ python scripts/build_judge.py --data-dir data --cache-root .cache
 
 캐시는 `<data-dir>/judge_cache/{code}.json`에 종목별로 저장하며 항목마다 `{"fetched_at", "data"}`를 가진다. 성공한 응답만 저장하고, 만료된 값은 다시 받기에 실패해도 쓰지 않는다. 손상된 파일은 무시하고 다시 받는다. 지워도 다음 실행에서 새로 만든다. 유니버스에서 빠진 종목의 파일을 자동으로 지우지는 않는다.
 
+지수는 같은 폴더에 두 파일로 남긴다. `KOSPI.json`은 모의 계좌 정산이 읽는 확정 종가이고, `index_bars.json`은 [LLM 입력 상태](./llm-judgments.md#지수-봉)가 읽는 KOSPI·KOSDAQ의 최근 일봉 10개다. 뒤의 파일에는 진행 중인 당일 봉도 들어 있다.
+
 parquet 일봉은 다음을 모두 만족할 때만 쓴다. 하나라도 어긋나면 차트 API로 받는다.
 
 - 파일을 읽을 수 있고 날짜 index와 시가·고가·저가·종가·거래량 컬럼이 모두 있다 (손상된 파일도 옮기거나 지우지 않는다)
