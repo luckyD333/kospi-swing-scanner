@@ -1,3 +1,4 @@
+import { isExpertPerspective } from '@/lib/avatars';
 import SpeakerAvatar from '@/components/SpeakerAvatar';
 import { formatKST, formatPrice } from '@/lib/judge';
 import { readableText } from '@/lib/judge-screen';
@@ -28,7 +29,9 @@ export default function StockReport({ stock: s, labels, judgment }: {
 }) {
   // 규칙 엔진의 MASTER_NOS는 8~19번이다.
   const masters = s.judges.filter(j => j.no >= 8 && j.no <= 19);
-  const judges = s.judges.filter(j => j.no < 8 || j.no > 19);
+  const others = s.judges.filter(j => j.no < 8 || j.no > 19);
+  const experts = others.filter(j => isExpertPerspective(j.name));
+  const judges = others.filter(j => !isExpertPerspective(j.name));
   const missingDisclosure = s.missing_inputs.includes('disclosure');
   return (
     <div className={styles.report}>
@@ -74,12 +77,17 @@ export default function StockReport({ stock: s, labels, judgment }: {
       <ConditionTags ids={s.unknown} labels={labels} />
       <p>누락 입력 · {s.missing_inputs.map(key => inputLabels[key] ?? key).join(', ') || '없음'}</p>
       <h3>규칙 판정 24명</h3>
-      {[{ title: '거장', members: masters }, { title: '판정단', members: judges }].map(({ title, members }) => (
+      {[{ title: '거장', members: masters }, { title: '전문가', members: experts }, { title: '판정단', members: judges }].map(({ title, members }) => (
         <section key={title} aria-label={title}>
           <h4>{title} {members.length}명</h4>
           <div className={styles.grid}>
             {members.map(j => <article key={j.no}>
-              <SpeakerAvatar name={j.name} /> <strong>{j.no}. {j.name} · {j.verdict}</strong> · 조건 충족도 {j.confidence ?? '-'}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowWrap: 'anywhere' }}>
+                <SpeakerAvatar name={j.name} />
+                <div>
+                  <strong>{j.no}. {j.name} · {j.verdict}</strong> · 조건 충족도 {j.confidence ?? '-'}
+                </div>
+              </div>
               <p>{readableText(j.reason)}</p>
             </article>)}
           </div>

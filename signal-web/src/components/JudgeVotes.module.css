@@ -32,6 +32,7 @@
 }
 .divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--hairline); }
 .bubble {
+  min-width: 0;
   background: var(--hairline);
   border-radius: 2px 14px 14px;
   padding: 8px 14px;

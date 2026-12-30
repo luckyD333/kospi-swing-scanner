@@ -96,7 +96,7 @@ describe('AI 추천', () => {
     expect(html).not.toContain('전문가 판정1');
     expect(html).toContain('매수 의견 없음');
     expect(html).toContain('매수 0 · 중립 0 · 매도 0 · 유보 0');
-    expect(html).toContain('전문가 회의 찬성 0/6 · 명단 미제공');
+    expect(html).toContain('전문가 회의 찬성 0표 · 명단 미제공');
     expect(html).toContain('회의 내용');
     const absent = renderVotes({ expert1_votes: null, expert2_votes: null, judges24: null });
     expect(absent).not.toContain('회의 내용');
@@ -123,14 +123,14 @@ describe('AI 추천', () => {
     }
     expect(summary).not.toMatch(/전문가1|거장3|위원1 ·/);
     expect(details).toContain('회의 내용');
-    for (const group of Object.values(votes_detail)) {
+    for (const group of [votes_detail.expert1, votes_detail.masters]) {
       for (const member of group ?? []) expect(details).toContain(member.name + '</strong>');
     }
     expect(details).toContain(reason);
-    expect(details.match(/<ul/g)).toHaveLength(3);
-    expect(details.match(/<li /g)).toHaveLength(42);
+    expect(details.match(/<ul/g)).toHaveLength(2);
+    expect(details.match(/<li /g)).toHaveLength(18);
     expect(details.match(/ · 보유/g)).toHaveLength(9);
-    expect(details.match(/ · 유보</g)).toHaveLength(6);
+    expect(details).not.toMatch(/위원|유보/);
   });
 
   it('칩을 탭하거나 키보드로 포커스하면 근거를 보여주고 Escape로 닫는다', () => {
@@ -143,7 +143,7 @@ describe('AI 추천', () => {
     ] };
     try {
       act(() => root.render(<JudgeList now={now} data={{
-        ...data, latest: { ...latest, picks: [{ ...pick, votes_detail }] },
+        ...data, latest: { ...latest, picks: [{ ...pick, expert2_votes: null, votes_detail }] },
       }} />));
       const buttons = container.querySelectorAll('button');
       const tooltip = () => container.querySelector('[role="tooltip"]');
@@ -202,26 +202,74 @@ describe('AI 추천', () => {
     masters: [{ name: '박거장', stance: 'for', style: 'short' }], judges24: [{ name: '최위원', stance: 'buy' }],
   };
 
-  it("그룹별 결론과 과거 집계를 표시한다", () => {
-    const groups = meeting({ group_conclusions: { expert: "추세 확인", masters: "관망", judges: "돌파 확인" } });
-    ["추세 확인", "관망", "돌파 확인"].forEach((text, i) => expect(groups[i]).toContain(text));
-    expect(renderVotes({ expert1_votes: 4 })).toContain("찬성 4/6 · 명단 미제공");
+  it('세로 순서로 결론을 기본 노출하고 과거 관점을 전문가로 한 번만 옮긴다', () => {
+    const names = ['시장 분석가', '뉴스 분석가', '여론 분석가', '리서치 매니저', '중립형', '트레이더'];
+    const fields: Partial<MusePick> = {
+      group_conclusions: { masters: '거장 의견', expert: '전문가 의견', judges: '과거 결론' },
+      expert1_votes: 7,
+      votes_detail: {
+        expert1: [...Array.from({ length: 6 }, (_, i) => '분야' + i), '시장분석가', '신규 분야']
+          .map(name => ({ name, stance: 'for' })),
+        judges24: names.map(name => ({ name, stance: 'buy' })),
+      },
+    };
+    const [summary, dialogs] = splitMeetings(renderVotes(fields));
+    expect(summary).toMatch(/선정 이유[\s\S]*거장 의견[\s\S]*전문가 의견[\s\S]*기술 분석/);
+    expect(summary).toContain('찬성 7표');
+    expect(renderVotes({ expert1_votes: 8 })).toContain('찬성 8표');
+    expect(summary).not.toMatch(/과거 결론|grid-template-columns/);
+    expect(dialogs).not.toMatch(/시장 분석가|판정단/);
+    for (const name of ['시장분석가', '신규 분야', ...names.slice(1)]) {
+      expect(meeting(fields)[1].split(name)).toHaveLength(2);
+    }
+    expect(meeting({ expert1_votes: null, votes_detail: { judges24: [{ name: '트레이더', stance: 'sell' }] } })).toHaveLength(1);
   });
 
-  it('규칙 판정과 거장 판정을 나누고 각각 끝에 집계 기반 결론을 붙인다', () => {
+  it('이동한 관점은 전문가 찬성 칩과 일부 명단 인원에서 제외하고 유보를 유지한다', () => {
+    const fields: Partial<MusePick> = { expert1_votes: 0, votes_detail: {
+      expert1: [{ name: '기존', stance: 'hold' }],
+      judges24: ['트레이더', '시장 분석가', '뉴스 분석가', '여론 분석가', '중립형']
+        .map((name, i) => ({ name, stance: i ? 'buy' : 'hold' })),
+    } };
+    const [summary] = splitMeetings(renderVotes(fields));
+    expect(summary).toContain('찬성 0표');
+    expect(summary).not.toContain('뉴스 분석가');
+    expect(meeting(fields)[1]).toMatch(/일부 명단 1명 기준.*기존 · 보유.*트레이더 · 유보 · 전문가 집계 제외.*뉴스 분석가 · 매수 · 전문가 집계 제외/);
+  });
+
+  it('과거 확장 발언은 양쪽 대화에 전문가로 표시하고 안건이 없으면 회의를 숨긴다', () => {
+    const discussion: DiscussionTurn[] = [
+      { speaker: '시장분석가', role: '판정단', code: pick.code, stance: 'hold', text: '과거 의견' },
+      { speaker: '의장', role: '의장', code: pick.code, stance: 'final', text: '마지막 판단' },
+    ];
+    expect(meeting({}, discussion)[1]).toContain('시장분석가 · 전문가 · 유보과거 의견');
+    expect(meeting({ expert1_votes: null, group_conclusions: { expert: '잔여 결론' } }, discussion)).toHaveLength(1);
+    const html = renderToStaticMarkup(<JudgeList now={now} data={{ ...data, latest: { ...latest, discussion } }} />);
+    expect(html.match(/시장분석가 · 전문가/g)).toHaveLength(2);
+    expect(splitMeetings(html)[0]).toMatch(/선정 이유[\s\S]*거장 판정[\s\S]*전문가 회의[\s\S]*기술 분석[\s\S]*판정단 · 규칙 판정[\s\S]*마지막 판단/);
+  });
+
+  it("그룹별 결론과 과거 집계를 표시한다", () => {
+    const groups = meeting({ group_conclusions: { expert: "추세 확인", masters: "관망", judges: "돌파 확인" } });
+    ["관망", "추세 확인"].forEach((text, i) => expect(groups[i]).toContain(text));
+    expect(renderVotes({ expert1_votes: 4 })).toContain("찬성 4표 · 명단 미제공");
+  });
+
+  it('거장 회의와 규칙 집계를 분리한다', () => {
     const sections = meeting({ votes_detail });
-    expect(sections).toHaveLength(3);
-    expect(sections[1]).toMatch(/^거장 판정.*박거장.*최종 회의 결론결론 미제공 · 집계 기반 요약찬성 3\/8 \(단기 3\/4 · 중기 0\/4\)$/);
-    expect(sections[2]).toMatch(/^판정단 · 규칙 판정.*최위원.*최종 회의 결론결론 미제공 · 집계 기반 요약전체 24명 집계 · 매수 15 · 중립 5 · 매도 2 · 유보 2$/);
+    expect(sections).toHaveLength(2);
+    expect(sections[0]).toMatch(/^거장 판정.*박거장.*최종 회의 결론결론 미제공 · 집계 기반 요약찬성 3\/8 \(단기 3\/4 · 중기 0\/4\)$/);
+    const [summary] = splitMeetings(renderVotes({ votes_detail }));
+    expect(summary).toMatch(/판정단 · 규칙 판정.*매수 15 · 중립 5 · 매도 2 · 유보 2.*최위원/);
     expect(sections.join()).not.toMatch(/최종 추천 논의|최종 결론/);
   });
 
   it('판정단 명단에서 거장 이름과 별칭을 제외한다', () => {
-    const groups = meeting({ votes_detail: { ...votes_detail, judges24: [
+    const groups = renderVotes({ votes_detail: { ...votes_detail, judges24: [
       { name: '박 거장', stance: 'buy' }, { name: '워렌 버핏', stance: 'buy' }, { name: '최위원', stance: 'buy' },
     ] } });
-    expect(groups[2]).toContain('최위원');
-    expect(groups[2]).not.toMatch(/박 거장|버핏/);
+    expect(groups.split('판정단 · 규칙 판정')[1]).toContain('최위원');
+    expect(groups.split('판정단 · 규칙 판정')[1]).not.toMatch(/박 거장|버핏/);
   });
 
   it('종목과 그룹별로 발언을 나누고 공통 결론은 전체 논의에만 둔다', () => {
@@ -233,24 +281,23 @@ describe('AI 추천', () => {
       { speaker: '의장', role: '의장', code: pick.code, stance: 'final', text: '종목 결론' },
       { speaker: '의장', role: '의장', stance: 'final', text: '전체 결론' },
     ];
-    const [expert, masters, judges] = meeting({ votes_detail }, discussion);
+    const [masters, expert] = meeting({ votes_detail }, discussion);
     expect(masters).toMatch(/라 · 거장 판정.*둘째 발언/);
     expect(masters).not.toContain('첫 발언');
-    expect(judges).toMatch(/나 · 규칙 판정.*첫 발언/);
-    expect(judges).not.toContain('둘째 발언');
+    expect(meeting({ votes_detail }, discussion)).toHaveLength(2);
     expect(expert).not.toMatch(/첫 발언|둘째 발언/);
-    expect([expert, masters, judges].join()).not.toMatch(/시황 점검|다른 종목|종목 결론|전체 결론/);
-    expect(meeting({}, discussion).at(-1)).toContain('첫 발언');
+    expect([masters, expert].join()).not.toMatch(/시황 점검|다른 종목|종목 결론|전체 결론/);
+    expect(meeting({}, discussion).join()).not.toContain('첫 발언');
     expect(meeting({}, discussion.slice(0, 4)).at(-1)).not.toContain('최종 결론');
     const fallback = meeting({ votes_detail }, [{ speaker: '박거장', role: '의장', code: pick.code, text: '추가 의견' }]);
-    expect(fallback.map(t => t.includes('추가 의견'))).toEqual([false, true, false]);
+    expect(fallback.map(t => t.includes('추가 의견'))).toEqual([true, false]);
   });
 
   it('일부 상세 명단으로 원본 집계를 덮어쓰지 않는다', () => {
     const votes_detail = { expert1: [{ name: '김민준', stance: 'for' as const }] };
     const html = renderVotes({ votes_detail });
     expect(html).toContain('매수 15 · 중립 5 · 매도 2 · 유보 2');
-    expect(html).toContain('>일부 명단 1/6명 기준<');
+    expect(html).toContain('>일부 명단 1명 기준<');
     expect(html).toContain('전문가 회의');
   });
 
@@ -293,12 +340,13 @@ describe('AI 추천', () => {
     expect(card).not.toMatch(/전문가 판정1|거장 단기 1\/4/);
     for (const part of [card, modal]) {
       expect(part).toContain('AI가 각 투자자의 관점을 가정해 작성한 의견이며 실제 발언이 아닙니다');
-      expect(part).toContain('매수 9 · 중립 8 · 매도 0 · 유보 7');
     }
-    expect(modal.match(/<li /g)).toHaveLength(24);
+    expect(card).toContain('매수 9 · 중립 8 · 매도 0 · 유보 7');
+    expect(modal).not.toContain('판정단');
+    expect(modal.match(/<li /g)).toHaveLength(12);
     expect(modal.split('</header>')[1].split('</dialog>')[0]).not.toMatch(/<p|평단/);
     const alone = renderVotes({ ...fields, expert2_votes: null });
-    expect(alone.match(/<li /g)).toHaveLength(12);
+    expect(alone).not.toContain('<li ');
     expect(alone).not.toContain('거장 판정');
     const zero = { buy: 0, neutral: 24, sell: 0, hold: 0 };
     const hmm = renderVotes({ ...fields, expert1_votes: null, judges24: zero,
@@ -410,10 +458,10 @@ describe('추천 논의', () => {
     const dialog = container.querySelector('dialog')!;
     expect(dialog.querySelector('header')?.textContent).toContain('실제 발언이 아닙니다');
     expect(Array.from(dialog.querySelectorAll('h3'), h => h.textContent))
-      .toEqual(['삼성전자 · 005930', '000660', '전체 논의']);
-    expect(dialog.textContent).toMatch(/진행.*시황 점검.*수급 개선.*보유.*추가 확인.*유보.*과열 우려.*최종 결론/);
+      .toEqual(['삼성전자 · 005930', '전체 논의']);
+    expect(dialog.textContent).toMatch(/진행.*시황 점검.*수급 개선.*보유.*추가 확인.*최종 결론/);
     expect(dialog.textContent?.match(/최종 결론/g)).toHaveLength(1);
-    expect(dialog.textContent).not.toContain('판정단');
+    expect(dialog.textContent).not.toMatch(/판정단|과열 우려/);
     expect(dialog.textContent).toContain(discussion[4].text);
   });
 

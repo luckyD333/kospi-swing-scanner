@@ -30,11 +30,12 @@ interface Options {
   candidate?: boolean;
   fail?: string[];
   discussion?: DiscussionTurn[];
+  expertVotes?: number | null;
   judged?: boolean;
   judgedHash?: string;
 }
 
-function mockData({ signal, expired, second, staleScan, ai, score, candidate, fail = [], discussion, judged, judgedHash }: Options) {
+function mockData({ signal, expired, second, staleScan, ai, score, candidate, fail = [], discussion, expertVotes = null, judged, judgedHash }: Options) {
   const additional = second ? [{ ticker: code, strategy: { ...strategy, id: 'strategy_two' },
     trade_plan: { ...trade_plan, entry: 3333 }, ranking: { rank: 2 } }] : [];
   const freshness = { bars_since_trigger: 3, price_drift_pct: 0, plan_expired: !!expired };
@@ -52,7 +53,7 @@ function mockData({ signal, expired, second, staleScan, ai, score, candidate, fa
       signals: signal ? [{ ticker: code, name: '가나', strategy, trade_plan, signal_freshness: freshness }, ...additional] : [],
     });
     if (key === 'muse-results') return Response.json({
-      status: 'ok', latest: { generated_at: '2026-12-28T14:30:00+09:00', picks: ai ? [pick] : [], discussion }, history: [],
+      status: 'ok', latest: { generated_at: '2026-12-28T14:30:00+09:00', picks: ai ? [{ ...pick, expert1_votes: expertVotes }] : [], discussion }, history: [],
     });
     if (key === 'plan-judgments') return Response.json({
       status: 'ok', shadow: true, date: example.stocks[0].base_date, dates: [], judgments: judged ? [{
@@ -168,7 +169,7 @@ it('목록 복귀는 방문 기록과 무관하게 홈으로 이동하고 외부
 });
 
 it('상세의 전문가 회의에 공통 의장 결론을 섞지 않는다', async () => {
-  const { host } = await render({ ai: true, discussion: [
+  const { host } = await render({ ai: true, expertVotes: 1, discussion: [
     { speaker: '가', role: '전문가', code, stance: 'for', text: '수급 개선' },
     { speaker: '의장', role: '의장', code, stance: 'final', text: '돌파를 근거로 선정' },
   ] });

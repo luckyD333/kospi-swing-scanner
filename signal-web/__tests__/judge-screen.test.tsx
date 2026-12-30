@@ -1,3 +1,4 @@
+import StockReport from '@/app/screen/StockReport';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { useSearchParams } from 'next/navigation';
@@ -259,4 +260,11 @@ it('펼친 행에 계획 미생성 사유를 표시하고 이전 배치도 지�
       stock={{ ...stock, plan: null, plan_reason, stage: 5 }} expanded toggle={() => {}} /></tbody></table>);
     expect(html).toContain('매매 계획 없음 — ' + (plan_reason ?? '과열 단계로 신규 진입 금지'));
   }
+});
+
+it('규칙 판정 안내를 유지하며 확장 관점은 전문가에만 표시한다', () => {
+  const judges = ['시장분석가', '뉴스 분석가', '여론 분석가', '리서치 매니저', '중립형', '트레이더', '기타']
+    .map((name, i) => ({ ...stock.judges[0], no: i + 1, name }));
+  const html = renderToStaticMarkup(<StockReport stock={{ ...stock, judges }} labels={new Map()} />);
+  expect(html).toMatch(/규칙 판정 24명[\s\S]*전문가 6명[\s\S]*시장분석가[\s\S]*트레이더[\s\S]*판정단 1명[\s\S]*기타/);
 });

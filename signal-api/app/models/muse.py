@@ -90,7 +90,7 @@ class JudgeVote(_Vote):
 
 
 class VotesDetail(_StrictModel):
-    expert1: Annotated[list[ExpertVote], Field(max_length=6)] | None = None
+    expert1: list[ExpertVote] | None = None
     masters: Annotated[list[MasterVote], Field(max_length=12)] | None = None
     judges24: Annotated[list[JudgeVote], Field(max_length=24)] | None = None
 
@@ -138,7 +138,7 @@ class MusePick(_StrictModel):
     core_matches: list[ShortText] = Field(default_factory=list, max_length=20)
     filter_passed: bool | None = None
     win_prob: Percent | None = None
-    expert1_votes: Annotated[int, Field(ge=0, le=6)] | None = None
+    expert1_votes: Annotated[int, Field(ge=0)] | None = None
     expert2_votes: Expert2Votes | None = None
     judges24: Judges24 | None = None
     group_conclusions: GroupConclusions | None = None

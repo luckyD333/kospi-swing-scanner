@@ -133,7 +133,7 @@ async def test_token_is_checked_before_body():
         pytest.param(_payload(picks=[_pick(reason="")]), id="reason-빈값"),
         pytest.param(_payload(picks=[_pick(price=0)]), id="price-0"),
         pytest.param(_payload(picks=[_pick(score=100.1)]), id="score-초과"),
-        pytest.param(_payload(picks=[_pick(expert1_votes=7)]), id="expert1-초과"),
+        pytest.param(_payload(picks=[_pick(expert1_votes=-1)]), id="expert1-음수"),
         pytest.param(_payload(picks=[_pick(expert1_votes=True)]), id="expert1-bool"),
         pytest.param(
             _payload(picks=[_pick(expert2_votes={"short": 5, "mid": 0, "long": 0})]),
@@ -334,7 +334,7 @@ async def test_accepts_four_masters_per_style():
     {"masters": [{"name": "가", "stance": "sell", "style": "short"}]},
     {"masters": [{"name": "가", "stance": "for", "style": "medium"}]},
     {"judges24": [{"name": "가", "stance": "for"}]},
-    {"expert1": [{"name": "가", "stance": "for"}] * 7},
+    {"expert1": "명단 오류"},
     {"masters": [{"name": "가", "stance": "for", "style": "long"}] * 13},
     {"judges24": [{"name": "가", "stance": "buy"}] * 25},
     {"expert1": [{"name": " ", "stance": "neutral"}]},
@@ -681,3 +681,13 @@ async def test_summary_views(results_path):
         assert stamp == {"generated_at": full["generated_at"], "picks": []}
         assert home["picks"][0]["code"] == full["picks"][0]["code"]
         assert "discussion" not in home and "reason" not in home["picks"][0]
+
+
+async def test_expanded_expert_votes(results_path):
+    detail = {"expert1": [{"name": f"전문가{i}", "stance": "for", "reason": None} for i in range(8)]}
+    payload = _payload(picks=[_pick(expert1_votes=8, votes_detail=detail)])
+    async with _client() as client:
+        assert (await client.post(URL, json=payload, headers=HEADERS)).status_code == 201
+        pick = (await client.get(URL)).json()["latest"]["picks"][0]
+    assert pick["expert1_votes"] == 8
+    assert pick["votes_detail"]["expert1"] == detail["expert1"]

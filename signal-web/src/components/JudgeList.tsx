@@ -23,17 +23,7 @@ export function PickReport({ pick, discussion }: { pick: MusePick; discussion?: 
   const { filter_passed: passed } = pick;
   return (
     <>
-      <div style={row}>
-        <span style={ts('button')}>점수 {pick.score?.toFixed(1) ?? '—'} · 단계 {pick.stage || '—'}</span>
-        {passed != null && (
-          <span style={{ ...chip, color: passed ? 'var(--quality-good)' : 'var(--quality-warn)' }}>
-            50% 필터 {passed ? '통과' : '미통과'}
-          </span>
-        )}
-        <span style={muted}>추정 승률 {pick.win_prob == null ? '—' : pick.win_prob.toFixed(1) + '%'}</span>
-        {pick.core_matches?.map((match, i) => <span key={i} style={muted}>{coreMatchLabel(match)}</span>)}
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%, 320px),1fr))', gap: 20 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
         <div style={{ whiteSpace: 'pre-line' }}>
           <p style={muted}>선정 이유</p>
           <p style={ts('body-md')}>{pick.reason || '—'}</p>
@@ -43,7 +33,21 @@ export function PickReport({ pick, discussion }: { pick: MusePick; discussion?: 
             </p>
           )}
         </div>
-        <JudgeVotes pick={pick} discussion={discussion} />
+        <JudgeVotes pick={pick} discussion={discussion}>
+          <section style={{ borderTop: line, paddingTop: 10 }}>
+            <h3 style={ts('button')}>기술 분석 (조건식 분석)</h3>
+            <div style={row}>
+              <span style={ts('button')}>점수 {pick.score?.toFixed(1) ?? '—'} · 단계 {pick.stage || '—'}</span>
+              {passed != null && (
+                <span style={{ ...chip, color: passed ? 'var(--quality-good)' : 'var(--quality-warn)' }}>
+                  50% 필터 {passed ? '통과' : '미통과'}
+                </span>
+              )}
+              <span style={muted}>추정 승률 {pick.win_prob == null ? '—' : pick.win_prob.toFixed(1) + '%'}</span>
+              {pick.core_matches?.map((match, i) => <span key={i} style={muted}>{coreMatchLabel(match)}</span>)}
+            </div>
+          </section>
+        </JudgeVotes>
       </div>
     </>
   );

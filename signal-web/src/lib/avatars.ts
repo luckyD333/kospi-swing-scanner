@@ -6,19 +6,21 @@ const masterAvatars = new Map<string, string>([
   ['벤자민그레이엄', '/avatars/graham.jpg'],
   ['벤저민그레이햄', '/avatars/graham.jpg'],
   ['제시리버모어', '/avatars/livermore.jpg'],
-  ['마틴럭', '/avatars/luck.svg'],
-  ['고베르단가잘라', '/avatars/gazala.svg'],
-  ['제이로', '/avatars/low.svg'],
-  ['마크미너비니', '/avatars/minervini.svg'],
-  ['마크미네르비니', '/avatars/minervini.svg'],
-  ['니콜라스다바스', '/avatars/darvas.svg'],
-  ['니콜라스다비스', '/avatars/darvas.svg'],
-  ['니콜라스다버스', '/avatars/darvas.svg'],
-  ['윌리엄오닐', '/avatars/oneil.svg'],
-  ['윌리엄오네일', '/avatars/oneil.svg'],
-  ['스탠리드러켄밀러', '/avatars/druckenmiller.svg'],
-  ['스탠리드러큰밀러', '/avatars/druckenmiller.svg'],
-  ['피터린치', '/avatars/lynch.svg'],
+  ['마틴럭', '/avatars/luck.jpg'],
+  ['고베르단가잘라', '/avatars/gazala.jpg'],
+  ['제이로', '/avatars/low.jpg'],
+  ['마크미너비니', '/avatars/minervini.jpg'],
+  ['마크미네르비니', '/avatars/minervini.jpg'],
+  ['니콜라스다바스', '/avatars/darvas.jpg'],
+  ['니콜라스다비스', '/avatars/darvas.jpg'],
+  ['니콜라스다버스', '/avatars/darvas.jpg'],
+  ['윌리엄오닐', '/avatars/oneil.jpg'],
+  ['윌리엄오네일', '/avatars/oneil.jpg'],
+  ['스탠리드러켄밀러', '/avatars/druckenmiller.jpg'],
+  ['스탠리드러큰밀러', '/avatars/druckenmiller.jpg'],
+  ['피터린치', '/avatars/lynch.jpg'],
+  ['폴튜더존스', '/avatars/jones.jpg'],
+  ['린다라쉬케', '/avatars/raschke.jpg'],
 ]);
 
 const avatars = new Map<string, string>([
@@ -61,4 +63,12 @@ export function isMasterSpeaker(name: string) {
 
 export function speakerAvatar(name: string) {
   return avatars.get(speakerKey(name));
+}
+
+const expertPerspectives = new Set([
+  '시장 분석가', '뉴스 분석가', '여론 분석가', '리서치 매니저', '중립형', '트레이더',
+].map(speakerKey));
+
+export function isExpertPerspective(name: string) {
+  return expertPerspectives.has(speakerKey(name));
 }
