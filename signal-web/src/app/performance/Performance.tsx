@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import PageHeader from '@/components/PageHeader';
+import page from '@/components/Page.module.css';
 import { accountLabel } from '@/lib/strategy';
 import type { Account, PerformanceResponse } from '@/types/performance';
 import EquityChart from './EquityChart';
@@ -8,13 +10,12 @@ import { Change, Table, reasons } from './Table';
 import { money, pct } from './format';
 import styles from './performance.module.css';
 
-const colors = ['#2997ff', '#ff7268', '#34d399', '#f59e0b', '#c4b5fd', '#f472b6', '#bef264', '#22d3ee'];
-
 export function Details({ account }: { account: Account }) {
   const stock = (order: Account['pending_orders'][number]) => <>{order.name} <small>{order.ticker}</small></>;
   return (
     <section>
       <h2>{account.label} 상세</h2>
+      <p>평가액 {money(account.equity)}</p>
       <h3>현재 보유</h3>
       <Table title="보유 종목" headers={['종목', '수량', '평균단가', '현재가', '평가손익', '손절가', '목표가', '보유일수']}
         rows={account.positions.map(p => [
@@ -43,44 +44,50 @@ export default function Performance({ data, children }: { data: PerformanceRespo
   const accounts = (data?.accounts ?? []).map(a => ({ ...a, label: accountLabel(a.id, a.label) }));
   const active = accounts.find(a => a.id === selected);
   const ordered = sorted ? [...accounts].sort((a, b) => b.return_pct - a.return_pct) : accounts;
-  const color = (a: Account) => colors[accounts.indexOf(a)];
+  const lead = active ?? accounts.reduce((best, a) => a.return_pct > best.return_pct ? a : best, accounts[0]);
 
   return (
-    <main className={styles.main}>
-      <h1>가상 매매 성과</h1>
-      <p>계좌당 5,000만원 · 종목당 초기 자본의 20% · 최대 5종목 · 신호 다음 거래일 시가 매수 · 매수·매도 비용 각각 0.1%</p>
-      <strong>기계적 규칙으로 계산한 가상 매매 결과이며 실제 수익이 아닙니다.</strong>
+    <main className={`${page.page} ${styles.main}`}>
+      <PageHeader title="가상 매매 성과" meta={<>
+        기계적 규칙으로 계산한 가상 매매 결과이며 실제 수익이 아닙니다
+        {data?.status === 'ok' && <> · 시작일 {data.started_at} · 마지막 정산일 {data.last_run_date}</>}
+      </>}>
+        <details>
+          <summary>계산 규칙</summary>
+          <p>계좌당 5,000만원 · 종목당 초기 자본의 20% · 최대 5종목 · 신호 다음 거래일 시가 매수 · 매수·매도 비용 각각 0.1%</p>
+        </details>
+      </PageHeader>
       {!data ? <p role="alert">성과를 불러오지 못했습니다. 잠시 후 <a href="/performance">다시 시도</a>해 주세요.</p>
         : data.status === 'empty' ? <p>아직 가상 매매를 시작하지 않았습니다. 첫 정산 후 성과가 표시됩니다.</p>
         : <>
-          <p>시작일 {data.started_at} · 마지막 정산일 {data.last_run_date}</p>
-          <section>
-            <div className={styles.row}>
-              <h2>계좌 요약</h2>
-              <button aria-pressed={!sorted} onClick={() => setSorted(false)}>계좌 순</button>
-              <button aria-pressed={sorted} onClick={() => setSorted(true)}>수익률 높은 순</button>
-            </div>
-            <p>계좌명을 선택하면 해당 계좌의 곡선과 상세 내역을 볼 수 있습니다.</p>
-            <Table title="계좌 요약" headers={['계좌', '평가액', '누적 수익률', '최대 낙폭(MDD)', '승률', '거래 수', '보유 수']}
-              rows={ordered.map(a => [
-                <button key={a.id} aria-pressed={active === a} onClick={() => setSelected(active === a ? null : a.id)}>
-                  <span style={{ color: color(a) }}>● </span>{a.label}
-                </button>,
-                money(a.equity),
-                <strong key="return"><Change value={a.return_pct} unit="%" /></strong>,
-                <Change key="mdd" value={a.mdd_pct} unit="%" />, pct(a.win_rate_pct), a.trade_count, a.positions.length,
-              ])} />
-          </section>
-          <section>
-            <EquityChart accounts={active ? [active] : accounts}
-              lead={active ?? accounts.reduce((best, a) => a.return_pct > best.return_pct ? a : best)}
-              benchmark={data.benchmark_curve} end={data.last_run_date}
-              title={<>
-                <h2>자산 곡선</h2>
-                <button aria-pressed={!active} onClick={() => setSelected(null)}>전체 계좌</button>
-                {active && <strong style={{ color: color(active) }}>{active.label}</strong>}
-              </>} />
-          </section>
+          <div className={styles.columns}>
+            <section>
+              <EquityChart accounts={active ? [active] : accounts} lead={lead}
+                benchmark={data.benchmark_curve} end={data.last_run_date}
+                title={<div className={styles.title}>
+                  <h2>자산 곡선</h2>
+                  {active && <button className={page.button} onClick={() => setSelected(null)}>전체 계좌</button>}
+                </div>} />
+            </section>
+            <section className={styles.summary}>
+              <div className={styles.row}>
+                <h2>계좌 요약</h2>
+                <button className={page.button} aria-pressed={!sorted} onClick={() => setSorted(false)}>계좌 순</button>
+                <button className={page.button} aria-pressed={sorted} onClick={() => setSorted(true)}>수익률 높은 순</button>
+              </div>
+              <Table title="계좌 요약" headers={['계좌', '누적 수익률', '최대 낙폭(MDD)', '승률', '거래 수', '보유 수']}
+                rows={ordered.map(a => [
+                  <button key={a.id} aria-pressed={active === a} onClick={() => setSelected(active === a ? null : a.id)}
+                    style={{ color: a === lead ? 'var(--accent)' : undefined }}
+                    data-idle={!a.trade_count && !a.positions.length ? '' : undefined}>
+                    {a.label}
+                  </button>,
+                  <strong key="return"><Change value={a.return_pct} unit="%" /></strong>,
+                  <Change key="mdd" value={a.mdd_pct} unit="%" />, pct(a.win_rate_pct), a.trade_count, a.positions.length,
+                ])} />
+              <p>계좌명을 선택하면 해당 계좌의 곡선과 상세 내역을 볼 수 있습니다.</p>
+            </section>
+          </div>
           {active && <Details account={active} />}
         </>}
       {children}
