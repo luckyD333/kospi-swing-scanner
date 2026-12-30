@@ -10,7 +10,7 @@
 .main [role="alert"] { color: var(--quality-warn); }
 .main section { margin-top: 32px; }
 .columns { display: grid; grid-template-columns: minmax(0, 1.618fr) minmax(0, 1fr); gap: 0 40px; align-items: start; }
-@media (max-width: 1100px) {
+@media (max-width: 1180px) {
   .columns { grid-template-columns: minmax(0, 1fr); }
 }
 .title { display: flex; align-items: center; gap: 8px; margin-right: auto; }

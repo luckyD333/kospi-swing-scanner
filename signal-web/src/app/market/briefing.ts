@@ -249,8 +249,10 @@ export function merge(items: Briefing[]) {
   return { analysis, news, events: events.sort((a, b) => a.key - b.key), other };
 }
 
-export function groupEvents(events: ReturnType<typeof merge>['events']) {
-  const groups = new Map<number, { label: string; tone: string; items: string[] }>();
+export function groupEvents(events: ReturnType<typeof merge>['events'], now = Date.now()) {
+  // 일정의 day 는 UTC 자정 값이므로 오늘도 한국 날짜의 UTC 자정으로 바꿔 비교한다.
+  const today = Math.floor((now + 9 * 3600000) / 86400000) * 86400000;
+  const groups = new Map<number, { label: string; today: boolean; items: string[] }>();
   for (const { text, day, highlight } of events) {
     let title = text.replaceAll('**', '');
     if (highlight && title.startsWith(highlight.label)) title = title.slice(highlight.label.length);
@@ -263,7 +265,7 @@ export function groupEvents(events: ReturnType<typeof merge>['events']) {
       const date = day === undefined ? undefined : new Date(day);
       const label = date
         ? `${date.getUTCMonth() + 1}/${date.getUTCDate()} ${'일월화수목금토'[date.getUTCDay()]}` : '날짜 미정';
-      groups.set(id, group = { label, tone: highlight?.tone ?? 'later', items: [] });
+      groups.set(id, group = { label, today: day === today, items: [] });
     }
     group.items.push(title || text);
   }

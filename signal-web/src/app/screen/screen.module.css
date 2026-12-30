@@ -8,6 +8,9 @@
 .main > div { margin-bottom: 12px; }
 .row summary { cursor: pointer; line-height: 32px; }
 .row details[open] { flex-basis: 100%; }
+.row details > p { margin-bottom: 12px; }
+/* 조건 설명의 마지막 줄이 결과 구역의 윗선에 붙지 않게 한다 */
+.main > p + section { margin-top: 12px; }
 .tags span {
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-sm);

@@ -202,11 +202,11 @@ it('앱마다 일정이 있는 최신 브리핑의 일정만 쓴다', () => {
 it('일정을 날짜별로 묶고 제목에서 날짜를 뺀다', () => {
   const { events } = merge([briefing('A', '15:27',
     '- **12/30(수) 15:30**: 정규장 폐장\n- 2026/12/30 23:45 시카고 PMI\n- 2027/01/04 개장\n- 2027/01/05\n- 미정 발표')]);
-  expect(groupEvents(events)).toEqual([
-    { label: '12/30 수', tone: 'today', items: ['15:30 정규장 폐장', '23:45 시카고 PMI'] },
-    { label: '1/4 월', tone: 'later', items: ['개장'] },
-    { label: '1/5 화', tone: 'later', items: ['2027/01/05'] },
-    { label: '날짜 미정', tone: 'later', items: ['미정 발표'] },
+  expect(groupEvents(events, Date.parse('2026-12-30T08:00:00+09:00'))).toEqual([
+    { label: '12/30 수', today: true, items: ['15:30 정규장 폐장', '23:45 시카고 PMI'] },
+    { label: '1/4 월', today: false, items: ['개장'] },
+    { label: '1/5 화', today: false, items: ['2027/01/05'] },
+    { label: '날짜 미정', today: false, items: ['미정 발표'] },
   ]);
 });
 

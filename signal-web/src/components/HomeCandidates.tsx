@@ -14,33 +14,34 @@ const CHANGE_COLOR = { up: 'var(--gain)', down: 'var(--loss)', flat: 'var(--flat
 
 function CandidateTable({ label, items, showRemaining }: { label: string; items: StagedCandidate[]; showRemaining: boolean }) {
   return (
-    <table className={`${page.table} ${styles.list}`} aria-label={label}>
-      <thead>
-        <tr>
-          <th>종목</th>
-          <th className={page.num}>현재가</th>
-          <th className={page.num}>등락률</th>
-          <th className={page.num}>점수</th>
-          <th>단계</th>
-          <th>판정</th>
-          {showRemaining && <><th>남은 조건</th><th>핵심조합</th></>}
+    // 640px 이하에서 display 를 바꾸면 일부 브라우저의 화면 낭독기가 표로 읽지 못해 역할을 적는다.
+    <table role="table" className={`${page.table} ${styles.list}`} aria-label={label}>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader">종목</th>
+          <th role="columnheader" className={page.num}>현재가</th>
+          <th role="columnheader" className={page.num}>등락률</th>
+          <th role="columnheader" className={page.num}>점수</th>
+          <th role="columnheader">단계</th>
+          <th role="columnheader">판정</th>
+          {showRemaining && <><th role="columnheader">남은 조건</th><th role="columnheader">핵심조합</th></>}
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         {items.map(({ stock, combination, remaining }) => (
-          <tr key={stock.code}>
-            <td className={styles.name}>
+          <tr role="row" key={stock.code}>
+            <td role="cell" className={styles.name}>
               <Link href={`/signals/${encodeURIComponent(stock.code)}`} prefetch={false}>{stock.name}</Link>
               {' '}<span style={ts('caption', 'var(--muted)')}>{stock.code}</span>
             </td>
-            <td className={page.num}>{stock.price.toLocaleString('ko-KR')}</td>
-            <td className={page.num} style={{ color: CHANGE_COLOR[directionOf(stock.pct_change)] }}>{formatChange(stock.pct_change)}</td>
-            <td className={`${page.num} ${styles.extra}`} data-label="점수">{stock.score ?? '—'}</td>
-            <td className={styles.extra} data-label="단계">{stock.stage_name || '—'}</td>
-            <td className={styles.extra} data-label="판정">{stock.verdict || '—'}</td>
+            <td role="cell" className={page.num}>{stock.price.toLocaleString('ko-KR')}</td>
+            <td role="cell" className={page.num} style={{ color: CHANGE_COLOR[directionOf(stock.pct_change)] }}>{formatChange(stock.pct_change)}</td>
+            <td role="cell" className={`${page.num} ${styles.extra}`} data-label="점수">{stock.score ?? '—'}</td>
+            <td role="cell" className={styles.extra} data-label="단계">{stock.stage_name || '—'}</td>
+            <td role="cell" className={styles.extra} data-label="판정">{stock.verdict || '—'}</td>
             {showRemaining && <>
-              <td className={styles.remaining} data-label="남은 조건">{remaining.map(expandTerms).join(' · ') || '없음'}</td>
-              <td className={styles.extra} data-label="핵심조합">{combination?.name ?? '—'}</td>
+              <td role="cell" className={styles.remaining} data-label="남은 조건">{remaining.map(expandTerms).join(' · ') || '없음'}</td>
+              <td role="cell" className={styles.extra} data-label="핵심조합">{combination?.name ?? '—'}</td>
             </>}
           </tr>
         ))}

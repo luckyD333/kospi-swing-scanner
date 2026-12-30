@@ -85,6 +85,15 @@ it('단계마다 표 하나로 나누고 점수순으로 놓아 상세로 연결
   expect(html).toContain('2종목 중 점수순 2종목');
 });
 
+it('좁은 화면에서 배치를 바꿔도 표로 읽히도록 역할을 적는다', () => {
+  const html = renderToStaticMarkup(<HomeCandidates data={select([stock('가')])} />);
+  for (const [tag, role] of [['table', 'table'], ['thead', 'rowgroup'], ['tbody', 'rowgroup'],
+    ['tr', 'row'], ['th', 'columnheader'], ['td', 'cell']]) {
+    const tags = html.match(new RegExp('<' + tag + '[ >][^>]*>?', 'g'))!;
+    expect(tags.filter(t => !t.includes(`role="${role}"`))).toEqual([]);
+  }
+});
+
 it('현황 요약에서 0건인 단계를 뺀다', () => {
   const html = renderToStaticMarkup(<HomeSummary data={select([stock('가')])} />);
   expect(html).toContain('임박 1');

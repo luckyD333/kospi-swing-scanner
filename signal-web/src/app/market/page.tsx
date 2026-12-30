@@ -63,8 +63,8 @@ function Daily({ items }: { items: Briefing[] }) {
       </section>}
       {!!events.length && <section className={page.section + ' ' + styles.events}>
         <h2>다가오는 일정</h2>
-        {groupEvents(events).map(({ label, tone, items }) => <Fragment key={label}>
-          <h3 aria-current={tone === 'today' ? 'date' : undefined}>{label}{tone === 'today' && ' (오늘)'}</h3>
+        {groupEvents(events).map(({ label, today, items }) => <Fragment key={label}>
+          <h3 aria-current={today ? 'date' : undefined}>{label}{today && ' (오늘)'}</h3>
           <ul>{items.map((text, i) => <li key={i}><Markdown source={text} /></li>)}</ul>
         </Fragment>)}
       </section>}

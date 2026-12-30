@@ -193,6 +193,22 @@ it('본문과 표의 부호 있는 등락률만 강조하고 코드와 날짜는
   expect(spans[0].className).not.toEqual(spans[1].className);
 });
 
+it.each([
+  ['브리핑 생성일이 어제인 일정에는 오늘을 붙이지 않는다', '2026-12-30T08:00:00+09:00', '12/29 화'],
+  ['UTC로 전날인 한국 시각 오전에도 오늘 일정에 붙인다', '2026-12-29T08:00:00+09:00', '12/29 화 (오늘)'],
+])('%s', async (_, now, heading) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+  try {
+    const item = { ...latest, body_markdown: '### 다가오는 일정\n- 12/29 발표' };
+    document.body.innerHTML = await page(Response.json({ ...data, latest: item, briefings: [item] }));
+    const title = document.querySelector('main h3')!;
+    expect(title.textContent).toBe(heading);
+    expect(title.getAttribute('aria-current')).toBe(heading.endsWith('(오늘)') ? 'date' : null);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 function merged(day: string, body_markdown: string) {
   return merge([{ ...latest, kind: 'intraday', generated_at: day + 'T09:00:00+09:00',
     received_at: latest.generated_at, news_items: [], duplicate_news: [], body_markdown }]);
