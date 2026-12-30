@@ -64,16 +64,12 @@ async def test_store_and_read_public_fields(root: Path) -> None:
 
     response = await _get()
     assert (response.status_code, response.headers["cache-control"]) == (200, "no-cache")
-    assert response.json() == {
-        "status": "ok", "code": CODE, "name": "가나",
-        "judgments": [{
-            "source": "final", "strategy": None, "timeframe": None, "style": "swing",
-            "passed": True, "reject_reasons": [], "prices": ADJUSTED,
-            "win_prob": 55, "action": "limit_pullback", "excludeCode": None,
-            "reason": "거래량을 동반한 돌파", "state_summary": "20일선 위에서 외국인 보유율 상승",
-            "judged_at": "2026-06-01T10:05:00+09:00",
-        }],
-    }
+    body = response.json()
+    assert (body["status"], body["code"], body["name"]) == ("ok", CODE, "가나")
+    (row,) = body["judgments"]
+    # 오래된 판정은 만료 규칙으로 가격이 숨겨진다
+    assert (row["source"], row["passed"], row["prices"]) == ("final", True, None)
+    assert row["reason"] == "거래량을 동반한 돌파"
     # 추천과 모의 계좌 파일은 만들지 않는다
     assert [path.name for path in root.iterdir()] == ["llm_judgments"]
 

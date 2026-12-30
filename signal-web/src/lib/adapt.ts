@@ -41,7 +41,6 @@ export interface MatchProps {
   opportunityFactors: RegretFactor[] | null;
   signalComponents: SignalComponent[];
   signalStatus: SignalStatus;  // VALID | TARGET_REACHED | STOPPED_OUT | STALE
-  signalFreshness?: SignalFreshness;
 }
 
 export interface DetailProps {
@@ -67,16 +66,6 @@ export interface DetailProps {
   // 기회 점수 — matches[0] (top 매칭) 대표값. 잠재력과 동급의 ticker 단위 노출용.
   opportunityScore: number | null;
   opportunityFactors: RegretFactor[] | null;
-  topTradePlan: {
-    entry: number;
-    stop: number;
-    target1: number | null;
-    target2: number | null;
-    rrRatio: number | null;
-    rrBand: string | null;
-    orderTypeLabel: string | null;   // 역지정가 / 지정가 / 시장가 / 상한 지정가
-    maxChase: number | null;         // 감사 F6: 갭상승 추격 상한
-  } | null;
   matches: MatchProps[];
   rsi1d: number | null;
   rsi1w: number | null;
@@ -100,9 +89,6 @@ export interface CardProps {
   priceDisplay: string;
   changeDisplay: string;
   direction: 'up' | 'down' | 'flat';
-  entry: number;                 // UI 주 진입가 (EOD 종가)
-  stop: number;                  // UI 주 손절가
-  target1: number | null;
   reward1Pct: number | null;
   currentPrice: number | null;
   signalComponents: SignalComponent[];
@@ -118,8 +104,6 @@ export interface CardProps {
   rank: number | null;
   allStrategyTags?: Array<{ label: string; timeframe: string }>;
   signalStatus: SignalStatus;    // VALID | TARGET_REACHED | STOPPED_OUT | STALE
-  orderTypeLabel: string | null;
-  maxChase: number | null;       // 감사 F6: 갭상승 추격 상한 (IMMEDIATE 한정)
   // PR-B (P0-2): 상품 유형 + 풀
   productType: string | null;
   pool: string | null;
@@ -195,7 +179,6 @@ export function adaptDetailV2(raw: any): DetailProps {
       : null,
     signalComponents: normalizeSignalComponents(m.signal_components),
     signalStatus: (m.signal_status ?? 'VALID') as SignalStatus,
-    signalFreshness: m.signal_freshness ?? undefined,
   }));
 
   const firstMatch = raw.matches?.[0];
@@ -234,18 +217,6 @@ export function adaptDetailV2(raw: any): DetailProps {
     potentialFactors,
     opportunityScore: topOpportunityScore,
     opportunityFactors: topOpportunityFactors,
-    topTradePlan: firstMatch?.trade_plan
-      ? {
-          entry: firstMatch.trade_plan.entry ?? 0,
-          stop: firstMatch.trade_plan.stop ?? 0,
-          target1: firstMatch.trade_plan.target_1 ?? null,
-          target2: firstMatch.trade_plan.target_2 ?? null,
-          rrRatio: firstMatch.trade_plan.rr_ratio ?? null,
-          rrBand: firstMatch.trade_plan.rr_band ?? null,
-          orderTypeLabel: firstMatch.trade_plan.order_type_label_ko ?? null,
-          maxChase: firstMatch.trade_plan.max_chase ?? null,
-        }
-      : null,
     matches,
     rsi1d: firstMatch?.trade_plan?.rsi_1d ?? null,
     rsi1w: firstMatch?.trade_plan?.rsi_1w ?? null,
@@ -277,10 +248,6 @@ export function adaptSignal(signal: Signal, generatedAtDisplay: string): CardPro
   const direction = d?.direction ?? 'flat';
 
   const tp = signal.trade_plan;
-  const der = tp.derived;
-  const displayEntry = tp.entry;
-  const displayStop = tp.stop;
-  const displayReward1Pct = der?.reward_1_pct ?? null;
 
   return {
     ticker: signal.ticker,
@@ -288,10 +255,7 @@ export function adaptSignal(signal: Signal, generatedAtDisplay: string): CardPro
     priceDisplay,
     changeDisplay,
     direction,
-    entry: displayEntry,
-    stop: displayStop,
-    target1: tp.target_1,
-    reward1Pct: displayReward1Pct,
+    reward1Pct: tp.derived?.reward_1_pct ?? null,
     currentPrice: lq?.current_price ?? null,
     signalComponents: normalizeSignalComponents(signal.signal_components),
     rsi: tp.rsi_14 ?? null,
@@ -312,8 +276,6 @@ export function adaptSignal(signal: Signal, generatedAtDisplay: string): CardPro
       ?? null,
     rank: signal.ranking?.rank ?? null,
     signalStatus: signal.signal_status ?? 'VALID',
-    orderTypeLabel: tp.order_type_label_ko ?? null,
-    maxChase: tp.max_chase ?? null,
     productType: signal.product_type ?? null,
     pool: signal.pool ?? null,
     confirmationLevel: signal.confirmation_level ?? null,

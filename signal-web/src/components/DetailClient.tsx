@@ -30,7 +30,9 @@ interface Props {
   // 상단 가격의 출처와 시각
   priceSource?: string;
   showStrategy?: boolean;
-  // AI 추천·스크리너 구역
+  // 가격 바로 아래의 대표 AI 매매 계획
+  aiPlan?: ReactNode;
+  // AI 추천·스크리너·전략별 LLM 판정 구역
   children?: ReactNode;
   marketIndices: Record<string, MarketIndex>;
   targetDateDisplay?: string;
@@ -56,54 +58,17 @@ const COMPONENT_STATUS = {
 
 const fmt = (n: number | null): string => n == null ? '—' : n.toLocaleString('ko-KR');
 
-const signed = (n: number): string => `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
-
-function TradePlan({ detail }: { detail: DetailProps }) {
-  const { topTradePlan: plan, matches, holdingStatus, recommendedHoldingBars, holdingConfidence } = detail;
-  if (!plan) return null;
-  const { entry, stop, target1, target2, orderTypeLabel, maxChase } = plan;
-  const freshness = matches[0]?.signalFreshness;
-  const drift = freshness?.price_drift_pct;
-  const risk = entry > 0 && stop > 0
-    ? `리스크 ${fmt(entry - stop)} (${((entry - stop) / entry * 100).toFixed(1)}%)` : null;
-  const reward = (target: number | null) =>
-    target != null && entry > 0 ? signed((target - entry) / entry * 100) : null;
-
+// 추천 보유 기간 (상황별 holding 추천 — plan: warm-percolating-cosmos.md)
+function HoldingGuide({ detail: { holdingStatus, recommendedHoldingBars, holdingConfidence } }: { detail: DetailProps }) {
+  if (!HOLDING_GUIDE_ENABLED || !holdingStatus) return null;
   return (
-    <>
-      {freshness?.plan_expired && (
-        <p className={styles.warning}>
-          신호 만료{freshness.bars_since_trigger != null &&
-            ` (${freshness.bars_since_trigger}${matches[0].strategy.timeframe === '1h' ? '시간' : '봉'} 경과)`}
-        </p>
-      )}
-      <StatGrid dimmed={freshness?.plan_expired} items={[
-        {
-          label: '진입가', value: fmt(entry), tone: 'var(--link)',
-          sub: <>
-            {risk && <p>{risk}</p>}
-            {drift != null && Math.abs(drift) >= 5 && (
-              <p style={{ color: Math.abs(drift) >= 10 ? C_BAD : 'var(--quality-warn)' }}>{signed(drift)} 진행</p>
-            )}
-            {orderTypeLabel && <p>주문 방법 {orderTypeLabel}</p>}
-            {orderTypeLabel && maxChase != null && (
-              <p>추격 상한 {fmt(maxChase)} · 초과 갭상승 시 진입 보류</p>
-            )}
-          </>,
-        },
-        { label: '손절가', value: fmt(stop), tone: C_BAD, sub: risk },
-        { label: '목표 1', value: fmt(target1), tone: C_GOOD, sub: reward(target1) },
-        { label: '목표 2', value: fmt(target2), tone: C_GOOD, sub: reward(target2) },
-      ]} />
-      {/* 추천 보유 기간 (상황별 holding 추천 — plan: warm-percolating-cosmos.md) */}
-      {HOLDING_GUIDE_ENABLED && holdingStatus && (
-        <p className={styles.note}>
-          권장 보유 · {holdingStatus === 'OK' && recommendedHoldingBars != null
-            ? `${recommendedHoldingBars}일${holdingConfidence != null ? ` (신뢰도 ${Math.round(holdingConfidence * 100)}%)` : ''}`
-            : holdingStatus === 'SKIP' ? '진입 비추천 (강한 하락 추세)' : '데이터 부족'}
-        </p>
-      )}
-    </>
+    <DetailSection title="권장 보유 기간">
+      <p className={styles.note}>
+        {holdingStatus === 'OK' && recommendedHoldingBars != null
+          ? `${recommendedHoldingBars}일${holdingConfidence != null ? ` (신뢰도 ${Math.round(holdingConfidence * 100)}%)` : ''}`
+          : holdingStatus === 'SKIP' ? '진입 비추천 (강한 하락 추세)' : '데이터 부족'}
+      </p>
+    </DetailSection>
   );
 }
 
@@ -246,7 +211,7 @@ function Match({ match }: { match: MatchProps }) {
 }
 
 export default function DetailClient({
-  detail, sources = [], notices = [], priceSource, showStrategy = true, children,
+  detail, sources = [], notices = [], priceSource, showStrategy = true, aiPlan, children,
   marketIndices, targetDateDisplay, marketRegime, marketBreadth, marketAxes, fearGreed, vKospi, marketPhase, scanFreshnessWarning,
 }: Props) {
   const router = useRouter();
@@ -323,27 +288,20 @@ export default function DetailClient({
         </div>
       </header>
 
-      {showStrategy && (
-        <div id="source-strategy" className={styles.anchor}>
-          {detail.topTradePlan && (
-            <DetailSection title={sources.length > 1 ? '전략 신호 매매 파라미터' : '매매 파라미터'}>
-              <TradePlan detail={detail} />
-            </DetailSection>
-          )}
-        </div>
-      )}
+      {aiPlan}
       {hasReference && <Reference detail={detail} />}
       {showStrategy && (
-        <>
+        <div id="source-strategy" className={styles.anchor}>
+          <HoldingGuide detail={detail} />
           <Potential detail={detail} dayRegime={marketRegime?.['1d'] ?? null} />
           <Opportunity detail={detail} />
-          {/* 매매 파라미터와 기회 점수는 위에서 대표값으로 보여 주고 여기서는 전략별 선정 근거만 보여 준다 */}
+          {/* 기회 점수는 위에서 대표값으로 보여 주고 여기서는 전략별 선정 근거만 보여 준다 */}
           {matches.length > 0 && (
             <DetailSection title={matches.length > 1 ? `매칭 전략 ${matches.length}개` : '전략 선정 근거'}>
               {matches.map((match, i) => <Match key={i} match={match} />)}
             </DetailSection>
           )}
-        </>
+        </div>
       )}
       {children}
 

@@ -17,7 +17,7 @@ const pick: MusePick = {
   score: 82.5, stage: '매수', core_matches: ['추세+수급'], filter_passed: true,
   win_prob: 57.1, expert1_votes: 5, expert2_votes: { short: 3, mid: 0, long: null },
   judges24: { buy: 15, neutral: 5, sell: 2, hold: 2 },
-  entry: 99000, stop: 95000, target: 108000, reason: '거래량을 동반한 돌파', counter: '단기 과열',
+  reason: '거래량을 동반한 돌파', counter: '단기 과열',
 };
 const latest = {
   generated_at, received_at: generated_at, market_summary: '코스피 강보합',
@@ -68,8 +68,8 @@ describe('추천 표시 헬퍼', () => {
 describe('AI 추천', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('순위대로 근거, 필터, 투표, 가격을 표시한다', () => {
-    const second = { ...pick, name: '두번째', code: '000660', rank: 2, pct_change: -1, filter_passed: false };
+  it('순위대로 근거, 필터, 투표를 표시하고 응답에 섞인 수식 가격은 표시하지 않는다', () => {
+    const second = { ...pick, entry: 99000, stop: 95000, target: 108000,name: '두번째', code: '000660', rank: 2, pct_change: -1, filter_passed: false };
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, latest: { ...latest, picks: [second, pick] },
     }} />);
@@ -78,9 +78,9 @@ describe('AI 추천', () => {
     for (const text of [
       '삼성전자', '코스피 강보합', '거래량을 동반한 돌파', '단기 과열', '추세+수급',
       '50% 필터 통과', '50% 필터 미통과', '57.1%',
-      '매수 15 · 중립 5 · 매도 2 · 유보 2',
-      '99,000원', '95,000원', '108,000원', 'var(--gain)', 'var(--loss)',
+      '100,000원', 'var(--gain)', 'var(--loss)',
     ]) expect(html).toContain(text);
+    expect(html).not.toMatch(/99,000원|95,000원|108,000원/);
     expect(html).not.toContain('오래된 추천');
     expect(html).not.toContain('지난 추천');
   });
@@ -94,9 +94,10 @@ describe('AI 추천', () => {
   it('상세가 없는 과거 집계에서 0표와 안건 아님을 구분한다', () => {
     const html = renderVotes({ expert1_votes: 0, expert2_votes: null, judges24: { buy: 0, neutral: 0, sell: 0, hold: 0 } });
     expect(html).not.toContain('전문가 판정1');
-    expect(html).toContain('매수 의견 없음');
-    expect(html).toContain('매수 0 · 중립 0 · 매도 0 · 유보 0');
-    expect(html).toContain('전문가 회의 찬성 0표 · 명단 미제공');
+    expect(html).not.toContain('매수 의견 없음');
+    expect(html).not.toContain('매수 0 · 중립 0');
+    expect(html).toContain('전문가 회의');
+    expect(html).not.toContain('찬성 0표');
     expect(html).toContain('회의 내용');
     const absent = renderVotes({ expert1_votes: null, expert2_votes: null, judges24: null });
     expect(absent).not.toContain('회의 내용');
@@ -117,7 +118,7 @@ describe('AI 추천', () => {
       judges24: Array.from({ length: 24 }, (_, i) => ({ name: '위원' + i, stance: stances[i % 4] })),
     };
     const [summary, details] = splitMeetings(renderVotes({ votes_detail, expert2_votes: { short: 3, mid: 1, long: 1 } }));
-    expect(summary.match(/aria-label=/g)).toHaveLength(11);
+    expect(summary.match(/aria-label=/g)).toHaveLength(10);
     for (const label of ['전문가0 · 매수', '거장0', '거장1', '거장2', '위원0 · 매수']) {
       expect(summary).toContain('aria-label="' + label);
     }
@@ -215,8 +216,8 @@ describe('AI 추천', () => {
     };
     const [summary, dialogs] = splitMeetings(renderVotes(fields));
     expect(summary).toMatch(/선정 이유[\s\S]*추정 승률[\s\S]*거장 의견[\s\S]*전문가 의견/);
-    expect(summary).toContain('찬성 7표');
-    expect(renderVotes({ expert1_votes: 8 })).toContain('찬성 8표');
+    expect(summary).not.toContain('찬성 7표');
+    expect(renderVotes({ expert1_votes: 8 })).not.toContain('찬성 8표');
     expect(summary).not.toMatch(/과거 결론/);
     expect(dialogs).not.toMatch(/시장 분석가|판정단/);
     for (const name of ['시장분석가', '신규 분야', ...names.slice(1)]) {
@@ -232,7 +233,7 @@ describe('AI 추천', () => {
         .map((name, i) => ({ name, stance: i ? 'buy' : 'hold' })),
     } };
     const [summary] = splitMeetings(renderVotes(fields));
-    expect(summary).toContain('찬성 0표');
+    expect(summary).not.toContain('찬성 0표');
     expect(summary).not.toContain('뉴스 분석가');
     expect(meeting(fields)[1]).toMatch(/일부 명단 1명 기준.*기존 · 보유.*트레이더 · 유보 · 전문가 집계 제외.*뉴스 분석가 · 매수 · 전문가 집계 제외/);
   });
@@ -252,7 +253,7 @@ describe('AI 추천', () => {
   it("그룹별 결론과 과거 집계를 표시한다", () => {
     const groups = meeting({ group_conclusions: { expert: "추세 확인", masters: "관망", judges: "돌파 확인" } });
     ["관망", "추세 확인"].forEach((text, i) => expect(groups[i]).toContain(text));
-    expect(renderVotes({ expert1_votes: 4 })).toContain("찬성 4표 · 명단 미제공");
+    expect(renderVotes({ expert1_votes: 4 })).not.toContain("찬성 4표");
   });
 
   it('그룹 결론은 최종이라고 부르지 않고 그룹 이름을 붙인다', () => {
@@ -262,18 +263,18 @@ describe('AI 추천', () => {
     expect(html).not.toContain('최종 회의 결론');
   });
 
-  it('가격 계획을 의견보다 먼저 보여 주고 의견은 펼친 채로 둔다', () => {
+  it('AI 판정을 의견보다 먼저 보여 주고 의견은 펼친 채로 둔다', () => {
     const html = renderVotes({ group_conclusions: { expert: '추세 확인', masters: '관망' } });
     const article = html.match(/<article[\s\S]*?<\/article>/)![0];
-    expect(article.indexOf('role="img"')).toBeGreaterThan(-1);
-    expect(article.indexOf('role="img"')).toBeLessThan(article.indexOf('거장 결론'));
+    expect(article.indexOf('AI 매매 신뢰도')).toBeGreaterThan(-1);
+    expect(article.indexOf('AI 매매 신뢰도')).toBeLessThan(article.indexOf('거장 결론'));
     expect(article).toContain('전문가 결론');
     expect(article).not.toContain('<details');
   });
 
-  it('현재가 바로 다음에 진입, 손절, 목표를 표시하고 그 뒤에 선정 이유를 둔다', () => {
+  it('현재가 바로 다음에 AI 신뢰도와 진입가를 표시하고 그 뒤에 선정 이유를 둔다', () => {
     const text = renderVotes({}).match(/<article[\s\S]*?<\/article>/)![0].replace(/<[^>]+>/g, ' ');
-    expect(text).toMatch(/\+[\d.]+%\s+진입\s+99,000원\s+손절\s+95,000원\s+목표\s+108,000원[\s\S]*선정 이유/);
+    expect(text).toMatch(/\+[\d.]+%\s+AI 매매 신뢰도[\s\S]*AI 진입가[\s\S]*선정 이유/);
   });
 
   it('선정 이유와 반대 근거를 같은 이름표와 글자 모양으로 표시한다', () => {
@@ -299,9 +300,11 @@ describe('AI 추천', () => {
   it('거장 회의와 규칙 집계를 분리한다', () => {
     const sections = meeting({ votes_detail });
     expect(sections).toHaveLength(2);
-    expect(sections[0]).toMatch(/^거장 판정.*박거장.*거장 결론결론 미제공 · 집계 기반 요약찬성 3\/8 \(단기 3\/4 · 중기 0\/4\)$/);
+    expect(sections[0]).toMatch(/^거장 판정.*박거장/);
+    expect(sections[0]).not.toMatch(/찬성 3\/8/);
     const [summary] = splitMeetings(renderVotes({ votes_detail }));
-    expect(summary).toMatch(/판정단 · 규칙 판정.*매수 15 · 중립 5 · 매도 2 · 유보 2.*최위원/);
+    expect(summary).toMatch(/판정단 · 규칙 판정.*최위원/);
+    expect(summary).not.toContain('매수 15');
     expect(sections.join()).not.toMatch(/최종 추천 논의|최종 결론/);
   });
 
@@ -337,7 +340,7 @@ describe('AI 추천', () => {
   it('일부 상세 명단으로 원본 집계를 덮어쓰지 않는다', () => {
     const votes_detail = { expert1: [{ name: '김민준', stance: 'for' as const }] };
     const html = renderVotes({ votes_detail });
-    expect(html).toContain('매수 15 · 중립 5 · 매도 2 · 유보 2');
+    expect(html).not.toContain('매수 15');
     expect(html).toContain('>일부 명단 1명 기준<');
     expect(html).toContain('전문가 회의');
   });
@@ -382,7 +385,7 @@ describe('AI 추천', () => {
     for (const part of [card, modal]) {
       expect(part).toContain('AI가 각 투자자의 관점을 가정해 작성한 의견이며 실제 발언이 아닙니다');
     }
-    expect(card).toContain('매수 9 · 중립 8 · 매도 0 · 유보 7');
+    expect(card).not.toContain('매수 9');
     expect(modal).not.toContain('판정단');
     expect(modal.match(/<li /g)).toHaveLength(12);
     expect(modal.split('</header>')[1].split('</dialog>')[0]).not.toMatch(/<p|평단/);
@@ -410,13 +413,12 @@ describe('AI 추천', () => {
       rank: 1, code: pick.code, name: pick.name, reason: '', counter: '', core_matches: [],
       price: null, pct_change: null, score: null, stage: null, filter_passed: null,
       win_prob: null, expert1_votes: null, expert2_votes: null, judges24: null,
-      entry: null, stop: null, target: null,
     };
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, latest: { ...latest, picks: [sparse] },
     }} />);
-    for (const text of ['삼성전자', '점수 — · 단계 —', '추정 승률 —', '진입 —', '손절 —', '목표 —']) {
-      expect(html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain(text);
+    for (const text of ['삼성전자', '점수 — · 단계 —', '추정 승률 —', 'AI 판정 확인 불가']) {
+      expect(html).toContain(text);
     }
     expect(html).not.toMatch(/null|undefined|NaN|50% 필터/);
   });

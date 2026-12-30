@@ -1,5 +1,25 @@
-import type { LlmAction, LlmJudgment } from '@/types/llm-judgment';
+import type { LlmAction, LlmJudgment, LlmStatus, LlmSummaries, LlmSummary } from '@/types/llm-judgment';
 import { formatStrategyLabel } from './strategy';
+
+export const llmNotice = 'AI 매매 신뢰도는 모델이 추정한 값이며 실제 승률이나 수익을 보장하지 않습니다. 주문과 모의 계좌에는 반영하지 않습니다.';
+
+export const llmStatuses: Record<LlmStatus, { label: string; tone: string }> = {
+  pending: { label: 'AI 판정 대기 중', tone: 'var(--muted)' },
+  excluded: { label: '매매 제외', tone: 'var(--quality-bad)' },
+  skip: { label: '계획 없음', tone: 'var(--quality-warn)' },
+  invalid: { label: '안전 기준 미충족', tone: 'var(--quality-bad)' },
+  valid: { label: '통과', tone: 'var(--quality-good)' },
+  expired: { label: '판정 만료 · 재판정 대기', tone: 'var(--muted)' },
+  delayed: { label: '갱신 지연 · 재판정 대기', tone: 'var(--quality-warn)' },
+};
+
+export const summaryFor = (summaries: LlmSummaries | null | undefined, code: string) =>
+  summaries?.[code.toUpperCase()];
+
+export const isPassed = (summary?: LlmSummary) => summary?.status === 'valid';
+
+export const formatConfidence = (value: number | null | undefined) =>
+  value == null ? '—' : `${Number(value.toFixed(1))}%`;
 
 export const actionLabels: Record<LlmAction, string> = {
   enter_now: '즉시 진입', limit_pullback: '눌림 대기', skip: '진입 제외',
@@ -8,7 +28,7 @@ export const actionLabels: Record<LlmAction, string> = {
 export const styleLabels: Record<LlmJudgment['style'], string> = { swing: '스윙', day: '단타' };
 
 const SOURCES: Record<LlmJudgment['source'], string> = {
-  final: '최종 추천', strategy: '전략 신호', screener: '스크리너',
+  final: '최종 추천', strategy: '전략 신호', screener: '스크리너', universe: '전 종목 판정',
 };
 
 // core/llm_judgment.py 의 EXCLUDE_CODES 와 같은 7종.

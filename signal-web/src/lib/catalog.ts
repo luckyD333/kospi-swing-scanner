@@ -37,8 +37,10 @@ export function groupSignalCards(rawCards: CardProps[]) {
     });
 }
 
-// 표시 제외 기준 plan_expired 또는 price_drift >= target
+// 표시 제외 기준 목표가 도달, plan_expired 또는 price_drift >= target.
+// 공개 응답에는 목표가가 없어 상승폭으로 비교할 수 없으므로 서버가 정한 상태를 먼저 본다.
 export const isHidden = (card: CardProps): boolean => {
+  if (card.signalStatus === 'TARGET_REACHED') return true;
   const fr = card.signalFreshness;
   if (!fr) return false;
   if (fr.plan_expired) return true;
@@ -52,8 +54,17 @@ export function confirmedTickers(cards: CardProps[]) {
   return groupSignalCards(activeSignalCards(cards)).filter(c => !isHidden(c)).map(c => c.ticker);
 }
 
-// 조회에 실패했거나 스캔이 지연되면 확정 종목을 알 수 없으므로 null을 돌려준다.
-export function confirmedSignals(data: SignalsResponse | null) {
+// 목표가에 도달했고 남은 유효 전략이 없는 종목(대문자). 전략 신호에만 적용한다.
+export function reachedTickers(cards: CardProps[]) {
+  const live = new Set(confirmedTickers(cards).map(ticker => ticker.toUpperCase()));
+  const reached = activeSignalCards(cards).filter(c => c.signalStatus === 'TARGET_REACHED')
+    .map(c => c.ticker.toUpperCase());
+  return [...new Set(reached)].filter(ticker => !live.has(ticker));
+}
+
+// 조회에 실패했거나 스캔이 지연되면 어떤 종목이 확정이고 목표가에 도달했는지 알 수 없으므로 null을 돌려준다.
+export function signalTickers(data: SignalsResponse | null) {
   if (!data || data.scan_freshness_warning) return null;
-  return confirmedTickers(data.signals.map(s => adaptSignal(s, data.generated_at_display)));
+  const cards = data.signals.map(s => adaptSignal(s, data.generated_at_display));
+  return { confirmed: confirmedTickers(cards), reached: reachedTickers(cards) };
 }

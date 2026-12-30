@@ -1,13 +1,14 @@
 import { notFound } from 'next/navigation';
 import { fetchJudgeScreen, fetchLlmJudgments, fetchMuseResults, fetchPlanJudgments, fetchSignal, fetchSignals } from '@/lib/api';
 import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
-import { activeSignalCards, confirmedSignals, groupSignalCards, isHidden } from '@/lib/catalog';
+import { activeSignalCards, groupSignalCards, isHidden, signalTickers } from '@/lib/catalog';
 import { naverFinanceUrl } from '@/lib/external-links';
 import { orderedCandidates, readHomeCandidates } from '@/lib/home-candidates';
 import { directionOf } from '@/lib/home-grid';
 import { formatChange, formatKST } from '@/lib/judge';
 import { judgmentFor } from '@/lib/plan-judgments';
 import DetailClient, { type DetailSource } from '@/components/DetailClient';
+import LlmPlan from '@/components/LlmPlan';
 import LlmSection from '@/components/LlmSection';
 import { AiSection, ScreenSection } from '@/components/SourceSections';
 
@@ -31,25 +32,26 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   const item = pick ?? stock;
   const llmJudgments = llm?.judgments ?? [];
 
-  if (!signal && !item && !llmJudgments.length) {
+  if (!signal && !item && !llmJudgments.length && !llm?.representative) {
     // 일부 조회가 실패했다면 없는 종목이라고 단정할 수 없다.
     if (signal === undefined || !muse || !judge || !llm) throw new Error('종목 데이터를 불러오지 못했습니다');
     notFound();
   }
 
-  const confirmed = confirmedSignals(context);
-  const candidates = confirmed && readHomeCandidates(screen, confirmed);
+  const signals = signalTickers(context);
+  const candidates = signals && readHomeCandidates(screen, signals.confirmed);
   const candidate = candidates ? orderedCandidates(candidates).find(c => same(c.stock.code)) : undefined;
 
   // 전략 목록을 조회하지 못하면 만료 여부를 확인할 수 없으므로 선정된 것으로 보지 않는다.
   // 상세 API의 점수순 matches 대신 목록과 같은 순위의 유효한 전략을 먼저 놓는다.
-  const cards = context && confirmed?.some(same)
+  const cards = context && signals?.confirmed.some(same)
     ? activeSignalCards(context.signals.filter(s => same(s.ticker))
       .map(s => adaptSignal(s, context.generated_at_display))).filter(c => !isHidden(c))
     : [];
   const representative = groupSignalCards(cards)[0];
   const matches = (signal?.matches ?? []).filter(m =>
     !m.signal_freshness?.plan_expired && m.signal_status !== 'STALE' && m.signal_status !== 'STOPPED_OUT' &&
+    m.signal_status !== 'TARGET_REACHED' &&
     cards.some(c => c.strategyId === m.strategy.id && c.timeframe === (m.strategy.timeframe ?? ''))
   );
   const primary = (m: typeof matches[number]) =>
@@ -125,6 +127,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
       vKospi={context?.v_kospi ?? null}
       scanFreshnessWarning={context?.scan_freshness_warning}
       marketPhase={context?.market_phase ?? null}
+      aiPlan={llm && <LlmPlan judgment={llm.representative} />}
     >
       {pick && <AiSection pick={pick} discussion={muse!.latest!.discussion}
         generatedAt={muse!.latest!.generated_at} now={now} />}

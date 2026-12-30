@@ -7,10 +7,7 @@ import type { Account, PerformanceResponse } from '@/types/performance';
 import Performance, { Details } from './Performance';
 import { rangeStart } from './EquityChart';
 
-const order = {
-  ticker: '000001', name: '테스트주', signal_date: '2026-01-02',
-  entry: null, stop: null, target: null, holding_limit: 10,
-};
+const order = { ticker: '000001', name: '테스트주', signal_date: '2026-01-02', holding_limit: 10 };
 const holding = { ...order, quantity: 10, avg_price: 1000, entry_date: '2026-01-05', holding_days: 2 };
 const account: Account = {
   id: 'strategy_one_d_v2', label: '전략 1', initial_capital: 50000000, equity: 50001000,
@@ -47,6 +44,17 @@ describe('가상 매매 성과', () => {
     for (const value of ['평가액 50,001,000원', '1,100원', '대기주', '8.00%', '800원', '목표 도달']) {
       expect(html).toContain(value);
     }
+  });
+
+  it('응답에 수식 계획 가격이 섞여도 보유와 주문 표에 표시하지 않는다', () => {
+    const formula = { entry: 4321, stop: 4111, target: 4777 };
+    const html = render(<Details account={{
+      ...account,
+      positions: account.positions.map(p => ({ ...p, ...formula })),
+      pending_orders: account.pending_orders.map(o => ({ ...o, ...formula })),
+    }} />);
+    expect(html).toContain('1,000원');
+    expect(html).not.toMatch(/4,321|4,111|4,777|기준가|손절가|목표가/);
   });
 
   it('정산일에서 월 단위로 역산하고 월말을 보정한다', () => {

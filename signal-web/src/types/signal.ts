@@ -29,11 +29,8 @@ export interface TradePlanDerived {
   reward_2_pct: number | null;
 }
 
+// 진입·손절·목표 가격과 추격 상한은 공개 API 에서 항상 null 이라 적지 않는다. derived 도 null 로 온다.
 export interface TradePlan {
-  entry: number;
-  stop: number;
-  target_1: number | null;
-  target_2: number | null;
   rr_ratio: number | null;
   rr_band: string | null;
   atr_14: number | null;
@@ -42,11 +39,6 @@ export interface TradePlan {
   rsi_1w?: number | null;
   rsi_1h?: number | null;
   derived: TradePlanDerived | null;
-  // PR-C (P1-1): 주문 타입 의도
-  order_type_intent?: string | null;    // BREAKOUT | PULLBACK | IMMEDIATE
-  order_type_label_ko?: string | null;  // 역지정가 | 지정가 | 시장가 | 상한 지정가
-  // 감사 F6: IMMEDIATE 시 갭상승 추격 상한 (entry×1.03 tick 내림)
-  max_chase?: number | null;
 }
 
 export interface DecisionFactor {

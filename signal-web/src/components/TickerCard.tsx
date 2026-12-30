@@ -6,11 +6,9 @@ import { HOLDING_GUIDE_ENABLED } from '@/lib/adapt';
 import { confirmationLabel, productTypeLabel } from '@/lib/labels';
 import { confirmationColor, signalStatusBadge } from '@/lib/signal-colors';
 import { formatTickerState } from '@/lib/ticker-state';
-import { buildCheckItem, buildReasonItem } from '@/lib/card-display';
+import { buildReasonItem } from '@/lib/card-display';
 import CardShell, { MetricRow, type Badge } from './CardShell';
-
-const fmtNum = (v: number | null): string =>
-  v == null ? '—' : v.toLocaleString('ko-KR');
+import LlmVerdict from './LlmVerdict';
 
 const fmtScore = (v: number | null): string => v == null ? '—' : v.toFixed(1);
 
@@ -29,19 +27,15 @@ function expiryText(signalDate: string | null) {
 }
 
 function SignalBody({ card }: { card: GridCard }) {
-  const { currentPrice, stop, target1, timeframe, strategyLabel, confirmationLevel,
-    recommendedHoldingBars, holdingConfidence, holdingStatus } = card;
-  const isIntraday = timeframe === '1h';
+  const { strategyLabel, confirmationLevel, recommendedHoldingBars, holdingConfidence, holdingStatus } = card;
+  const expiry = card.timeframe === '1h' ? expiryText(card.signalDate) ?? '—' : null;
   const tickerState = formatTickerState(card.rsi, card.perTickerRegime, card.atrBucket);
 
   return (
     <>
       <MetricRow items={[
         buildReasonItem(card.signalComponents, strategyLabel),
-        buildCheckItem({
-          currentPrice, stop, target1, isIntraday,
-          expiryCountdown: isIntraday ? expiryText(card.signalDate) : null,
-        }),
+        ...(expiry ? [{ label: '만료', value: expiry, tone: expiry === '만료' ? 'var(--quality-bad)' : undefined }] : []),
         { label: '종목상태', value: tickerState.label, sub: tickerState.sub, tone: tickerState.tone },
       ]} />
       {HOLDING_GUIDE_ENABLED && holdingStatus === 'OK' && recommendedHoldingBars != null && (
@@ -65,7 +59,7 @@ function SignalBody({ card }: { card: GridCard }) {
 }
 
 export default React.memo(function TickerCard({ card, index }: { card: GridCard; index: number }) {
-  const { entry, stop, target1, signalStatus, signalFreshness, productType, orderTypeLabel, maxChase, source } = card;
+  const { signalStatus, signalFreshness, productType, source } = card;
   const standalone = source === 'AI 추천' || source === '스크리너';
   const status = signalStatusBadge(signalStatus);
   const badges: Badge[] = (card.sources ?? []).map(label => ({ label }));
@@ -80,17 +74,7 @@ export default React.memo(function TickerCard({ card, index }: { card: GridCard;
       priceDisplay={card.priceDisplay} changeDisplay={card.changeDisplay} direction={card.direction}
       dimmed={!standalone && (signalStatus !== 'VALID' || signalFreshness?.plan_expired)}
     >
-      <MetricRow compact={Math.max(entry ?? 0, stop ?? 0, target1 ?? 0) >= 100_000} items={[
-        {
-          label: '진입', value: fmtNum(entry), tone: 'var(--link)',
-          sub: orderTypeLabel && `${orderTypeLabel}${maxChase != null ? ` ${fmtNum(maxChase)}` : ''}`,
-        },
-        { label: '손절', value: fmtNum(stop), tone: 'var(--quality-bad)' },
-        {
-          label: '목표', tone: 'var(--quality-good)',
-          value: `${fmtNum(target1)}${target1 != null && card.targetEstimated ? ' (추정)' : ''}`,
-        },
-      ]} />
+      <LlmVerdict summary={card.llm} />
       {standalone ? (
         <MetricRow items={[
           { label: '점수', value: card.score ?? '—' },

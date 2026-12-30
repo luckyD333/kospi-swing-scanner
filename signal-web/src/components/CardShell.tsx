@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { NaverIconLink, TradingViewIconLink } from '@/components/ExternalLinkButtons';
 import styles from './Card.module.css';
@@ -34,30 +34,13 @@ const DIRECTIONS = {
 export default function CardShell({
   name, ticker, productLabel, priceDisplay, changeDisplay, direction, badges, dimmed, index, children,
 }: Props) {
-  const [visible, setVisible] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const mountedAt = Date.now();
-    const obs = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      // 페이지 로드 직후(1초 이내) → stagger 유지, 이후 스크롤 진입 → 즉시
-      const delay = Date.now() - mountedAt < 1000 ? Math.min(index * 50, 400) : 0;
-      setTimeout(() => setVisible(true), delay);
-      obs.disconnect();
-    }, { threshold: 0.05 });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [index]);
-
   const { glyph, color } = DIRECTIONS[direction] ?? DIRECTIONS.flat;
 
+  // 카드는 JS 실행 여부와 무관하게 항상 보여야 한다. 등장 효과는 CSS 애니메이션으로만 준다.
   return (
-    <div ref={ref} className="ticker-card" style={{
-      opacity: visible ? (dimmed ? 0.55 : 1) : 0,
-      transform: visible ? 'none' : 'translateY(16px)',
+    <div className="ticker-card" style={{
+      opacity: dimmed ? 0.55 : 1,
+      animationDelay: `${Math.min(index * 50, 400)}ms`,
     }}>
       <div className={styles.heading}>
         {badges.length > 0 && (
@@ -101,9 +84,9 @@ export interface Metric {
   sub?: ReactNode;
 }
 
-export function MetricRow({ items, compact }: { items: Metric[]; compact?: boolean }) {
+export function MetricRow({ items }: { items: Metric[] }) {
   return (
-    <div className={styles.metrics} data-compact={compact || undefined}>
+    <div className={styles.metrics}>
       {items.map(({ label, value, tone, sub }) => (
         <div key={label}>
           <div className={styles.label}>{label}</div>

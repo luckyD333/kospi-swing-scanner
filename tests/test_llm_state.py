@@ -13,7 +13,8 @@ import requests
 
 from core.judge_data.collect import RawCache
 from core.judge_data.convert import KST
-from core.llm_state import ForbiddenFieldError, build_state, ensure_raw_state, find_forbidden_fields
+from core.llm_delta import HASH_BARS, change_reasons, comparable_state, input_hash, price_moved
+from core.llm_state import ForbiddenFieldError, build_state, ensure_raw_state, find_forbidden_fields, latest_quotes
 from scripts import build_judge
 from tests.fixtures_judge_data import FakeNaver, ranking_row
 
@@ -626,6 +627,160 @@ def test_missing_minutes_do_not_leak_into_the_next_bar(
     assert _reasons(state, "stock.candles.volume") == (
         [f"분봉이 비어 거래량을 나눌 수 없는 10분봉 {unknown}개"] if unknown else []
     )
+
+
+# ---- 재판정 사유 (core/llm_delta) ----
+
+
+def test_replaced_files_are_read_again(store: Path) -> None:
+    """상태를 여러 번 만들 때 파일을 다시 파싱하지 않지만, 배치가 교체한 내용은 바로 쓴다."""
+    assert _build(store)["stock"]["quote"]["price"] == 10000
+    screen, snapshot = _screen(), _snapshot()
+    screen["stocks"][0]["price"] = 10500
+    snapshot["market_breadth"]["1d"]["up_ratio"] = 0.7
+    _write(store / "data/judge_screen.json", screen)
+    _write(store / "data/market_snapshot.json", snapshot)
+    state = _build(store)
+    assert (state["stock"]["quote"]["price"], state["market"]["breadth"]["up_ratio"]) == (10500, 0.7)
+    for name in ("judge_screen", "market_snapshot"):
+        (store / f"data/{name}.json").unlink()
+    state = _build(store)
+    assert "quote" not in state["stock"] and "breadth" not in state["market"]
+
+
+def test_input_hash_ignores_time_market_and_quotes(store: Path) -> None:
+    before = input_hash(_build(store))
+    screen, snapshot = _screen(), _snapshot()
+    screen["generated_at"] = snapshot["generated_at"] = "2026-12-28T16:50:00+09:00"
+    screen["stocks"][0].update(price=10300, pct_change=4.2, volume_rank=99)
+    snapshot["market_breadth"]["1d"]["up_ratio"] = 0.1
+    snapshot["market_indices"]["vix"]["value"] = 40.0
+    _write(store / "data/judge_screen.json", screen)
+    _write(store / "data/market_snapshot.json", snapshot)
+    raw = _raw()
+    for item in raw.values():
+        item["fetched_at"] = "2026-12-28T16:50:00+09:00"
+    raw["integration"]["data"]["totalInfos"][0]["value"] = "99,999백만"
+    _write(store / f"data/judge_cache/{CODE}.json", raw)
+    assert input_hash(_build(store, NOW + timedelta(minutes=15))) == before
+
+
+@pytest.mark.parametrize("section", ["candles", "flow", "levels", "range_52w"])
+def test_input_hash_follows_stock_inputs(store: Path, section: str) -> None:
+    before = input_hash(_build(store))
+    screen, snapshot, raw = _screen(), _snapshot(), _raw()
+    if section == "candles":
+        _save_bars(store, "2026-12-28", NOW - timedelta(minutes=30), count=50)
+    elif section == "flow":
+        raw["trend"]["data"][0]["foreignerPureBuyQuant"] = "+9,000"
+        _write(store / f"data/judge_cache/{CODE}.json", raw)
+    elif section == "levels":
+        screen["stocks"][0]["supports"][0]["price"] = 9500
+        _write(store / "data/judge_screen.json", screen)
+    else:
+        snapshot["tickers"][CODE]["fundamentals"]["high_52w"] = 13000
+        _write(store / "data/market_snapshot.json", snapshot)
+    assert input_hash(_build(store)) != before
+
+
+def test_unconfirmed_bar_is_not_hashed(store: Path) -> None:
+    state = _build(store)
+    last = state["stock"]["candles"]["bars"][-1]
+    confirmed = input_hash(state)
+    last["confirmed"] = False
+    intraday = input_hash(state)
+    last["close"] += 100
+    assert input_hash(state) == intraday != confirmed
+
+
+def test_running_bar_alone_does_not_change_the_hash(store: Path) -> None:
+    """장중에 오늘 봉이 하나 붙어도 확정 봉 60개는 그대로다."""
+    def digest(now: datetime) -> tuple[str, int]:
+        state = build_state(CODE, now, data_dir=store / "data", cache_root=store / ".cache", candles=HASH_BARS + 1)
+        return input_hash(state), sum(not bar["confirmed"] for bar in state["stock"]["candles"]["bars"])
+
+    now = datetime(2026, 12, 28, 11, 0, tzinfo=KST)
+    for item in (screen := _screen(), snapshot := _snapshot()):
+        item["generated_at"] = "2026-12-28T08:30:00+09:00"
+    _write(store / "data/judge_screen.json", screen)
+    _write(store / "data/market_snapshot.json", snapshot)
+    _save_bars(store, "2026-12-24", now - timedelta(hours=2), count=80)
+    before, running = digest(now)
+    assert running == 0
+    _save_bars(store, "2026-12-28", now - timedelta(minutes=5), count=82)  # bdate_range 는 휴장한 25일도 넣는다
+    path = store / f".cache/1D/{CODE}.parquet"
+    pd.read_parquet(path).drop(pd.Timestamp("2026-12-25")).to_parquet(path)
+    os.utime(path, ((now - timedelta(minutes=5)).timestamp(),) * 2)
+    assert digest(now) == (before, 1)
+
+
+def _quotes(**quotes: tuple[float, str | None]) -> dict[str, Any]:
+    return {"stock": {key: {"price": price, "as_of": as_of} for key, (price, as_of) in quotes.items()}}
+
+
+@pytest.mark.parametrize(("latest", "moved"), [
+    (_quotes(live_quote=(10000, "2026-12-28T10:00:00+09:00"), quote=(10200, "2026-12-28T11:00:00+09:00")), True),
+    (_quotes(live_quote=(10200, "2026-12-28T10:00:00+09:00"), quote=(10000, "2026-12-28T11:00:00+09:00")), False),
+    (_quotes(live_quote=(10200, "2026-12-28T11:00:00+09:00"), quote=(10000, "2026-12-28T11:00:00+09:00")), True),
+    (_quotes(live_quote=(10200, None), quote=(10000, "2026-12-28T11:00:00+09:00")), False),
+    (_quotes(live_quote=(10200, "2026-12-28T11:00:00+09:00")), True),
+    ({"stock": {}}, False),
+], ids=["스크리너가 최신", "live 가 과거", "시각이 같으면 live", "시각 없음", "한 출처만", "가격 없음"])
+def test_newest_price_source_is_compared(latest: dict[str, Any], moved: bool) -> None:
+    assert price_moved(_judged(), latest) is moved
+
+
+def test_latest_quotes_reads_both_sources(store: Path) -> None:
+    snapshot = _snapshot()
+    snapshot["tickers"][CODE].update(current_price=10300, change_pct=3.0, quoted_at="2026-12-28T16:40:00+09:00")
+    _write(store / "data/market_snapshot.json", snapshot)
+    built = _build(store)["stock"]
+    assert latest_quotes(CODE, NOW, data_dir=store / "data") == {
+        "stock": {key: built[key] for key in ("live_quote", "quote")},
+    }
+    assert latest_quotes("999999", NOW, data_dir=store / "data") == {"stock": {}}
+
+
+def test_comparable_state_gives_the_same_reasons(store: Path) -> None:
+    judged = _build(store)
+    for state in (_judged(), _judged(9000, ("나",), ("공시",)), _build(store)):
+        assert change_reasons(state, "a", comparable_state(judged), "b") == change_reasons(state, "a", judged, "b")
+    for broken in ({}, {"stock": None}, {"stock": {"quote": [], "news": 1}}):
+        assert change_reasons(_judged(), "a", comparable_state(broken), "a") == change_reasons(
+            _judged(), "a", broken, "a",
+        )
+
+
+def _judged(price: float = 10000, news: tuple[str, ...] = ("가",), disclosures: tuple[str, ...] = ()) -> dict[str, Any]:
+    def documents(titles: tuple[str, ...]) -> list[dict[str, str]]:
+        return [{"title": title, "published_at": SAVED} for title in titles]
+
+    return {"stock": {
+        "code": CODE, "quote": {"price": price}, "news": documents(news), "disclosures": documents(disclosures),
+    }}
+
+
+@pytest.mark.parametrize(("state", "digest", "reasons"), [
+    (_judged(), "a", []),
+    (_judged(), "b", ["input_changed"]),
+    (_judged(price=10199), "a", []),
+    (_judged(price=10200), "a", ["price_move_2pct"]),
+    (_judged(price=9800), "a", ["price_move_2pct"]),
+    (_judged(news=("가", "나")), "a", ["new_news"]),
+    (_judged(news=()), "a", []),
+    (_judged(disclosures=("공시",)), "a", ["new_disclosure"]),
+    (_judged(9000, ("나",), ("공시",)), "b", ["input_changed", "price_move_2pct", "new_news", "new_disclosure"]),
+], ids=["같음", "해시", "2% 미만", "2% 상승", "2% 하락", "새 기사", "기사 빠짐", "공시", "모두"])
+def test_change_reasons(state: dict[str, Any], digest: str, reasons: list[str]) -> None:
+    assert change_reasons(state, digest, _judged(), "a") == reasons
+
+
+@pytest.mark.parametrize("judged", [
+    None, {}, {"stock": None}, {"stock": {"quote": {"price": "10000"}}}, {"stock": {"quote": [], "live_quote": 1}},
+], ids=str)
+def test_unusable_judged_price_is_not_compared(judged: dict[str, Any] | None) -> None:
+    """받은 상태는 필드 이름만 검사하므로 값이 엉뚱해도 비교만 건너뛴다."""
+    assert change_reasons(_judged(price=99999, news=()), "a", judged, "a") == []
 
 
 def test_closing_auction_is_not_a_gap(store: Path) -> None:

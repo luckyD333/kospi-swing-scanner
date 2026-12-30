@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from datetime import date, datetime, time, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +52,10 @@ _NEVER_STORED = {
     "stock.turnover_ratio": "회전율과 유통 주식 수를 수집하지 않음",
     "stock.ex_dividend_date": "배당락 등 권리락 일정을 수집하지 않음",
 }
+
+
+# 수백 종목을 한 번에 볼 때 같은 두 날짜로 거래소 달력을 거듭 조회하지 않는다
+elapsed_sessions = lru_cache(maxsize=1024)(trading_days_since)
 
 
 class ForbiddenFieldError(ValueError):
@@ -105,7 +111,7 @@ def _check_day(day: date, now: datetime) -> None:
     """직전 거래일 자료까지 쓴다. 장 시작 전에는 전 거래일 마감 자료가 최신이다."""
     if day > now.date():
         raise _Unavailable(f"기준일이 스냅샷 시각보다 뒤임 ({day})")
-    if trading_days_since(day, now.date()) > 1:
+    if elapsed_sessions(day, now.date()) > 1:
         raise _Unavailable(f"직전 거래일보다 오래된 자료 ({day})")
 
 
@@ -126,14 +132,34 @@ def _as_of(value: Any, now: datetime) -> str:
     return at.isoformat(timespec="seconds")
 
 
-def _read_snapshot(data_dir: Path) -> Mapping[str, Any]:
+def _version(path: Path) -> tuple[int, ...] | None:
+    """파일이 바뀌면 달라지는 값. 읽을 수 없으면 None."""
     try:
-        payload = json.loads((data_dir / "market_snapshot.json").read_text(encoding="utf-8"))
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+# 판정 대상 전체의 상태를 만들 때 종목마다 같은 파일을 다시 읽지 않는다. 돌려준 값은 읽기만 한다.
+@lru_cache(maxsize=2)
+def _parse_snapshot(path: Path, _file_version: tuple[int, ...] | None) -> Mapping[str, Any]:
+    return _dict(json.loads(path.read_text(encoding="utf-8")))
+
+
+@lru_cache(maxsize=2)
+def _parse_screen(path: Path, _file_version: tuple[int, ...] | None) -> Mapping[str, Any] | None:
+    return load_judge_screen(path)
+
+
+def _read_snapshot(data_dir: Path) -> Mapping[str, Any]:
+    path = data_dir / "market_snapshot.json"
+    try:
+        return _parse_snapshot(path, _version(path))
     except FileNotFoundError:
         raise _Unavailable("market_snapshot.json 없음") from None
     except (OSError, ValueError):
         raise _Unavailable("market_snapshot.json 손상") from None
-    return _dict(payload)
 
 
 def _calendar(now: datetime) -> dict[str, Any]:
@@ -261,7 +287,9 @@ def _vkospi(snapshot: Mapping[str, Any], now: datetime) -> dict[str, Any]:
 
 
 def _screen_stock(data_dir: Path, code: str, now: datetime) -> tuple[Mapping[str, Any], str]:
-    screen = load_judge_screen(data_dir / "judge_screen.json")
+    path = data_dir / "judge_screen.json"
+    version = _version(path)
+    screen = None if version is None else _parse_screen(path, version)
     if screen is None:
         raise _Unavailable("judge_screen.json 없음 또는 손상")
     as_of = _as_of(screen.get("generated_at"), now)
@@ -269,6 +297,25 @@ def _screen_stock(data_dir: Path, code: str, now: datetime) -> tuple[Mapping[str
         if stock["code"].upper() == code:
             return stock, as_of
     raise _Unavailable("judge_screen.json 에 판정된 종목이 아님")
+
+
+def _quote(screened: Mapping[str, Any], as_of: str) -> dict[str, Any]:
+    return {
+        "price": _required(screened.get("price"), "현재가"),
+        "change_pct": _number(screened.get("pct_change")),
+        "as_of": as_of,
+    }
+
+
+def latest_quotes(code: str, now: datetime, *, data_dir: Path) -> dict[str, Any]:
+    """build_state 와 같은 규칙으로 두 출처의 현재가만 읽은 상태. 읽지 못한 출처는 키가 없다."""
+    code, now = code.upper(), now.astimezone(KST)
+    stock: dict[str, Any] = {}
+    with suppress(_Unavailable):
+        stock["live_quote"] = _live_quote(_read_snapshot(data_dir), code, now)
+    with suppress(_Unavailable):
+        stock["quote"] = _quote(*_screen_stock(data_dir, code, now))
+    return {"stock": stock}
 
 
 def _ten_minute_bars(minutes: pd.DataFrame) -> pd.DataFrame:
@@ -299,7 +346,9 @@ def _ten_minute_bars(minutes: pd.DataFrame) -> pd.DataFrame:
     return bars
 
 
-def _candles(cache_root: Path, code: str, timeframe: str, now: datetime) -> tuple[dict[str, Any], list[str]]:
+def _candles(
+    cache_root: Path, code: str, timeframe: str, now: datetime, count: int,
+) -> tuple[dict[str, Any], list[str]]:
     """(최근 봉, 누락 사유). confirmed 는 그 봉이 끝난 뒤에 저장한 파일에서 읽었는지다."""
     source = TIMEFRAMES[timeframe]
     daily = timeframe == "1D"
@@ -334,9 +383,9 @@ def _candles(cache_root: Path, code: str, timeframe: str, now: datetime) -> tupl
     as_of = min(seen_at, last + span)
     if not daily:
         frame, span = _ten_minute_bars(frame), pd.Timedelta(minutes=10)
-    frame = frame.tail(CANDLES)
-    if len(frame) < CANDLES:
-        notes.append(f"{'일봉' if daily else '10분봉'} {CANDLES}개 중 {len(frame)}개만 있음")
+    frame = frame.tail(count)
+    if len(frame) < count:
+        notes.append(f"{'일봉' if daily else '10분봉'} {count}개 중 {len(frame)}개만 있음")
     bars = []
     for index, row in frame.iterrows():
         start = index.to_pydatetime().replace(tzinfo=KST)
@@ -418,13 +467,30 @@ def _documents(rows: Any, now: datetime) -> tuple[list[dict[str, Any]], int]:
     return documents, undated
 
 
+def _cached_documents(stored: Mapping[str, Any], item: str, now: datetime) -> tuple[list[dict[str, Any]], int]:
+    data, _ = _raw_item(stored, item, now)
+    if item == "news":  # 관련 기사끼리 묶인 목록
+        data = [row for group in _dicts(data) for row in _dicts(group.get("items"))]
+    return _documents(data, now)
+
+
+def latest_observations(code: str, now: datetime, *, data_dir: Path) -> dict[str, Any]:
+    """공개 조회에서는 봉·지표를 계산하지 않고 조기 만료에 필요한 입력만 읽는다."""
+    state = latest_quotes(code, now, data_dir=data_dir)
+    stored = RawCache(data_dir / "judge_cache").load(code.upper())
+    for field, item in (("news", "news"), ("disclosures", "disclosure")):
+        with suppress(_Unavailable):
+            state["stock"][field], _ = _cached_documents(stored, item, now.astimezone(KST))
+    return state
+
+
 def build_state(
     code: str, now: datetime, *, timeframe: str = "1D",
-    data_dir: Path = Path("data"), cache_root: Path = Path(".cache"),
+    data_dir: Path = Path("data"), cache_root: Path = Path(".cache"), candles: int = CANDLES,
 ) -> dict[str, Any]:
     """종목 하나의 원시 상태. 읽지 못한 항목은 키를 만들지 않고 missing 에 {field, reason} 으로 남긴다.
 
-    일부만 읽은 항목은 값과 사유를 함께 남긴다. timeframe 은 stock.candles 의 봉 종류를 정한다.
+    일부만 읽은 항목은 값과 사유를 함께 남긴다. timeframe 은 stock.candles 의 봉 종류를, candles 는 개수를 정한다.
     """
     if not re.fullmatch(r"[0-9A-Za-z]{6}", code):
         raise ValueError(f"종목 코드 형식 오류: {code!r}")
@@ -490,11 +556,7 @@ def build_state(
         missing += [{"field": f"stock.{key}", "reason": str(exc)} for key in ("quote", "levels", "ranks")]
     else:
         stock["name"], stock["market"] = str(screened.get("name") or ""), screened.get("market")
-        put(stock, "stock", "quote", lambda: {
-            "price": _required(screened.get("price"), "현재가"),
-            "change_pct": _number(screened.get("pct_change")),
-            "as_of": screen_at,
-        })
+        put(stock, "stock", "quote", lambda: _quote(screened, screen_at))
         stock["levels"] = {
             **{
                 side: [_number(level.get("price")) for level in _dicts(screened.get(side))]
@@ -519,17 +581,16 @@ def build_state(
         }
 
     def documents(item: str, field: str) -> list[dict[str, Any]]:
-        data, _ = _raw_item(stored, item, now)
-        if item == "news":  # 관련 기사끼리 묶인 목록
-            data = [row for group in _dicts(data) for row in _dicts(group.get("items"))]
-        found, undated = _documents(data, now)
+        found, undated = _cached_documents(stored, item, now)
         if undated:
             missing.append({"field": f"stock.{field}", "reason": f"시각을 확인할 수 없는 {undated}건 제외"})
         return found
 
     put(stock, "stock", "range_52w", range_52w)
     put(stock, "stock", "live_quote", lambda: _live_quote(_read_snapshot(data_dir), code, now))
-    put(stock, "stock", "candles", lambda: noted("stock.candles", _candles(cache_root, code, timeframe, now)))
+    put(stock, "stock", "candles", lambda: noted(
+        "stock.candles", _candles(cache_root, code, timeframe, now, candles),
+    ))
     if unknown := sum(bar["volume"] is None for bar in _dict(stock.get("candles")).get("bars", [])):
         missing.append({
             "field": "stock.candles.volume", "reason": f"분봉이 비어 거래량을 나눌 수 없는 10분봉 {unknown}개",

@@ -10,6 +10,8 @@ import { activeSignalCards, groupSignalCards, isHidden } from '@/lib/catalog';
 import { cardsForSource, compareCards, mergeCards, sortableKeys, type homeMuse, type homeScreen, type SortKey } from '@/lib/home-grid';
 import { formatKST, isStale, timestamp } from '@/lib/judge';
 import { isBatchStale } from '@/lib/judge-screen';
+import { isPassed, llmNotice } from '@/lib/llm-judgments';
+import type { LlmSummaries } from '@/types/llm-judgment';
 import JudgeRefresh from './JudgeRefresh';
 import TopNav from './TopNav';
 import FilterBar, { type SourceFilter } from './FilterBar';
@@ -22,6 +24,8 @@ interface Props {
   signalsFailed?: boolean;
   muse?: ReturnType<typeof homeMuse>;
   screen?: ReturnType<typeof homeScreen>;
+  // 조회에 실패하면 null
+  llm?: LlmSummaries | null;
   cards: CardProps[];
   marketIndices: Record<string, MarketIndex>;
   generatedAtDisplay: string;
@@ -35,11 +39,12 @@ interface Props {
   generatedAt?: string;
 }
 
-export default function CatalogClient({ signalsFailed, muse, screen, cards, marketIndices, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
+export default function CatalogClient({ signalsFailed, muse, screen, llm, cards, marketIndices, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
   const router = useRouter();
   const [source, setSource] = useState<SourceFilter>('ALL');
   const [assetGroup, setAssetGroup] = useState<AssetGroup>(DEFAULT_ASSET_GROUP);
   const [sortBy, setSortBy] = useState<SortKey>('composite');
+  const [passedOnly, setPassedOnly] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const onCloseAbout = useCallback(() => setAboutOpen(false), []);
 
@@ -49,9 +54,14 @@ export default function CatalogClient({ signalsFailed, muse, screen, cards, mark
     () => unavailable ? [] : groupSignalCards(activeSignalCards(cards)),
     [cards, unavailable],
   );
+  // 목표가 도달은 해당 전략에만 적용하고 다른 출처의 선정은 유지한다.
+  const everything = useMemo(
+    () => mergeCards(signals.filter(c => !isHidden(c)), muse, screen, llm),
+    [signals, muse, screen, llm],
+  );
   const merged = useMemo(
-    () => mergeCards(signals.filter(c => !isHidden(c)), muse, screen),
-    [signals, muse, screen],
+    () => passedOnly ? everything.filter(c => isPassed(c.llm)) : everything,
+    [everything, passedOnly],
   );
   // 다른 필터를 적용한 뒤에도 결과가 남는 선택지만 고를 수 있게 한다.
   const availableSources = useMemo(
@@ -65,17 +75,18 @@ export default function CatalogClient({ signalsFailed, muse, screen, cards, mark
   const activeSort = availableSorts.has(sortBy) ? sortBy : 'composite';
   const visible = useMemo(() => [...filtered].sort(compareCards(activeSort)), [filtered, activeSort]);
 
-  // 만료 안내는 전략 신호가 목록에 포함될 때만 센다.
-  const countedSignals = source === 'ALL' || source === '전략 신호'
+  // 만료 안내는 전략 신호가 목록에 포함될 때만 센다. 통과 종목만 볼 때는 빠진 이유가 만료가 아닐 수 있어 세지 않는다.
+  const countedSignals = !passedOnly && (source === 'ALL' || source === '전략 신호')
     ? filterCardsByAssetGroup(signals, assetGroup) : [];
   const hiddenCount = countedSignals.filter(isHidden).length;
 
-  const all = source === 'ALL' && assetGroup === 'ALL';
+  const all = source === 'ALL' && assetGroup === 'ALL' && !passedOnly;
   const hasExtras = Boolean(muse?.picks.length || screen?.stocks.length);
   const now = Date.now();
   const alerts: string[] = [];
   if (muse === null) alerts.push('AI 추천을 불러오지 못했습니다');
   if (screen === null) alerts.push('스크리너를 불러오지 못했습니다');
+  if (llm === null) alerts.push('AI 판정을 불러오지 못했습니다');
   if (screen?.status === 'empty') alerts.push('스크리너 · 아직 배치가 실행되지 않았습니다');
   if (muse?.generated_at && isStale(muse.generated_at, now)) {
     alerts.push(`AI 추천 · 오래된 데이터 · 마지막 갱신 ${formatKST(muse.generated_at)}`);
@@ -110,6 +121,9 @@ export default function CatalogClient({ signalsFailed, muse, screen, cards, mark
         onSource={setSource}
         onAssetGroup={setAssetGroup}
         onSort={setSortBy}
+        passedOnly={passedOnly}
+        passedAvailable={everything.some(c => isPassed(c.llm))}
+        onPassedOnly={setPassedOnly}
       />
 
       {unavailable && (
@@ -140,6 +154,7 @@ export default function CatalogClient({ signalsFailed, muse, screen, cards, mark
             <button onClick={() => {
               setSource('ALL');
               setAssetGroup('ALL');
+              setPassedOnly(false);
             }}>필터 초기화</button>
           )}
         </div>
@@ -152,6 +167,7 @@ export default function CatalogClient({ signalsFailed, muse, screen, cards, mark
         </p>
       )}
 
+      {visible.length > 0 && <p className={styles.hidden}>{llmNotice}</p>}
       <div className="card-grid">
         {visible.map((card, i) => <TickerCard key={card.ticker} card={card} index={i} />)}
       </div>

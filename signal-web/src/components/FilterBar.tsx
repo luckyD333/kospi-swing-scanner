@@ -1,5 +1,6 @@
 'use client';
 
+import { PassedOnlyButton } from './LlmVerdict';
 import MenuRow from './MenuRow';
 import { ASSET_GROUPS, type AssetGroup } from '@/lib/asset-filter';
 import { SORT_OPTIONS, SOURCES, type SortKey, type Source } from '@/lib/home-grid';
@@ -30,10 +31,14 @@ interface Props {
   onSource: (value: SourceFilter) => void;
   onAssetGroup: (value: AssetGroup) => void;
   onSort: (value: SortKey) => void;
+  passedOnly: boolean;
+  passedAvailable: boolean;
+  onPassedOnly: (value: boolean) => void;
 }
 
 export default function FilterBar({
   source, assetGroup, sortBy, availableSources, availableAssets, availableSorts, onSource, onAssetGroup, onSort,
+  passedOnly, passedAvailable, onPassedOnly,
 }: Props) {
   return (
     <MenuRow current="/">
@@ -48,6 +53,7 @@ export default function FilterBar({
         <Select label="정렬" value={sortBy} onChange={onSort} options={SORT_OPTIONS.map(o =>
           ({ ...o, disabled: !availableSorts.has(o.value) })
         )} />
+        <PassedOnlyButton active={passedOnly} available={passedAvailable} onChange={onPassedOnly} />
       </div>
     </MenuRow>
   );

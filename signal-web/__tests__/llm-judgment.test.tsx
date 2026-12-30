@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import Page from '@/app/signals/[ticker]/page';
 import { fetchLlmJudgments } from '@/lib/api';
-import type { LlmJudgment } from '@/types/llm-judgment';
+import type { LlmJudgment, LlmRepresentative } from '@/types/llm-judgment';
 import example from './fixtures/judge-screen.json';
 
 vi.mock('next/navigation', () => ({
@@ -26,17 +26,19 @@ const skipped: LlmJudgment = {
 
 interface Options {
   judgments?: LlmJudgment[];
+  representative?: LlmRepresentative;
   name?: string | null;
   llmStatus?: number;
   ai?: boolean;
 }
 
-function mockData({ judgments = [], name = '가나', llmStatus = 200, ai }: Options) {
+function mockData({ judgments = [], representative, name = '가나', llmStatus = 200, ai }: Options) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const key = url.split('/api/')[1];
     if (key.startsWith('llm-judgments/')) {
       return llmStatus !== 200 ? new Response(null, { status: llmStatus }) : Response.json({
-        status: judgments.length ? 'ok' : 'empty', code, name: judgments.length ? name : null, judgments,
+        status: judgments.length || representative ? 'ok' : 'empty', code,
+        name: judgments.length || representative ? name : null, representative, judgments,
       });
     }
     if (key.startsWith('signals/')) return new Response(null, { status: 404 });
@@ -62,6 +64,7 @@ async function render(options: Options, ticker = code) {
   return {
     host,
     text: host.textContent!,
+    plan: host.querySelector('#ai-plan')?.textContent,
     section: host.querySelector('#source-llm'),
     articles: [...host.querySelectorAll('#source-llm article')].map(a => a.textContent!),
     sources: [...host.querySelectorAll('nav[aria-label="선정 출처"] a')].map(a => a.textContent),
@@ -137,7 +140,7 @@ it('손익비 미달은 다른 탈락 사유와 함께 한 번만 표시한다',
 it('응답에 입력 상태나 원문이 섞여도 표시하지 않는다', async () => {
   const leaked = { ...final, state: { stock: { name: '비공개상태' } }, filter: { reason: '비공개원문' } };
   const { text } = await render({ judgments: [leaked] });
-  expect(text).toContain('LLM 필터·가격 판정');
+  expect(text).toContain('LLM 전략별 판정');
   expect(text).not.toMatch(/비공개/);
 });
 
@@ -148,13 +151,54 @@ it('응답에 보유 정보나 투표 수가 섞여도 표시하지 않는다', 
   expect(section!.textContent).not.toMatch(/54,?321|보유|찬성|13명|17/);
 });
 
-it('AI 추천과 함께 있으면 두 출처의 가격을 각각 표시한다', async () => {
+it('AI 추천과 함께 있으면 판정 가격은 판정 구역에만 표시하고 추천의 수식 가격은 표시하지 않는다', async () => {
   const { host, sources, section, text } = await render({ judgments: [final], ai: true });
   expect(sources).toEqual(['AI 추천', 'LLM 판정']);
-  expect(host.querySelector('#source-ai')!.textContent).toMatch(/2,222원.*2,100원.*2,500원/);
   expect(host.querySelector('#source-ai')!.textContent).not.toContain('10,800원');
-  expect(section!.textContent).not.toContain('2,222원');
+  expect(section!.textContent).toContain('10,800원');
+  expect(text).not.toMatch(/2,222|2,100|2,500/);
   expect(text).toContain('가격 기준: AI 추천');
+});
+
+const representative: LlmRepresentative = {
+  status: 'valid', confidence: 72, price_confidence: 64, reason: '눌림 이후 거래량 회복',
+  prices: { entry: 20000, stop: 19200, target: 21800, chaseLimit: 20300 },
+  judged_at: '2026-06-01T16:40:00+09:00', expires_at: '2026-06-02T15:30:00+09:00',
+};
+
+it('대표 판정은 맨 위에 계획 전체를 표시하고 전략별 판정은 아래에 따로 둔다', async () => {
+  const { host, plan, articles } = await render({ representative, judgments: [final], ai: true });
+  expect(plan).toMatch(/AI 매매 계획.*AI 매매 신뢰도72%.*유효 상태통과.*가격 신뢰도64%/);
+  expect(plan).toMatch(/진입가20,000원.*추격 한도20,300원.*손절가19,200원.*목표가21,800원/);
+  expect(plan).toMatch(/근거 · 눌림 이후 거래량 회복.*판정 2026-06-01 16:40 KST · 유효 기한 2026-06-02 15:30 KST/);
+  expect(plan).toContain('모델이 추정한 값');
+  expect(articles).toHaveLength(1);
+  expect(articles[0]).not.toContain('20,000원');
+  expect([...host.querySelectorAll('section[id]')].map(s => s.id)).toEqual(['ai-plan', 'source-ai', 'source-llm']);
+});
+
+it.each([
+  ['excluded', '매매 제외', '제외 사유'],
+  ['skip', '계획 없음', '계획이 없는 사유'],
+  ['invalid', '안전 기준 미충족', '근거'],
+  ['expired', '판정 만료', '근거'],
+  ['delayed', '갱신 지연', '근거'],
+  ['pending', 'AI 판정 대기 중', '근거'],
+] as const)('대표 판정이 %s 이면 상태와 사유만 표시하고, 가격이 섞여 와도 숨긴다', async (status, label, reason) => {
+  const { plan } = await render({ representative: { ...representative, status } });
+  expect(plan).toContain('유효 상태' + label);
+  expect(plan).toContain(reason + ' · 눌림 이후 거래량 회복');
+  expect(plan).not.toMatch(/진입가|추격 한도|손절가|목표가|20,000|19,200|21,800|20,300/);
+});
+
+it('대표 판정만 있는 종목도 상세를 열고, 대표 판정이 없으면 대기 중으로 표시한다', async () => {
+  const only = await render({ representative });
+  expect(only.host.querySelector('h1')!.textContent).toBe('가나');
+  expect(only.section).toBeNull();
+  const pending = await render({ ai: true });
+  expect(pending.plan).toMatch(/AI 매매 신뢰도—.*AI 판정 대기 중/);
+  const failed = await render({ ai: true, llmStatus: 503 });
+  expect(failed.plan, '조회 실패를 대기 중으로 단정하지 않는다').toBeUndefined();
 });
 
 it('판정이 없으면 구역을 생략하고, 조회 실패는 알린다', async () => {

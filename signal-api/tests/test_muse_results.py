@@ -23,6 +23,15 @@ def _client() -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
+_VOTE_COUNTS = {"expert1_votes", "expert2_votes", "judges24"}
+
+
+def _published(pick: dict[str, Any]) -> dict[str, Any]:
+    """계획 가격과 투표 수는 저장만 하고 공개하지 않는다."""
+    kept = {key: value for key, value in pick.items() if key not in _VOTE_COUNTS}
+    return {**kept, "votes_detail": None, "group_conclusions": None, "entry": None, "stop": None, "target": None}
+
+
 def _pick(rank: int = 1, **overrides: Any) -> dict[str, Any]:
     return {
         "rank": rank,
@@ -200,9 +209,7 @@ async def test_post_accepts_values_at_limits():
         response = await client.get(URL)
 
     assert stored.status_code == 201
-    assert response.json()["latest"]["picks"] == [
-        {**item, "votes_detail": None, "group_conclusions": None} for item in payload["picks"]
-    ]
+    assert response.json()["latest"]["picks"] == [_published(item) for item in payload["picks"]]
 
 
 async def test_post_limits_body_size(results_path):
@@ -268,11 +275,12 @@ async def test_post_then_get_round_trip(results_path):
     body = response.json()
     assert body["status"] == "ok"
     # 기존 집계 전용 요청에는 새 필드의 기본값이 적용된다.
-    for pick in second["picks"]:
-        assert "votes_detail" not in pick
-        pick["votes_detail"] = None
-        pick["group_conclusions"] = None
-    assert body["latest"] == {**second, "received_at": receipt["received_at"]}
+    assert all("votes_detail" not in pick for pick in second["picks"])
+    assert body["latest"] == {
+        **second, "picks": [_published(pick) for pick in second["picks"]], "received_at": receipt["received_at"],
+    }
+    saved = json.loads(results_path.read_text(encoding="utf-8"))["history"][0]["picks"][0]
+    assert {key: saved[key] for key in _VOTE_COUNTS} == {key: second["picks"][0][key] for key in _VOTE_COUNTS}
     # 지난 추천은 응답에도 파일에도 남지 않는다.
     assert body["history"] == []
     assert "이전" not in results_path.read_text(encoding="utf-8")
@@ -368,7 +376,7 @@ async def test_post_applies_defaults_for_minimal_payload():
     )
     assert latest["picks"][0]["core_matches"] == []
     assert latest["picks"][0]["counter"] == ""
-    assert latest["picks"][0]["judges24"] is None
+    assert not _VOTE_COUNTS & set(latest["picks"][0])
 
 
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="기본 ISO 형식 파싱은 Python 3.11부터 지원")
@@ -689,7 +697,8 @@ async def test_expanded_expert_votes(results_path):
     async with _client() as client:
         assert (await client.post(URL, json=payload, headers=HEADERS)).status_code == 201
         pick = (await client.get(URL)).json()["latest"]["picks"][0]
-    assert pick["expert1_votes"] == 8
+    assert "expert1_votes" not in pick
+    assert json.loads(results_path.read_text(encoding="utf-8"))["history"][0]["picks"][0]["expert1_votes"] == 8
     assert pick["votes_detail"]["expert1"] == detail["expert1"]
 
 

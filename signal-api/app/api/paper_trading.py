@@ -12,6 +12,8 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt
 
+from ..public_prices import public_account
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.dates import is_same_trading_day, trading_days_since
 from core.paper_trading import KST, money, validate_state
@@ -151,7 +153,7 @@ def get_performance() -> JSONResponse:
                 "status": "ok",
                 "started_at": state.started_at,
                 "last_run_date": state.last_run_date,
-                "accounts": [evaluate(k, a, prices) for k, a in state.accounts.items()],
+                "accounts": [public_account(evaluate(k, a, prices)) for k, a in state.accounts.items()],
                 "benchmark_curve": [b.model_dump() for b in state.benchmark_curve],
             },
             headers=HEADERS,

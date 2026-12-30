@@ -4,11 +4,11 @@
 
 | 메서드 | 경로 | 인증 | 용도 |
 |---|---|---|---|
-| `GET` | `/api/plan-candidates` | 없음 | 판정할 계획 후보와 `input_hash` |
+| `GET` | `/api/plan-candidates` | `X-Muse-Token` | 판정할 계획 후보와 `input_hash` |
 | `POST` | `/api/plan-judgments` | `X-Muse-Token` | 판정 저장 |
 | `GET` | `/api/plan-judgments` | 없음 | 저장된 판정 조회 |
 
-토큰은 [muse-results](./muse-results-api.md#서버-설정)와 같은 `MUSE_INGEST_TOKEN`이다.
+토큰은 [muse-results](./muse-results-api.md#서버-설정)와 같은 `MUSE_INGEST_TOKEN`이다. 후보에는 공개하지 않는 계획 가격이 들어 있으므로 조회에도 토큰이 필요하다. **Muse cron은 후보를 조회할 때도 `X-Muse-Token` 헤더를 보내야 한다.** 헤더가 없으면 401을 받아 그날 판정을 만들 수 없다.
 
 ```
 data/judge_history/YYYY-MM-DD.json ─→ GET /api/plan-candidates ─→ Muse 판정
@@ -25,7 +25,7 @@ data/judge_history/YYYY-MM-DD.json ─→ GET /api/plan-candidates ─→ Muse �
 
 ## 판정 절차
 
-1. 평일 16:10 마감 배치가 시작된 뒤 `GET /api/plan-candidates`를 조회한다. `date`가 오늘이 아니면 아직 마감본이 없는 것이므로 몇 분 뒤 다시 조회한다. 휴장일에는 바뀌지 않는다.
+1. 평일 16:10 마감 배치가 시작된 뒤 `X-Muse-Token` 헤더를 붙여 `GET /api/plan-candidates`를 조회한다. `date`가 오늘이 아니면 아직 마감본이 없는 것이므로 몇 분 뒤 다시 조회한다. 휴장일에는 바뀌지 않는다.
 2. `candidates`의 각 종목을 판정한다. `plan.trade_allowed`가 `false`인 종목도 들어 있다. 판정해도 되지만 승인이 매매 차단을 풀지는 않는다.
 3. 종목마다 `decision`과 `reason`을 정하고, 후보의 `code`와 `input_hash`를 그대로 붙인다.
 4. `deadline`(다음 거래일 09:00 KST) 전에 `POST /api/plan-judgments`로 보낸다. 그 뒤에는 체결일 시세를 본 판정이 섞일 수 있어 받지 않는다.
@@ -48,6 +48,12 @@ data/judge_history/YYYY-MM-DD.json ─→ GET /api/plan-candidates ─→ Muse �
 - 공개되는 문장이다. 500자 안에서 완결된 문장으로 쓴다.
 
 ## GET /api/plan-candidates
+
+```bash
+curl https://sigbora.com/api/plan-candidates -H "X-Muse-Token: <YOUR_TOKEN>"
+```
+
+토큰이 없거나 틀리면 401 `{"error":"unauthorized"}`, 서버에 토큰이 없으면 503 `{"error":"muse_ingest_not_configured"}`이다. 토큰은 환경변수나 비공개 파일에서 읽고 로그에 남기지 않는다.
 
 | 쿼리 | 설명 |
 |---|---|
@@ -173,7 +179,7 @@ curl -X POST https://sigbora.com/api/plan-judgments \
 | `status` | `ok` \| `empty` |
 | `shadow` | 항상 `true`. 주문에 반영하지 않는다는 표시 |
 | `date`, `dates` | 조회한 날짜, 판정이 있는 날짜 목록(최신순) |
-| `judgments` | 종목별 마지막 판정. POST 필드에 `received_at`을 더한 형식 |
+| `judgments` | 종목별 마지막 판정. POST 필드에 `received_at`을 더한 형식. `reason`에서 진입·손절·목표 가격이 든 문장은 빠진다 |
 | `history` | `date`를 지정했을 때만. 그날 받은 판정 전체, 수신순 |
 
 모든 GET 응답에 `Cache-Control: no-cache`가 붙는다.
@@ -181,7 +187,7 @@ curl -X POST https://sigbora.com/api/plan-judgments \
 ## 저장과 화면
 
 - `<MUSE_DATA_DIR>/plan_judgments/YYYY-MM-DD.json`에 날짜별로 저장한다. `MUSE_DATA_DIR`이 없으면 `SIGNAL_API_DATA_DIR`을 쓴다. 자동으로 지우지 않는다.
-- 스크리너의 매매 계획 칸, 펼친 행, 종목 상세의 스크리너 구역에 판정과 근거를 표시하고 주문 미반영임을 적는다. 판정 날짜와 종목의 `base_date`, 종목 코드, `input_hash`가 모두 같고 계획이 있을 때만 표시한다. 해시에 현재가와 등락률이 없으므로 다음 거래일 장중 배치가 현재가를 바꿔도 전날 판정은 남는다. 악재 공시나 수급 갱신으로 차단 사유·점수·단계 같은 계획 값이 바뀌면 다른 계획으로 보고 표시하지 않는다. 판정이 없거나 조회에 실패하면 표시하지 않는다.
+- 스크리너의 규칙 계획 칸, 펼친 행, 종목 상세의 스크리너 구역에 판정과 근거를 표시하고 주문 미반영임을 적는다. 판정 날짜와 종목의 `base_date`, 종목 코드, `input_hash`가 모두 같고 계획이 있을 때만 표시한다. 해시에 현재가와 등락률이 없으므로 다음 거래일 장중 배치가 현재가를 바꿔도 전날 판정은 남는다. 악재 공시나 수급 갱신으로 차단 사유·점수·단계 같은 계획 값이 바뀌면 다른 계획으로 보고 표시하지 않는다. 판정이 없거나 조회에 실패하면 표시하지 않는다.
 
 ## 판정별 성과
 

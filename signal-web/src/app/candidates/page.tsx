@@ -5,9 +5,9 @@ import { MarketNav } from '@/components/MarketNav';
 import MenuRow from '@/components/MenuRow';
 import PageHeader from '@/components/PageHeader';
 import styles from '@/components/Page.module.css';
-import { fetchJudgeScreen, fetchSignals } from '@/lib/api';
-import { confirmedSignals } from '@/lib/catalog';
-import { readHomeCandidates } from '@/lib/home-candidates';
+import { fetchJudgeScreen, fetchLlmSummaries, fetchSignals } from '@/lib/api';
+import { signalTickers } from '@/lib/catalog';
+import { orderedCandidates, readHomeCandidates } from '@/lib/home-candidates';
 
 export default async function CandidatesPage() {
   const [data, screen] = await Promise.all([
@@ -15,8 +15,11 @@ export default async function CandidatesPage() {
     fetchJudgeScreen().catch(() => null),
   ]);
   // 확정 종목을 확인할 수 없으면 후보로 잘못 표시하지 않는다.
-  const confirmed = confirmedSignals(data);
-  const candidates = confirmed && readHomeCandidates(screen, confirmed);
+  const signals = signalTickers(data);
+  const candidates = signals && readHomeCandidates(screen, signals.confirmed);
+  const llm = await fetchLlmSummaries(
+    candidates ? orderedCandidates(candidates).map(c => c.stock.code) : [],
+  ).catch(() => null);
 
   return (
     <>
@@ -31,7 +34,7 @@ export default async function CandidatesPage() {
         >
           아직 매수 신호가 아닌 종목입니다. 핵심조합의 남은 조건이 적은 순서로 보여 주며, 신호가 확정된 종목은 홈에 있습니다
         </PageHeader>
-        <HomeCandidates data={candidates} />
+        <HomeCandidates data={candidates} llm={llm} />
       </main>
     </>
   );

@@ -30,17 +30,19 @@ function validStock(stock: ScreenStock) {
         typeof p?.label === 'string' && (p.ok === null || typeof p.ok === 'boolean')))));
 }
 
-export function readHomeCandidates(data: JudgeScreenResponse | null, codes: string[]) {
+export function readHomeCandidates(data: JudgeScreenResponse | null, codes: string[], reached?: string[]) {
   if (data?.status !== 'ok' || typeof data.generated_at !== 'string' ||
       !Number.isFinite(timestamp(data.generated_at)) ||
       !Array.isArray(data.algorithms) || !data.algorithms.length ||
       !data.algorithms.every(a => typeof a?.id === 'string' && typeof a.name === 'string') ||
       !Array.isArray(data.stocks) || !data.stocks.length || !data.stocks.every(validStock)) return null;
-  return homeCandidates(data, codes);
+  return homeCandidates(data, codes, reached);
 }
 
-export function homeCandidates(data: ScreenData, signalCodes: readonly string[]) {
+// reached는 목표가에 도달한 종목(대문자). 후보에서는 빼지만 확정 건수에는 넣지 않는다.
+export function homeCandidates(data: ScreenData, signalCodes: readonly string[], reached: readonly string[] = []) {
   const signals = new Set(signalCodes.map(code => code.toUpperCase()));
+  const hidden = new Set([...signals, ...reached]);
   const names = new Map(data.algorithms.map(a => [a.id, conditionName(a)]));
   const met: Candidate[] = [];
   const imminent: Candidate[] = [];
@@ -48,7 +50,7 @@ export function homeCandidates(data: ScreenData, signalCodes: readonly string[])
   const interest: Candidate[] = [];
 
   for (const stock of data.stocks) {
-    if (stock.exclusions.length || signals.has(stock.code.toUpperCase())) continue;
+    if (stock.exclusions.length || hidden.has(stock.code.toUpperCase())) continue;
     const matched = coreIds.find(id => stock.matched.includes(id));
     if (matched) {
       met.push({ stock, combination: { id: matched, name: names.get(matched) ?? CORE_NAMES[matched] }, remaining: [] });

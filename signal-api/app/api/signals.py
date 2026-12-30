@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
+from ..public_prices import public_signal
 from ..services.signal_loader import SignalLoader
 from ..services.market_loader import MarketLoader
 from ..services.join import (
@@ -102,6 +103,7 @@ async def get_signals(strategy: str | None = None):
                 if ((s.get("strategy") or {}).get("id", "")).lower() == target
             ],
         }
+    body["signals"] = [public_signal(s) for s in body.get("signals", [])]
     return JSONResponse(content=body, headers={"Cache-Control": "no-cache"})
 
 
@@ -118,4 +120,4 @@ async def get_signal(ticker: str):
         entries, ticker, snapshot_ticker,
         generated_at=loaded.raw.get("generated_at"),
     )
-    return JSONResponse(content=body, headers={"Cache-Control": "no-cache"})
+    return JSONResponse(content=public_signal(body), headers={"Cache-Control": "no-cache"})

@@ -8,6 +8,7 @@ import { formatKST, timestamp } from '@/lib/judge';
 import { conditionName, evaluate, isBatchStale, parseSelection, presets, serializeSelection, type Selection } from '@/lib/judge-screen';
 import { expandTerms } from '@/lib/labels';
 import type { Algorithm, JudgeScreenResponse, ScreenData } from '@/types/judge-screen';
+import type { LlmSummaries } from '@/types/llm-judgment';
 import type { PlanJudgmentsResponse } from '@/types/plan-judgments';
 import Results from './Results';
 import styles from './screen.module.css';
@@ -20,7 +21,9 @@ function criteria({ kind, name, desc }: Algorithm) {
   return expandTerms(kind === 'condition' ? name + ' · ' + desc : desc);
 }
 
-function Scanner({ data, judgments }: { data: ScreenData; judgments?: PlanJudgmentsResponse | null }) {
+function Scanner({ data, judgments, llm }: {
+  data: ScreenData; judgments?: PlanJudgmentsResponse | null; llm?: LlmSummaries | null;
+}) {
   const { algorithms, universe, failed, stocks } = data;
   const query = useSearchParams();
   const selection = parseSelection(query.toString(), algorithms);
@@ -100,13 +103,14 @@ function Scanner({ data, judgments }: { data: ScreenData; judgments?: PlanJudgme
         {a.kind === 'core' && a.evidence && <><br />근거 · {a.evidence}</>}
         {a.kind === 'core' && a.exit && <><br />청산 · {a.exit}</>}
       </p>)}
-      <Results stocks={results} unknownCount={unknownCount} ids={ids} labels={labels} judgments={judgments} />
+      <Results stocks={results} unknownCount={unknownCount} ids={ids} labels={labels} judgments={judgments} llm={llm} />
     </>
   );
 }
 
-export default function JudgeScreen({ data, now, museAt, judgments }: {
+export default function JudgeScreen({ data, now, museAt, judgments, llm }: {
   data: JudgeScreenResponse | null; now: number; museAt?: string; judgments?: PlanJudgmentsResponse | null;
+  llm?: LlmSummaries | null;
 }) {
   const screenAt = data?.generated_at;
   const stale = screenAt && isBatchStale(timestamp(screenAt), now);
@@ -120,7 +124,7 @@ export default function JudgeScreen({ data, now, museAt, judgments }: {
       </>} />
       {!data ? <p role="alert">판정 결과를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
         : data.status === 'empty' ? <p>아직 배치가 실행되지 않았습니다. 첫 실행 후 판정 결과가 표시됩니다.</p>
-        : <Scanner data={data} judgments={judgments} />}
+        : <Scanner data={data} judgments={judgments} llm={llm} />}
     </main>
   );
 }

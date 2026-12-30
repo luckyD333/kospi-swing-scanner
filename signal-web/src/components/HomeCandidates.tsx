@@ -1,10 +1,16 @@
+'use client';
+
+import { useState } from 'react';
 import Link from 'next/link';
 import { candidateStages, type homeCandidates, type StagedCandidate } from '@/lib/home-candidates';
-import { directionOf } from '@/lib/home-grid';
+import { compareValues, directionOf } from '@/lib/home-grid';
 import { isBatchStale } from '@/lib/judge-screen';
 import { expandTerms } from '@/lib/labels';
 import { timestamp, formatKST, formatChange } from '@/lib/judge';
+import { isPassed, llmNotice, summaryFor } from '@/lib/llm-judgments';
 import { ts } from '@/lib/typography';
+import type { LlmSummaries } from '@/types/llm-judgment';
+import { LlmCell, PassedOnlyButton } from './LlmVerdict';
 import page from './Page.module.css';
 import styles from './HomeCandidates.module.css';
 
@@ -12,7 +18,9 @@ type Candidates = ReturnType<typeof homeCandidates>;
 
 const CHANGE_COLOR = { up: 'var(--gain)', down: 'var(--loss)', flat: 'var(--flat)' };
 
-function CandidateTable({ label, items, showRemaining }: { label: string; items: StagedCandidate[]; showRemaining: boolean }) {
+function CandidateTable({ label, items, llm, showRemaining }: {
+  label: string; items: StagedCandidate[]; llm?: LlmSummaries | null; showRemaining: boolean;
+}) {
   return (
     // 640px 이하에서 display 를 바꾸면 일부 브라우저의 화면 낭독기가 표로 읽지 못해 역할을 적는다.
     <table role="table" className={`${page.table} ${styles.list}`} aria-label={label}>
@@ -21,6 +29,7 @@ function CandidateTable({ label, items, showRemaining }: { label: string; items:
           <th role="columnheader">종목</th>
           <th role="columnheader" className={page.num}>현재가</th>
           <th role="columnheader" className={page.num}>등락률</th>
+          <th role="columnheader">AI 매매 신뢰도</th>
           <th role="columnheader" className={page.num}>점수</th>
           <th role="columnheader">단계</th>
           <th role="columnheader">판정</th>
@@ -36,6 +45,7 @@ function CandidateTable({ label, items, showRemaining }: { label: string; items:
             </td>
             <td role="cell" className={page.num}>{stock.price.toLocaleString('ko-KR')}</td>
             <td role="cell" className={page.num} style={{ color: CHANGE_COLOR[directionOf(stock.pct_change)] }}>{formatChange(stock.pct_change)}</td>
+            <td role="cell" className={styles.verdict} data-label="AI 매매 신뢰도"><LlmCell summary={summaryFor(llm, stock.code)} /></td>
             <td role="cell" className={`${page.num} ${styles.extra}`} data-label="점수">{stock.score ?? '—'}</td>
             <td role="cell" className={styles.extra} data-label="단계">{stock.stage_name || '—'}</td>
             <td role="cell" className={styles.extra} data-label="판정">{stock.verdict || '—'}</td>
@@ -64,11 +74,21 @@ export function HomeSummary({ data: { counts, baseDates, generatedAt } }: { data
   ].filter(Boolean).join(' · ');
 }
 
-export default function HomeCandidates({ data }: { data: Candidates | null }) {
+export default function HomeCandidates({ data, llm }: { data: Candidates | null; llm?: LlmSummaries | null }) {
+  const [byConfidence, setByConfidence] = useState(false);
+  const [passedOnly, setPassedOnly] = useState(false);
   if (!data) return <p role="status" className={styles.warn}>후보를 불러오지 못했습니다</p>;
 
   const { counts, generatedAt, imminent, preparing } = data;
-  const stages = candidateStages(data);
+  const all = candidateStages(data);
+  const summary = (c: StagedCandidate) => summaryFor(llm, c.stock.code);
+  const candidates = all.flatMap(stage => stage.items);
+  // 단계 구분과 단계별 선정은 그대로 두고, 표시한 후보 안에서만 정렬하고 거른다.
+  const stages = all.map(stage => {
+    const items = passedOnly ? stage.items.filter(c => isPassed(summary(c))) : [...stage.items];
+    if (byConfidence) items.sort((a, b) => compareValues(summary(a)?.confidence, summary(b)?.confidence));
+    return { ...stage, items };
+  }).filter(stage => stage.items.length);
   return (
     <section aria-label="단계별 관찰 후보">
       {isBatchStale(timestamp(generatedAt), Date.now()) && (
@@ -80,14 +100,31 @@ export default function HomeCandidates({ data }: { data: Candidates | null }) {
           {(imminent.length > 0 || preparing.length > 0) && ' 아래에서 신호에 근접한 종목을 확인하세요.'}
         </p>
       )}
-      {stages.length === 0 && <p role="status">표시할 후보가 없습니다</p>}
+      {llm === null && <p role="alert" className={styles.warn}>AI 판정을 불러오지 못했습니다</p>}
+      {candidates.length > 0 && (
+        <div className={page.toolbar}>
+          <p style={ts('caption', 'var(--muted)')}>{llmNotice}</p>
+          <div className="filters" role="group" aria-label="후보 필터">
+            <select aria-label="정렬" value={byConfidence ? 'ai' : 'score'}
+              onChange={event => setByConfidence(event.target.value === 'ai')}>
+              <option value="score">점수순</option>
+              <option value="ai" disabled={!candidates.some(c => summary(c)?.confidence != null)}>AI 매매 신뢰도</option>
+            </select>
+            <PassedOnlyButton active={passedOnly} available={candidates.some(c => isPassed(summary(c)))}
+              onChange={setPassedOnly} />
+          </div>
+        </div>
+      )}
+      {stages.length === 0 && (
+        <p role="status">{candidates.length ? 'AI 판정을 통과한 후보가 없습니다' : '표시할 후보가 없습니다'}</p>
+      )}
       {stages.map(({ key, label, items }) => (
         <section key={key} className={page.section}>
           <h2>
             {label}{' '}
-            <span style={ts('caption', 'var(--muted)')}>{`${counts[key]}종목 중 점수순 ${items.length}종목`}</span>
+            <span style={ts('caption', 'var(--muted)')}>{`${counts[key]}종목 중 ${byConfidence ? 'AI 매매 신뢰도순' : '점수순'} ${items.length}종목`}</span>
           </h2>
-          <CandidateTable label={label} items={items} showRemaining={key !== 'interest'} />
+          <CandidateTable label={label} items={items} llm={llm} showRemaining={key !== 'interest'} />
         </section>
       ))}
     </section>

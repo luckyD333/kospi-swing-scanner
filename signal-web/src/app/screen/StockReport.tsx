@@ -44,8 +44,7 @@ export default function StockReport({ stock: s, labels, judgment }: {
       {s.plan?.trade_allowed === false && <p className={styles.warn}>
         <strong>매매 차단</strong> · 계획은 참고용입니다 — {s.plan.block_reasons?.join(' · ')}
       </p>}
-      {s.plan?.trade_allowed && <p>매매 허용 · 손익비 평가 {s.plan.rr_label}</p>}
-      {s.plan?.target_estimated && <p>목표가는 위쪽 저항이 없어 위험 폭의 2배로 추정한 값이며, 손익비도 추정입니다.</p>}
+      {s.plan?.trade_allowed && <p>매매 허용</p>}
       {judgment && <section aria-label="LLM 판정">
         <p><strong>LLM 판정 · {decisionLabels[judgment.decision]}</strong> — {judgment.reason}</p>
         <p className={styles.meta}>

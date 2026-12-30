@@ -113,7 +113,11 @@ strong, b { font-weight: 600; }
   padding: 32px;
   outline: 1px solid transparent;
   outline-offset: -1px;
-  transition: outline-color 200ms ease-out, opacity 400ms ease-out, transform 400ms ease-out;
+  transition: outline-color 200ms ease-out;
+  animation: card-in 400ms ease-out backwards;
+}
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(16px); }
 }
 /* 같은 줄에서 제목 한 행과 지표 최대 네 행(보유 가이드 포함)의 높이를 공유한다. */
 @supports (grid-template-rows: subgrid) {
@@ -143,7 +147,7 @@ strong, b { font-weight: 600; }
   text-decoration: none;
 }
 .filters { display: flex; gap: 8px; margin-left: auto; padding: 8px 0; }
-.filters select {
+.filters :is(select, button) {
   min-width: 0;
   height: 32px;
   padding: 0 8px;
@@ -155,9 +159,13 @@ strong, b { font-weight: 600; }
   font: var(--ts-caption);
   cursor: pointer;
 }
+.filters button { white-space: nowrap; }
+.filters button[aria-pressed=true] { border-color: var(--accent); background: #2997ff20; }
+.filters button:disabled { color: var(--muted-soft); cursor: default; }
 @media (max-width: 760px) {
   .filters { width: 100%; padding: 0 8px 8px; }
-  .filters select { flex: 1; height: 40px; }
+  .filters select { flex: 1; }
+  .filters :is(select, button) { height: 40px; }
 }
 
 /* 포커스 링 — 키보드 탐색 시 accent 색상 */

@@ -1,15 +1,22 @@
-import { fetchJudgeScreen, fetchMuseResults, fetchSignals } from '@/lib/api';
+import { fetchJudgeScreen, fetchLlmSummaries, fetchMuseResults, fetchSignals } from '@/lib/api';
 import { adaptSignal } from '@/lib/adapt';
 import CatalogClient from '@/components/CatalogClient';
 import { homeMuse, homeScreen } from '@/lib/home-grid';
 
 export default async function Page() {
-  const [data, screen, muse] = await Promise.all([
+  const [data, screenData, museData] = await Promise.all([
     fetchSignals().catch(() => null),
     fetchJudgeScreen().catch(() => null),
     fetchMuseResults('home').catch(() => null),
   ]);
   const cards = data?.signals.map(s => adaptSignal(s, data.generated_at_display)) ?? [];
+  const muse = homeMuse(museData);
+  const screen = homeScreen(screenData);
+  const llm = await fetchLlmSummaries([
+    ...cards.map(c => c.ticker),
+    ...muse?.picks.map(p => p.code) ?? [],
+    ...screen?.stocks.map(s => s.code) ?? [],
+  ]).catch(() => null);
 
   return (
     <CatalogClient
@@ -25,8 +32,9 @@ export default async function Page() {
       vKospi={data?.v_kospi ?? null}
       scanFreshnessWarning={data?.scan_freshness_warning}
       generatedAt={data?.generated_at}
-      muse={homeMuse(muse)}
-      screen={homeScreen(screen)}
+      muse={muse}
+      screen={screen}
+      llm={llm}
     />
   );
 }

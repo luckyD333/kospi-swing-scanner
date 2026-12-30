@@ -41,7 +41,7 @@ function Judgment({ judgment, now }: { judgment: LlmJudgment; now: number }) {
 // 순서와 출처별 최신 선택은 API 가 정한다.
 export default function LlmSection({ judgments, now }: { judgments: LlmJudgment[]; now: number }) {
   return (
-    <DetailSection id="source-llm" title="LLM 필터·가격 판정">
+    <DetailSection id="source-llm" title="LLM 전략별 판정">
       {judgments.map(judgment => (
         <Judgment key={[judgment.source, judgment.strategy, judgment.timeframe, judgment.style].join('|')}
           judgment={judgment} now={now} />

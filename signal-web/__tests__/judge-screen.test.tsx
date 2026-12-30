@@ -90,7 +90,7 @@ describe('스크리너 화면', () => {
       expanded toggle={() => {}} stock={{ ...stock, missing_inputs: ['news'],
         checklist: [{ label: '수급', ok: null }], judges: [{ ...stock.judges[0], reason: '근거 문장' }] }}
     /></tbody></table>);
-    for (const value of ['시장 분석가', '근거 문장', '확인 불가</span> · 수급', '확인 불가 조건 5개', '뉴스', '조건 충족도 75', '손익비 2']) {
+    for (const value of ['시장 분석가', '근거 문장', '확인 불가</span> · 수급', '확인 불가 조건 5개', '뉴스', '조건 충족도 75']) {
       expect(html).toContain(value);
     }
   });
@@ -181,20 +181,18 @@ it.each([[], ['거래 정지']].map(exclusions => ({ exclusions })))('공시 누
   expect(html).toContain('충족 조건 2개</h3>');
 });
 
-it('접힌 행은 매수 표 수와 허용 여부, 손익비만 보이고 가격과 전체 투표는 펼친 상세에 둔다', () => {
+it('접힌 행은 거장 판정과 허용 여부만 보이고 응답에 가격과 투표 수가 섞여도 펼친 상세까지 숨긴다', () => {
+  const plan = { ...stock.plan!, entry: 9620, stop: 9130, target: 11650, rr: 4.14, trade_allowed: true };
   const row = (expanded: boolean) => renderToStaticMarkup(<table><tbody><StockRow ids={[]} labels={new Map()}
-    stock={{ ...stock, votes24: { buy: 6, neutral: 10, sell: 7, hold: 1 },
-      plan: { ...stock.plan!, entry: 9620, stop: 9130, target: 11650, rr: 4.14, target_estimated: false, trade_allowed: true } }}
+    stock={{ ...stock, votes24: { buy: 6, neutral: 10, sell: 7, hold: 1 }, plan }}
     expanded={expanded} toggle={() => {}} /></tbody></table>);
   const closed = row(false);
-  expect(closed).toContain('6/24');
-  expect(closed).toContain('매매 허용 · 손익비 4.14');
-  expect(closed).not.toMatch(/중립 10|9,130원/);
+  expect(closed).toContain(stock.masters.representative);
+  expect(closed).toContain('매매 허용');
   expect(closed.match(/<td/g)).toHaveLength(8);
   const open = row(true);
-  expect(open).toContain('매수 6 · 중립 10 · 매도 7 · 유보 1');
-  expect(open).toMatch(/손절 <\/span><span[^>]*>9,130원/);
   expect(open).toContain('colSpan="9"');
+  expect(open).not.toMatch(/6\/24|중립 10|9,620원|9,130원|11,650원|손익비 4/);
 });
 
 it('첫 조건 하나와 나머지 개수만 보여 준다', () => {
@@ -237,8 +235,8 @@ it('매매 허용 여부와 차단 사유를 표시하고 필드가 없는 이�
   expect(blocked).toContain('제외 조건: 우선주 · 손익비 1 미만');
   expect(blocked).not.toContain('매매 허용');
   const allowed = row({ trade_allowed: true, block_reasons: [], rr_label: '추정 목표(저항 없음, 2R 가정)' });
-  expect(allowed).toContain('매매 허용 · 손익비 평가 추정 목표');
-  expect(allowed).toContain('손익비 2 (추정)');
+  expect(allowed).toContain('매매 허용');
+  expect(allowed).not.toContain('손익비');
   expect(allowed).not.toContain('매매 차단');
   expect(row({})).not.toMatch(/매매 (허용|차단)/);
 });

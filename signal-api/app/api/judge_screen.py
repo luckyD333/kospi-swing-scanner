@@ -11,6 +11,8 @@ from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
 
+from ..public_prices import public_screen
+
 router = APIRouter()
 
 _NO_CACHE = {"Cache-Control": "no-cache"}
@@ -33,7 +35,8 @@ class _ScreenFile(BaseModel):
 def _snapshot(path: Path, version: tuple[int, ...]) -> tuple[bytes, str]:
     body = json.loads(path.read_text(encoding="utf-8"))
     _ScreenFile.model_validate(body)
-    payload = JSONResponse(content={**body, "status": "ok"}).body
+    # ETag 도 공개본으로 계산해야 가격이 든 예전 응답이 304 로 계속 쓰이지 않는다
+    payload = JSONResponse(content={**public_screen(body), "status": "ok"}).body
     return payload, f'W/"{hashlib.sha256(payload).hexdigest()}"'
 
 
