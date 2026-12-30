@@ -7,7 +7,7 @@ from typing import Any
 
 from .conditions import evaluate_conditions
 from .context import JudgeContext, build_context, volume_levels
-from .plan import Plan, Signal, build_plan, build_signal
+from .plan import Plan, Signal, build_plan_with_reason, build_signal
 from .score import (
     IndicatorView,
     Score,
@@ -41,6 +41,7 @@ class Computed:
     unknownExclusions: list[str]
     classification: str
     core_parts: dict[str, list[CorePart]] = field(default_factory=dict)
+    plan_reason: str | None = None
 
 
 def _build_metrics(ctx: JudgeContext) -> Metrics:
@@ -78,7 +79,7 @@ def compute(bars: Iterable[Bar | Mapping[str, Any]], extra: ExtraData | Mapping[
     conditions = evaluate_conditions(ctx)
     levels = volume_levels(ctx.bars, ctx.close)
     signal = build_signal(ctx, conditions)
-    plan = build_plan(ctx, signal, levels)
+    plan, plan_reason = build_plan_with_reason(ctx, signal, levels)
     exclusions, unknown_exclusions = build_exclusions(ctx, conditions)
     screen, core_parts = evaluate_screen(ctx, conditions)
     return Computed(
@@ -88,6 +89,7 @@ def compute(bars: Iterable[Bar | Mapping[str, Any]], extra: ExtraData | Mapping[
         metrics=_build_metrics(ctx),
         signal=signal,
         plan=plan,
+        plan_reason=plan_reason,
         score=build_score(ctx, conditions, signal, plan),
         indicators=build_indicator_views(ctx),
         levels=levels,

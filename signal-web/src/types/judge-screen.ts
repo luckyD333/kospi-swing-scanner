@@ -39,6 +39,7 @@ export interface ScreenStock {
   unknown: string[];
   votes24: Votes;
   masters: Votes & { representative: string };
+  plan_reason?: string | null;
   plan: { entry: number; stop: number; target: number; rr: number; target_estimated: boolean } | null;
   checklist: { label: string; ok: boolean | null }[];
   supports: Level[];

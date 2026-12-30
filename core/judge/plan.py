@@ -135,8 +135,8 @@ def build_signal(ctx: JudgeContext, cond: Mapping[str, Tri]) -> Signal:
     return Signal(stage, name, sub, action, _signal_reasons(ctx))
 
 
-def _entry_zone(ctx: JudgeContext, signal: Signal) -> tuple[str, float, float, float, str] | None:
-    """(유형, 구간 하단, 구간 상단, 진입가, 비고). 진입 자리가 없으면 None."""
+def _entry_zone(ctx: JudgeContext, signal: Signal) -> tuple[str, float, float, float, str] | str:
+    """(유형, 구간 하단, 구간 상단, 진입가, 비고). 진입 자리가 없으면 사유를 반환한다."""
     close, ma20 = ctx.close, ctx.ma20
     if signal.stage == 4 and ctx.breakout is not None:
         line = ctx.breakout.line
@@ -146,22 +146,32 @@ def _entry_zone(ctx: JudgeContext, signal: Signal) -> tuple[str, float, float, f
         elif close > line * 1.02:
             note = "진입 구간 상단 초과, 물량 축소"
         return "돌파형", line, line * 1.02, close if close <= line * 1.05 else line * 1.01, note
+    if signal.stage == 5:
+        return "과열 단계로 신규 진입 금지"
+    if signal.stage == 4:
+        return "돌파선 확인 불가"
+    if signal.stage == 1 and signal.sub != SUB_UPTREND:
+        return "하락 추세로 진입 대기" if signal.sub == SUB_DOWNTREND else "추세 방향이 없어 진입 대기"
     if not ma20:
-        return None
+        return "20일 이동평균선 확인 불가"
     low, high = ma20 * 0.99, ma20 * 1.02
     if signal.stage == 3:
         return "수렴형", low, high, min(close, high), ""
     if signal.stage == 2 or signal.sub == SUB_UPTREND:
         if close < low:
-            return None
+            return "종가가 눌림 진입 하단(20일선의 99%) 미만"
         return "눌림형", low, high, close if close <= high else ma20 * 1.01, ""
-    return None
+    return "진입 조건 미충족"
 
 
 def build_plan(ctx: JudgeContext, signal: Signal, levels: Levels) -> Plan | None:
+    return build_plan_with_reason(ctx, signal, levels)[0]
+
+
+def build_plan_with_reason(ctx: JudgeContext, signal: Signal, levels: Levels) -> tuple[Plan | None, str | None]:
     zone = _entry_zone(ctx, signal)
-    if zone is None:
-        return None
+    if isinstance(zone, str):
+        return None, zone
     kind, low, high, raw_entry, note = zone
 
     # 손절: 구조적 손절과 2ATR 중 높은 쪽을 쓰되 진입가 -8% ~ -3% 안으로 제한
@@ -176,7 +186,7 @@ def build_plan(ctx: JudgeContext, signal: Signal, levels: Levels) -> Plan | None
     entry, stop = floor_tick(raw_entry), floor_tick(raw_stop)
     risk = entry - stop
     if risk <= 0:
-        return None
+        return None, "호가 단위 조정 후 진입가와 손절가 차이가 0 이하"
 
     # 목표: 진입가 +3% 이상 떨어진 저항. 없으면 위험(R)의 배수로 추정
     highs = [ctx.hh(days) for days in (20, 60, 120, 250)]
@@ -221,4 +231,4 @@ def build_plan(ctx: JudgeContext, signal: Signal, levels: Levels) -> Plan | None
             PlanSplit("2차 매도 잔량", f"2차 목표 {target2:,}원 도달 또는 종가 MA20 이탈"),
             PlanSplit("시간 손절 전량", "10거래일 안에 진입가 대비 +3% 미도달 시"),
         ],
-    )
+    ), None

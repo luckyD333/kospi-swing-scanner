@@ -187,3 +187,18 @@ describe('판정 문장 다듬기', () => {
     ['C: 분기 EPS 전년\u6BD4 25%↑', 'C: 분기 EPS 전년 대비 25%↑'],
   ])('%s', (raw, expected) => expect(readableText(raw)).toBe(expected));
 });
+
+it('조건식과 거장·판정단의 갱신 시각을 각각 표시한다', () => {
+  const now = Date.parse(data.generated_at);
+  const html = renderToStaticMarkup(<JudgeScreen data={data} now={now} museAt="2026-12-28T08:15:00Z" />);
+  expect(html).toMatch(/조건식 .*16:45.*갱신 · 거장·판정단 .*17:15.*갱신/);
+  expect(renderToStaticMarkup(<JudgeScreen data={data} now={now} />)).toContain('거장·판정단 아직 없음');
+});
+
+it('펼친 행에 계획 미생성 사유를 표시하고 이전 배치도 지원한다', () => {
+  for (const plan_reason of ['종가가 진입 하단 미만', undefined]) {
+    const html = renderToStaticMarkup(<table><tbody><StockRow ids={[]} labels={new Map()}
+      stock={{ ...stock, plan: null, plan_reason, stage: 5 }} expanded toggle={() => {}} /></tbody></table>);
+    expect(html).toContain('매매 계획 없음 — ' + (plan_reason ?? '과열 단계로 신규 진입 금지'));
+  }
+});

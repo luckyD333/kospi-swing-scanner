@@ -25,6 +25,11 @@ export default function StockReport({ stock: s, labels }: { stock: ScreenStock; 
   return (
     <div className={styles.report}>
       <strong>{s.name} · {s.base_date} 확정 일봉 기준 {s.intraday_excluded && '(당일 봉 제외)'}</strong>
+      {!s.plan && <p>매매 계획 없음 — {s.plan_reason || (
+        s.stage === 5 ? '과열 단계로 신규 진입 금지'
+          : s.stage === 1 ? '대기 단계에서 진입 조건 미충족'
+          : '진입 구간 또는 손절가 산정 조건 미충족'
+      )}</p>}
       <div className={styles.grid}>
         <div>
           <h3>체크리스트</h3>

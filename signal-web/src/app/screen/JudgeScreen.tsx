@@ -18,8 +18,8 @@ function criteria({ kind, name, desc }: Algorithm) {
   return expandTerms(kind === 'condition' ? name + ' · ' + desc : desc);
 }
 
-function Scanner({ data, now }: { data: ScreenData; now: number }) {
-  const { algorithms, universe, generated_at, failed, stocks } = data;
+function Scanner({ data }: { data: ScreenData }) {
+  const { algorithms, universe, failed, stocks } = data;
   const query = useSearchParams();
   const selection = parseSelection(query.toString(), algorithms);
   const { ids, mode, preset } = selection;
@@ -28,7 +28,6 @@ function Scanner({ data, now }: { data: ScreenData; now: number }) {
   );
   const labels = new Map(algorithms.map(a => [a.id, conditionName(a)]));
   const selected = algorithms.filter(a => ids.includes(a.id));
-  const stale = isBatchStale(timestamp(generated_at), now);
   let unknownCount = 0;
   const results = stocks.filter(stock => {
     const result = evaluate(stock, selection);
@@ -52,9 +51,6 @@ function Scanner({ data, now }: { data: ScreenData; now: number }) {
     <>
       <header>
         <p>{expandTerms(universe.definition)} · <strong>{universe.count}종목</strong></p>
-        <p className={styles.meta}>생성 {formatKST(generated_at)} · {' '}
-          {stale && <><span className={styles.warn}>오래된 데이터 · 최근 갱신 누락</span> · </>}평일 16:10 이후 하루 한 번 갱신
-        </p>
         {universe.partial && <p role="alert">순위 일부를 불러오지 못해 종목 구성이 달라질 수 있습니다.</p>}
         {!!failed.length && <details className={styles.warn}>
           <summary>판정 실패 {failed.length}종목 제외</summary>
@@ -102,13 +98,22 @@ function Scanner({ data, now }: { data: ScreenData; now: number }) {
   );
 }
 
-export default function JudgeScreen({ data, now }: { data: JudgeScreenResponse | null; now: number }) {
+export default function JudgeScreen({ data, now, museAt }: {
+  data: JudgeScreenResponse | null; now: number; museAt?: string;
+}) {
+  const screenAt = data?.generated_at;
+  const stale = screenAt && isBatchStale(timestamp(screenAt), now);
   return (
     <main className={styles.main}>
       <h1 style={ts('display-md')}>스크리너</h1>
+      <p className={styles.meta}>
+        조건식 {screenAt ? formatKST(screenAt) + ' 갱신' : '아직 없음'}
+        {stale && <> · <span className={styles.warn}>오래된 데이터 · 최근 갱신 누락</span></>}
+        {' · '}거장·판정단 {museAt ? formatKST(museAt) + ' 갱신' : '아직 없음'}
+      </p>
       {!data ? <p role="alert">판정 결과를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
         : data.status === 'empty' ? <p>아직 배치가 실행되지 않았습니다. 첫 실행 후 판정 결과가 표시됩니다.</p>
-        : <Scanner data={data} now={now} />}
+        : <Scanner data={data} />}
     </main>
   );
 }

@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, timedelta
 
 import pytest
@@ -23,6 +23,7 @@ from core.judge import (
 )
 from core.judge.jsfmt import fmt_pct, number_str, round_locale, to_fixed
 from core.judge.judges import judge_specs
+from core.judge.plan import build_plan_with_reason
 from core.judge.screen import tri_all
 from tests.fixtures_judge import (
     DEFINITIONS,
@@ -262,3 +263,23 @@ def test_number_formatting_follows_javascript() -> None:
     assert [number_str(x) for x in (2.0, 1.25, 0.0)] == ["2", "1.25", "0"]
     assert [round_locale(x) for x in (5200.5, -410, -0.3, 0)] == ["5,201", "-410", "-0", "0"]
     assert [fmt_pct(x) for x in (0.05, -0.00001, None)] == ["+5.00%", "-0.00%", "확인 불가"]
+
+
+def test_plan_reason_for_overheated_signal() -> None:
+    bars = _crash_bars()
+    bars[-1] = Bar(bars[-1].date, 100, 130, 100, 130, 100)
+    result = compute(bars, {})
+    assert result.signal.stage == 5
+    assert result.plan is None
+    assert result.plan_reason == "과열 단계로 신규 진입 금지"
+
+
+def test_pullback_plan_lower_bound() -> None:
+    result = compute(_crash_bars(), {})
+    signal = replace(result.signal, stage=2, name="매집", sub="")
+    ctx = replace(result.ctx, ma20=100, close=98)
+    plan, reason = build_plan_with_reason(ctx, signal, result.levels)
+    assert plan is None
+    assert reason == "종가가 눌림 진입 하단(20일선의 99%) 미만"
+    plan, reason = build_plan_with_reason(replace(ctx, close=99), signal, result.levels)
+    assert plan is not None and reason is None

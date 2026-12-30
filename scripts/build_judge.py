@@ -109,6 +109,7 @@ def build_stock(entry: UniverseEntry, item: StockInput) -> dict[str, Any]:
         "core_parts": {combo: [asdict(p) for p in parts] for combo, parts in comp.core_parts.items()},
         "votes24": count_votes(judges),
         "masters": asdict(aggregate_votes(judges)),
+        "plan_reason": comp.plan_reason,
         "plan": None if plan is None else {
             "entry": plan.entry, "stop": plan.stop, "target": plan.target1, "rr": plan.rr,
             "target_estimated": plan.estimatedTarget,

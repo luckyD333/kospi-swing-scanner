@@ -56,7 +56,7 @@ def test_output_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     stock = next(s for s in payload["stocks"] if s["code"] == "000010")
     assert set(stock) == {
         "code", "name", "market", "price", "pct_change", "volume_rank", "market_cap_rank", "score", "verdict",
-        "stage", "stage_name", "stage_sub", "matched", "unknown", "votes24", "masters", "plan", "checklist",
+        "stage", "stage_name", "stage_sub", "matched", "unknown", "votes24", "masters", "plan", "plan_reason", "checklist",
         "supports", "resistances", "breakout_line", "exclusions", "judges", "base_date", "intraday_excluded",
         "bars_source", "missing_inputs", "core_parts",
     }
@@ -68,6 +68,7 @@ def test_output_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert set(stock["votes24"]) == {"buy", "neutral", "sell", "hold"} and sum(stock["votes24"].values()) == 24
     masters = stock["masters"]
     assert isinstance(masters.pop("representative"), str) and sum(masters.values()) == 12
+    assert stock["plan_reason"] is None
     assert set(stock["plan"]) == {"entry", "stop", "target", "rr", "target_estimated"}
     assert stock["plan"]["stop"] < stock["plan"]["entry"] < stock["plan"]["target"]
     assert all(set(c) == {"label", "ok"} for c in stock["checklist"])
