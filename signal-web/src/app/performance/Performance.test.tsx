@@ -119,6 +119,19 @@ describe('성과 화면 조작', () => {
     expect(container.querySelector('polyline')?.getAttribute('points')?.split(' ')).toHaveLength(3);
   });
 
+  it('수익률이 가장 높은 계좌만 강조하고 0% 기준선을 표시한다', () => {
+    mount([account, second], [{ date: '2026-01-06', normalized: 101 }]);
+    const strokes = Array.from(container.querySelectorAll('polyline, circle'), n =>
+      n.getAttribute('stroke') ?? n.getAttribute('fill'));
+    expect(strokes.filter(s => s === 'var(--accent)')).toHaveLength(1);
+    const labels = Array.from(container.querySelectorAll('[data-axis]'), n => n.textContent);
+    expect(labels).toContain('0.00%');
+    // 0%에 붙는 최저 이름표는 생략하고, 강조 선은 수익률이 가장 높은 계좌다.
+    expect(labels).toEqual(['1.00%', '0.00%']);
+    expect(container.querySelector('[stroke="var(--accent)"]')?.closest('svg')?.getAttribute('aria-label'))
+      .toBe('저점 급락 반전 누적 수익률');
+  });
+
   it('승률이 null이고 벤치마크가 비어도 계좌 곡선을 유지한다', () => {
     mount([{ ...account, win_rate_pct: null }]);
     expect(container.querySelector('tbody td:nth-child(5)')?.textContent).toBe('—');

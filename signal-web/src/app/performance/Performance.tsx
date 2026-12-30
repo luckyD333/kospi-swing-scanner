@@ -72,13 +72,14 @@ export default function Performance({ data, children }: { data: PerformanceRespo
               ])} />
           </section>
           <section>
-            <div className={styles.row}>
-              <h2>자산 곡선</h2>
-              <button aria-pressed={!active} onClick={() => setSelected(null)}>전체 계좌</button>
-              {active && <strong style={{ color: color(active) }}>{active.label}</strong>}
-            </div>
-            <EquityChart accounts={active ? [active] : accounts} color={color}
-              benchmark={data.benchmark_curve} end={data.last_run_date} />
+            <EquityChart accounts={active ? [active] : accounts}
+              lead={active ?? accounts.reduce((best, a) => a.return_pct > best.return_pct ? a : best)}
+              benchmark={data.benchmark_curve} end={data.last_run_date}
+              title={<>
+                <h2>자산 곡선</h2>
+                <button aria-pressed={!active} onClick={() => setSelected(null)}>전체 계좌</button>
+                {active && <strong style={{ color: color(active) }}>{active.label}</strong>}
+              </>} />
           </section>
           {active && <Details account={active} />}
         </>}
