@@ -191,7 +191,7 @@ export function merge(items: Briefing[]) {
   const other = [];
   const events = [];
   const seenEvents = new Set<string>();
-  const news: { title: string; href: string; summary: string; time: string; kind: Briefing['kind'] }[] = [];
+  const news: { title: string; href: string; summary: string; time: string }[] = [];
   const titles = new Set<string>();
   const urls = new Set<string>();
   const parsed = items.map(item => {
@@ -230,7 +230,7 @@ export function merge(items: Briefing[]) {
       titles.add(title);
       if (url) urls.add(url);
       const href = /^https?:\/\//i.test(url) && URL.canParse(url) ? url : '';
-      news.push({ title, href, summary, time: item.generated_at, kind: item.kind });
+      news.push({ title, href, summary, time: item.generated_at });
     }
     for (const line of rows(parts.news)) {
       const match = line.match(link);
@@ -256,7 +256,7 @@ export function groupEvents(events: ReturnType<typeof merge>['events']) {
     if (highlight && title.startsWith(highlight.label)) title = title.slice(highlight.label.length);
     title = title.replace(/^\s*\([월화수목금토일]\)/, '')
       .replace(new RegExp('(' + eventTime.source + ')\\s*:'), '$1')
-      .replace(/^[\s:]+/, '');
+      .replace(/^[\s:·]+/, '');
     const id = day ?? Infinity;
     let group = groups.get(id);
     if (!group) {
