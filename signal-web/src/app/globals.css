@@ -112,7 +112,11 @@ strong, b { font-weight: 600; }
   padding: 32px;
   outline: 1px solid transparent;
   outline-offset: -1px;
-  transition: outline-color 200ms ease-out, opacity 400ms ease-out, transform 400ms ease-out;
+  transition: outline-color 200ms ease-out;
+  animation: card-in 400ms ease-out backwards;
+}
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(16px); }
 }
 /* 같은 줄에서 제목 한 행과 지표 최대 네 행(보유 가이드 포함)의 높이를 공유한다. */
 @supports (grid-template-rows: subgrid) {
