@@ -7,10 +7,14 @@
   overflow-wrap: anywhere;
 }
 
-.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 24px; }
+/* 첫 줄은 제목과 동작, 둘째 줄은 meta, 셋째 줄은 children. row-gap 을 두지 않아 없는 줄은 높이가 0 이다 */
+.head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-bottom: 24px; }
 .head h1, .head p { margin: 0; }
-.action { margin-left: auto; }
-.below { flex-basis: 100%; }
+.head h1 { grid-area: 1 / 1; }
+/* 음수 여백은 제목보다 큰 버튼이 첫 줄 높이를 키워 제목과 meta 사이가 8px 보다 벌어지는 것을 막는다 */
+.action { grid-area: 1 / 2; margin: -8px 0 -8px 8px; }
+.head > p { grid-area: 2 / 1 / auto / -1; margin-top: 8px; }
+.below { grid-area: 3 / 1 / auto / -1; margin-top: 8px; }
 
 .section { margin-top: 40px; }
 .section h2 { margin: 0 0 12px; font: var(--ts-title-md); color: var(--ink); }
