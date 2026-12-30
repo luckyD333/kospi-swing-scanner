@@ -181,12 +181,28 @@ it.each([[], ['거래 정지']].map(exclusions => ({ exclusions })))('공시 누
   expect(html).toContain('충족 조건 2개</h3>');
 });
 
-it('표에는 선택한 조건을 먼저 3개까지 이름으로 보여 주고 나머지는 개수로 줄인다', () => {
+it('접힌 행은 매수 표 수와 허용 여부, 손익비만 보이고 가격과 전체 투표는 펼친 상세에 둔다', () => {
+  const row = (expanded: boolean) => renderToStaticMarkup(<table><tbody><StockRow ids={[]} labels={new Map()}
+    stock={{ ...stock, votes24: { buy: 6, neutral: 10, sell: 7, hold: 1 },
+      plan: { ...stock.plan!, entry: 9620, stop: 9130, target: 11650, rr: 4.14, target_estimated: false, trade_allowed: true } }}
+    expanded={expanded} toggle={() => {}} /></tbody></table>);
+  const closed = row(false);
+  expect(closed).toContain('6/24');
+  expect(closed).toContain('매매 허용 · 손익비 4.14');
+  expect(closed).not.toMatch(/중립 10|9,130원/);
+  expect(closed.match(/<td/g)).toHaveLength(8);
+  const open = row(true);
+  expect(open).toContain('매수 6 · 중립 10 · 매도 7 · 유보 1');
+  expect(open).toMatch(/손절 <\/span><span[^>]*>9,130원/);
+  expect(open).toContain('colSpan="9"');
+});
+
+it('첫 조건 하나와 나머지 개수만 보여 준다', () => {
   const labels = new Map(['K01', 'K02', 'K03', 'K04', 'K05'].map(id => [id, '이름' + id.slice(2)]));
   const html = renderToStaticMarkup(<table><tbody><StockRow ids={['K05']} expanded={false} toggle={() => {}}
     labels={labels} stock={{ ...stock, matched: [...labels.keys()] }} /></tbody></table>);
-  expect(html.match(/이름\d/g)).toEqual(['이름5', '이름1', '이름2']);
-  expect(html).toContain('외 2개');
+  expect(html.match(/이름\d/g)).toEqual(['이름5']);
+  expect(html).toContain('외 4개');
   expect(html).not.toMatch(/K0\d/);
 });
 
