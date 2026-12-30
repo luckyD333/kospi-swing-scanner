@@ -155,12 +155,12 @@ function eventDate(text: string, day: string) {
     const elapsed = dayStart - base;
     const tone = elapsed < 0 ? 'past' : elapsed === 0 ? 'today' : elapsed <= 3 * 86400000 ? 'soon' : 'later';
     const highlight = { label, tone };
-    if (!time) return { key: dayStart, highlight };
+    if (!time) return { key: dayStart, day: dayStart, highlight };
     let hour = Number(time[2]);
     if (time[1]) hour = hour % 12 + (time[1] === '오후' ? 12 : 0);
-    return { highlight, key: dayStart + (hour * 60 + Number(time[3] ?? time[4] ?? 0) + 1) * 60000 };
+    return { highlight, day: dayStart, key: dayStart + (hour * 60 + Number(time[3] ?? time[4] ?? 0) + 1) * 60000 };
   }
-  return { key: Infinity, highlight: undefined };
+  return { key: Infinity, day: undefined, highlight: undefined };
 }
 
 function rows(lines: string[]) {
@@ -198,6 +198,7 @@ export function merge(items: Briefing[]) {
     const parts = split(item);
     return { item, parts: { ...parts, analysis: prune(parts.analysis) } };
   });
+  const scheduled = new Set<string>();
   for (const { item, parts } of parsed) {
     if (parts.analysis.length) {
       analysis.push({ item, body: parts.analysis.join('\n'), open: !sources.has(item.source) });
@@ -206,7 +207,10 @@ export function merge(items: Briefing[]) {
     // 같은 브리핑의 시장 해석에 이미 있는 문장과 제목만 남은 기타는 표시하지 않는다.
     const rest = prune(parts.other, new Set(parts.analysis.flatMap(sentences)));
     if (rest.length) other.push({ item, body: rest.join('\n') });
-    for (const text of rows(parts.events)) {
+    // 브리핑은 최신순이다. 앱마다 일정이 있는 첫 브리핑만 써서 옛 일정이 겹치지 않게 한다.
+    const schedule = scheduled.has(item.source) ? [] : rows(parts.events);
+    if (schedule.length) scheduled.add(item.source);
+    for (const text of schedule) {
       const date = eventDate(text, item.generated_at);
       const title = date.highlight ? text.replace(date.highlight.label, '').replace(eventTime, '') : text;
       const key = date.key + ':' + title.replace(/[\s*]+/g, '');
@@ -243,4 +247,26 @@ export function merge(items: Briefing[]) {
   }
   news.sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
   return { analysis, news, events: events.sort((a, b) => a.key - b.key), other };
+}
+
+export function groupEvents(events: ReturnType<typeof merge>['events']) {
+  const groups = new Map<number, { label: string; tone: string; items: string[] }>();
+  for (const { text, day, highlight } of events) {
+    let title = text.replaceAll('**', '');
+    if (highlight && title.startsWith(highlight.label)) title = title.slice(highlight.label.length);
+    title = title.replace(/^\s*\([월화수목금토일]\)/, '')
+      .replace(new RegExp('(' + eventTime.source + ')\\s*:'), '$1')
+      .replace(/^[\s:]+/, '');
+    const id = day ?? Infinity;
+    let group = groups.get(id);
+    if (!group) {
+      const date = day === undefined ? undefined : new Date(day);
+      const label = date
+        ? `${date.getUTCMonth() + 1}/${date.getUTCDate()} ${'일월화수목금토'[date.getUTCDay()]}` : '날짜 미정';
+      groups.set(id, group = { label, tone: highlight?.tone ?? 'later', items: [] });
+    }
+    group.items.push(title || text);
+  }
+  // 23:59의 정렬 값은 다음 날 0시와 같아 events 순서만으로는 날짜 순서가 보장되지 않는다.
+  return [...groups].sort(([a], [b]) => a - b).map(([, group]) => group);
 }

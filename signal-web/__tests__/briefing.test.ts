@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { merge } from '@/app/market/briefing';
+import { groupEvents, merge } from '@/app/market/briefing';
 
 function parse(body_markdown: string) {
   const generated_at = '2026-12-29T09:00:00+09:00';
@@ -180,4 +180,43 @@ it('대괄호 제목 링크와 시각이 다른 일정을 보존한다', () => {
   const data = parse('### 주요 뉴스\n- [[속보] 발표](https://example.org/a)\n### 다가오는 일정\n- 12/30 발표\n- 12/30 발표\n- 12/30 10:00 발표');
   expect(data.news).toMatchObject([{ title: '[속보] 발표', href: 'https://example.org/a' }]);
   expect(data.events).toHaveLength(2);
+});
+
+const briefing = (source: string, time: string, events: string) => ({
+  id: source + time, source, kind: 'intraday' as const, title: '브리핑', news_items: [],
+  generated_at: '2026-12-30T' + time + ':00+09:00', received_at: '2026-12-30T' + time + ':00+09:00',
+  body_markdown: events ? '### 다가오는 일정\n' + events : '### 시장 해석\n- 해석',
+}) as unknown as Parameters<typeof merge>[0][number];
+
+it('앱마다 일정이 있는 최신 브리핑의 일정만 쓴다', () => {
+  const { events } = merge([
+    briefing('A', '15:27', ''),
+    briefing('B', '15:01', '- 12/31 휴장'),
+    briefing('A', '14:27', '- 12/30 15:30 폐장'),
+    briefing('A', '13:27', '- 12/30 15:30 올해 마지막 거래일'),
+    briefing('B', '14:01', '- 12/31 연말 휴장'),
+  ]);
+  expect(events.map(e => e.text)).toEqual(['12/30 15:30 폐장', '12/31 휴장']);
+});
+
+it('일정을 날짜별로 묶고 제목에서 날짜를 뺀다', () => {
+  const { events } = merge([briefing('A', '15:27',
+    '- **12/30(수) 15:30**: 정규장 폐장\n- 2026/12/30 23:45 시카고 PMI\n- 2027/01/04 개장\n- 2027/01/05\n- 미정 발표')]);
+  expect(groupEvents(events)).toEqual([
+    { label: '12/30 수', tone: 'today', items: ['15:30 정규장 폐장', '23:45 시카고 PMI'] },
+    { label: '1/4 월', tone: 'later', items: ['개장'] },
+    { label: '1/5 화', tone: 'later', items: ['2027/01/05'] },
+    { label: '날짜 미정', tone: 'later', items: ['미정 발표'] },
+  ]);
+});
+
+it('23시 59분 일정을 다음 날로 넘기지 않는다', () => {
+  const { events } = merge([briefing('A', '15:27', '- 12/30 23:59 마감\n- 12/31 개장')]);
+  expect(groupEvents(events).map(g => [g.label, g.items])).toEqual([['12/30 수', ['23:59 마감']], ['12/31 목', ['개장']]]);
+});
+
+// 정렬 값이 같은 다음 날 0시 일정이 먼저 들어와도 날짜 순서를 지킨다.
+it('다음 날 종일 일정이 앞에 적혀도 23시 59분의 날짜가 먼저 온다', () => {
+  const { events } = merge([briefing('A', '15:27', '- 12/31 개장\n- 12/30 23:59 마감')]);
+  expect(groupEvents(events).map(g => g.label)).toEqual(['12/30 수', '12/31 목']);
 });
