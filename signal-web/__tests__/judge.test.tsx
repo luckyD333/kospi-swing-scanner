@@ -255,10 +255,17 @@ describe('AI 추천', () => {
     expect(renderVotes({ expert1_votes: 4 })).toContain("찬성 4표 · 명단 미제공");
   });
 
+  it('그룹 결론은 최종이라고 부르지 않고 그룹 이름을 붙인다', () => {
+    const html = renderVotes({ group_conclusions: { expert: '추세 확인', masters: '관망' } });
+    expect(html).toContain('거장 결론');
+    expect(html).toContain('전문가 결론');
+    expect(html).not.toContain('최종 회의 결론');
+  });
+
   it('거장 회의와 규칙 집계를 분리한다', () => {
     const sections = meeting({ votes_detail });
     expect(sections).toHaveLength(2);
-    expect(sections[0]).toMatch(/^거장 판정.*박거장.*최종 회의 결론결론 미제공 · 집계 기반 요약찬성 3\/8 \(단기 3\/4 · 중기 0\/4\)$/);
+    expect(sections[0]).toMatch(/^거장 판정.*박거장.*거장 결론결론 미제공 · 집계 기반 요약찬성 3\/8 \(단기 3\/4 · 중기 0\/4\)$/);
     const [summary] = splitMeetings(renderVotes({ votes_detail }));
     expect(summary).toMatch(/판정단 · 규칙 판정.*매수 15 · 중립 5 · 매도 2 · 유보 2.*최위원/);
     expect(sections.join()).not.toMatch(/최종 추천 논의|최종 결론/);

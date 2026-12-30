@@ -47,7 +47,7 @@ function Supporters({ members: supporters }: { members: Member[] }) {
             overflowWrap: 'anywhere', cursor: 'pointer', border: line, borderRadius: 'var(--radius-pill)', maxWidth: '100%',
             background: active === i ? 'var(--hairline)' : 'transparent', padding: '4px 10px 4px 4px',
           }}>
-          <SpeakerAvatar name={member.name} color={colors[member.stance]} /><span>{member.name}</span>
+          <SpeakerAvatar name={member.name} size={24} /><span>{member.name}</span>
         </button>
       ))}
       {current && (
@@ -134,7 +134,7 @@ function meetingGroups({ code, group_conclusions: conclusions, expert1_votes: ex
   };
 }
 
-function GroupSection({ conclusion, title, tally, total, members, extra = [], turns, pick }: Group & { pick: MusePick }) {
+function GroupSection({ conclusion, role, title, tally, total, members, extra = [], turns, pick }: Group & { pick: MusePick }) {
   const partialExperts = total == null && members.length > 0 &&
     (members.length < 6 || members.filter(m => m.stance === 'for').length < (pick.expert1_votes ?? 0));
   return (
@@ -164,7 +164,7 @@ function GroupSection({ conclusion, title, tally, total, members, extra = [], tu
       </ul>}
       <Turns turns={turns} picks={[pick]} />
       {(conclusion || tally) && <div className={styles.conclusion}>
-        <strong>최종 회의 결론</strong>
+        <strong>{`${role} 결론`}</strong>
         {conclusion ? <p>{conclusion}</p> : <span style={caption}>결론 미제공 · 집계 기반 요약</span>}
         <div>{tally}</div>
       </div>}
@@ -191,7 +191,7 @@ export default function JudgeVotes({ pick, discussion, children }: { children: R
           <p>{group.title} {group.tally}{!group.members.length && ' · 명단 미제공'}</p>
           <Supporters members={group.members.filter(m => m.stance === 'buy' || m.stance === 'for')} />
           {group.conclusion && <div className={styles.conclusion}>
-            <strong>최종 회의 결론</strong>
+            <strong>{`${group.role} 결론`}</strong>
             <p>{group.conclusion}</p>
           </div>}
           <ChatDialog button="회의 내용" title={pick.name + ' ' + group.role + ' 회의 내용'}>
