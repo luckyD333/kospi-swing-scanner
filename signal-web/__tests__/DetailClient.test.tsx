@@ -136,35 +136,6 @@ describe('DetailClient - 다중 매칭 렌더링 데이터 구조', () => {
     expect(detail.opportunityFactors![3].label).toBe('신호 신선도');
   });
 
-  test('매매 파라미터: 각 match마다 독립적 구조', () => {
-    const raw = {
-      schema_version: '2.0',
-      ticker: '005930',
-      generated_at_display: '2026-05-08 15:30',
-      potential_score: 75,
-      potential_factors: [],
-      matches: [
-        {
-          strategy: { id: 'strategy_one_1d_v2', label: 'STRATEGY ONE', timeframe: '1D' },
-          signal_strength: 82,
-          opportunity_score: 68,
-          opportunity_factors: [],
-          trade_plan: { entry: 70000, stop: 68000, target_1: 72000, target_2: 75000, rr_ratio: 2.0, rr_band: 'SWEET' },
-        },
-      ],
-    };
-
-    const detail = adaptDetailV2(raw);
-    const tp = detail.topTradePlan!;
-
-    expect(tp.entry).toBe(70000);
-    expect(tp.stop).toBe(68000);
-    expect(tp.target1).toBe(72000);
-    expect(tp.target2).toBe(75000);
-    expect(tp.rrRatio).toBe(2.0);
-    expect(tp.rrBand).toBe('SWEET');
-  });
-
   test('opportunityFactors가 null이면 null로 유지', () => {
     const raw = {
       schema_version: '2.0',

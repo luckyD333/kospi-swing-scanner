@@ -4,9 +4,6 @@ interface Order {
   ticker: string;
   name: string;
   signal_date: string;
-  entry: number | null;
-  stop: number | null;
-  target: number | null;
   holding_limit: number;
 }
 

@@ -35,14 +35,12 @@ export interface MusePick {
   core_matches: string[];
   filter_passed: boolean | null;
   win_prob: number | null;
-  expert1_votes: number | null;
-  expert2_votes: Record<MasterStyle, number | null> | null;
-  judges24: Record<JudgeStance, number> | null;
+  // 투표 수. 공개 응답에는 없고 화면에도 표시하지 않는다. null이면 그 그룹의 안건이 아니다.
+  expert1_votes?: number | null;
+  expert2_votes?: Record<MasterStyle, number | null> | null;
+  judges24?: Record<JudgeStance, number> | null;
   group_conclusions?: Partial<Record<'expert' | 'masters' | 'judges', string | null>> | null;
   votes_detail?: MuseVotesDetail | null;
-  entry: number | null;
-  stop: number | null;
-  target: number | null;
 }
 
 export interface MuseSummary<T = Pick<MusePick, 'rank' | 'code' | 'name' | 'price'>> {
@@ -62,6 +60,6 @@ export interface MuseResultsResponse {
 export interface MusePreview {
   latest: {
     generated_at: string;
-    picks: Pick<MusePick, 'code' | 'name' | 'price' | 'pct_change' | 'entry' | 'stop' | 'target' | 'score' | 'stage' | 'rank'>[];
+    picks: Pick<MusePick, 'code' | 'name' | 'price' | 'pct_change' | 'score' | 'stage' | 'rank'>[];
   } | null;
 }

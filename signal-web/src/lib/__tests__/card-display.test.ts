@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildCheckItem, buildReasonItem } from '@/lib/card-display';
+import { buildReasonItem } from '@/lib/card-display';
 import type { SignalComponent } from '@/lib/adapt';
 
 describe('card-display', () => {
@@ -36,61 +36,6 @@ describe('card-display', () => {
       label: '근거',
       value: 'BULL FLAG',
       sub: null,
-      tone: 'var(--body)',
-    });
-  });
-
-  test('체크는 현재가 기준 손절 위험과 목표 여력을 표시', () => {
-    expect(buildCheckItem({
-      currentPrice: 10000,
-      stop: 9709,
-      target1: 11710,
-      isIntraday: false,
-      expiryCountdown: null,
-    })).toEqual({
-      label: '체크',
-      value: '손절 2.9%',
-      sub: '목표 +17.1%',
-      tone: 'var(--body)',
-    });
-  });
-
-  test('손절까지 1% 미만이면 손절 임박을 강조', () => {
-    expect(buildCheckItem({
-      currentPrice: 10000,
-      stop: 9950,
-      target1: 11000,
-      isIntraday: false,
-      expiryCountdown: null,
-    })).toEqual({
-      label: '체크',
-      value: '손절 임박',
-      sub: '목표 +10.0%',
-      tone: 'var(--quality-bad)',
-    });
-  });
-
-  test('목표 통과는 체크 헤드라인으로 표시', () => {
-    expect(buildCheckItem({
-      currentPrice: 12000,
-      stop: 9700,
-      target1: 11710,
-      isIntraday: false,
-      expiryCountdown: null,
-    }).value).toBe('목표 통과');
-  });
-
-  test('intraday는 만료 countdown을 유지하고 체크를 sub로 압축', () => {
-    expect(buildCheckItem({
-      currentPrice: 10000,
-      stop: 9709,
-      target1: 11710,
-      isIntraday: true,
-      expiryCountdown: '37분 남음',
-    })).toEqual({
-      label: '만료',
-      value: '37분 남음',
-      sub: '손절 2.9% · 목표 +17.1%',
       tone: 'var(--body)',
     });
   });

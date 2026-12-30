@@ -1,5 +1,8 @@
 export type LlmAction = 'enter_now' | 'limit_pullback' | 'skip';
 
+// 대표 판정의 상태. 서버가 판정 결과와 만료 시각을 보고 정한다.
+export type LlmStatus = 'pending' | 'excluded' | 'skip' | 'invalid' | 'valid' | 'expired' | 'delayed';
+
 export interface LlmPrices {
   entry: number;
   stop: number;
@@ -7,9 +10,33 @@ export interface LlmPrices {
   chaseLimit: number;
 }
 
+// /api/llm-judgments/summary 의 종목별 항목. 판정이 없으면 pending 이고 나머지는 null 이다.
+export interface LlmSummary {
+  code: string;
+  status: LlmStatus;
+  confidence: number | null;
+  entry: number | null;
+  judged_at: string | null;
+  expires_at: string | null;
+}
+
+// 대문자 종목 코드별 요약. 서버가 이력을 읽지 못한 종목은 빠진다.
+export type LlmSummaries = Partial<Record<string, LlmSummary>>;
+
+// 종목 전체를 대상으로 한 최신 일봉 스윙 판정. 출처·전략별 판정과 구분한다.
+export interface LlmRepresentative {
+  status: LlmStatus;
+  confidence: number | null;
+  price_confidence: number | null;
+  reason: string | null;
+  prices: LlmPrices | null;
+  judged_at: string;
+  expires_at: string | null;
+}
+
 // LLM 필터·가격 판정의 공개 필드. 통과 여부는 서버가 검증해 정하고, 탈락이면 prices 는 null 이다.
 export interface LlmJudgment {
-  source: 'final' | 'strategy' | 'screener';
+  source: 'final' | 'strategy' | 'screener' | 'universe';
   strategy: string | null;
   timeframe: string | null;
   style: 'swing' | 'day';
@@ -29,5 +56,7 @@ export interface LlmJudgmentsResponse {
   status: 'ok' | 'empty';
   code: string;
   name: string | null;
+  // 대표 판정이 있을 때만 온다. 같은 판정은 judgments 에 들어 있지 않다.
+  representative?: LlmRepresentative;
   judgments: LlmJudgment[];
 }

@@ -1,14 +1,20 @@
+'use client';
+
+import { useState } from 'react';
 import Link from 'next/link';
 import { candidateStages, type homeCandidates, type StagedCandidate } from '@/lib/home-candidates';
-import { directionOf } from '@/lib/home-grid';
+import { compareValues, directionOf } from '@/lib/home-grid';
 import { isBatchStale } from '@/lib/judge-screen';
 import { expandTerms } from '@/lib/labels';
 import { timestamp, formatKST, formatChange } from '@/lib/judge';
+import { isPassed, llmNotice, summaryFor } from '@/lib/llm-judgments';
+import type { LlmSummaries, LlmSummary } from '@/types/llm-judgment';
 import CardShell, { MetricRow } from './CardShell';
+import LlmVerdict, { PassedOnlyButton } from './LlmVerdict';
 import cardStyles from './Card.module.css';
 import styles from './HomeCandidates.module.css';
 
-function CandidateCard({ candidate, index }: { candidate: StagedCandidate; index: number }) {
+function CandidateCard({ candidate, llm, index }: { candidate: StagedCandidate; llm?: LlmSummary; index: number }) {
   const { stock, combination, remaining, label, tone } = candidate;
   return (
     <CardShell
@@ -16,6 +22,7 @@ function CandidateCard({ candidate, index }: { candidate: StagedCandidate; index
       priceDisplay={stock.price.toLocaleString('ko-KR')} changeDisplay={formatChange(stock.pct_change)}
       direction={directionOf(stock.pct_change)}
     >
+      <LlmVerdict summary={llm} />
       <MetricRow items={[
         { label: '점수', value: stock.score ?? '—' },
         { label: '단계', value: stock.stage_name || '—' },
@@ -37,7 +44,9 @@ export function HomeSummary({ data: { counts } }: { data: Candidates }) {
   );
 }
 
-export default function HomeCandidates({ data }: { data: Candidates | null }) {
+export default function HomeCandidates({ data, llm }: { data: Candidates | null; llm?: LlmSummaries | null }) {
+  const [byConfidence, setByConfidence] = useState(false);
+  const [passedOnly, setPassedOnly] = useState(false);
   if (!data) return (
     <section className={styles.panel}>
       <p role="status">후보를 불러오지 못했습니다</p>
@@ -45,7 +54,15 @@ export default function HomeCandidates({ data }: { data: Candidates | null }) {
   );
 
   const { counts, generatedAt, baseDates, imminent, preparing } = data;
-  const stages = candidateStages(data);
+  const all = candidateStages(data);
+  const summary = (c: StagedCandidate) => summaryFor(llm, c.stock.code);
+  const candidates = all.flatMap(stage => stage.items);
+  // 단계 구분과 단계별 선정은 그대로 두고, 표시한 후보 안에서만 정렬하고 거른다.
+  const stages = all.map(stage => {
+    const items = passedOnly ? stage.items.filter(c => isPassed(summary(c))) : [...stage.items];
+    if (byConfidence) items.sort((a, b) => compareValues(summary(a)?.confidence, summary(b)?.confidence));
+    return { ...stage, items };
+  }).filter(stage => stage.items.length);
   return (
     <section aria-label="단계별 관찰 후보">
       <div className={styles.panel}>
@@ -63,14 +80,31 @@ export default function HomeCandidates({ data }: { data: Candidates | null }) {
             {(imminent.length > 0 || preparing.length > 0) && ' 아래에서 신호에 근접한 종목을 확인하세요.'}
           </p>
         )}
-        {stages.length === 0 && <p role="status">표시할 후보가 없습니다</p>}
+        {llm === null && <p role="alert" className={styles.warn}>AI 판정을 불러오지 못했습니다</p>}
+        {candidates.length > 0 && (
+          <div className={styles.row}>
+            <p>{llmNotice}</p>
+            <div className="filters" role="group" aria-label="후보 필터">
+              <select aria-label="정렬" value={byConfidence ? 'ai' : 'score'}
+                onChange={event => setByConfidence(event.target.value === 'ai')}>
+                <option value="score">점수순</option>
+                <option value="ai" disabled={!candidates.some(c => summary(c)?.confidence != null)}>AI 매매 신뢰도</option>
+              </select>
+              <PassedOnlyButton active={passedOnly} available={candidates.some(c => isPassed(summary(c)))}
+                onChange={setPassedOnly} />
+            </div>
+          </div>
+        )}
+        {stages.length === 0 && (
+          <p role="status">{candidates.length ? 'AI 판정을 통과한 후보가 없습니다' : '표시할 후보가 없습니다'}</p>
+        )}
       </div>
       {stages.map(({ key, label, items }) => (
         <section key={key} aria-labelledby={'stage-' + key}>
           <h2 id={'stage-' + key} className={styles.stage}>{label} · 전체 {counts[key]}종목 중 {items.length}종목 표시</h2>
           <ul className="card-grid">
             {items.map((candidate, i) => (
-              <li key={candidate.stock.code}><CandidateCard candidate={candidate} index={i} /></li>
+              <li key={candidate.stock.code}><CandidateCard candidate={candidate} llm={summary(candidate)} index={i} /></li>
             ))}
           </ul>
         </section>

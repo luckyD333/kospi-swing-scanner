@@ -83,13 +83,13 @@ async function render(options: Options, ticker = code) {
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-it('중복 선정 종목은 출처별 이유와 진입·손절·목표를 각각 표시한다', async () => {
+it('중복 선정 종목은 출처별 이유를 각각 표시하고 응답에 섞인 수식 가격은 표시하지 않는다', async () => {
   const { host, text, sources } = await render({ signal: true, ai: true, score: 75 });
   expect(sources).toEqual(['전략 신호', 'AI 추천', '스크리너']);
-  expect(host.querySelector('#source-strategy')!.textContent).toMatch(/1,111.*1,050.*1,250/);
-  expect(host.querySelector('#source-ai')!.textContent).toMatch(/3위.*2,222원.*2,100원.*2,500원.*거래량을 동반한 돌파/);
-  expect(host.querySelector('#source-screen')!.textContent).toMatch(/75.*10,000원.*9,700원.*10,600원 \(추정\).*점수 70점 이상/);
-  expect(text).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
+  expect(host.querySelector('#source-strategy')!.textContent).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
+  expect(host.querySelector('#source-ai')!.textContent).toMatch(/3위.*거래량을 동반한 돌파/);
+  expect(host.querySelector('#source-screen')!.textContent).toMatch(/75.*점수 70점 이상/);
+  expect(text).not.toMatch(/1,111|1,050|1,250|2,222|2,100|2,500|9,700|10,600|매매 파라미터/);
 });
 
 it('전략 상세에도 선정 점수 미만의 스크리너 분석을 표시한다', async () => {
@@ -106,13 +106,13 @@ it('전략 상세에도 선정 점수 미만의 스크리너 분석을 표시한
 });
 
 it.each([
-  ['AI 추천', { ai: true }, '2,222원'],
-  ['스크리너', { score: 91 }, '9,700원'],
-] as const)('신호가 없어도 %s 데이터가 있으면 상세를 표시한다', async (label, options, price) => {
+  ['AI 추천', { ai: true }, '거래량을 동반한 돌파'],
+  ['스크리너', { score: 91 }, '점수 70점 이상'],
+] as const)('신호가 없어도 %s 데이터가 있으면 상세를 표시한다', async (label, options, reason) => {
   const { host, sources, text } = await render(options);
   expect(sources).toEqual([label]);
   expect(host.querySelector('h1')!.textContent).toBe('가나');
-  expect(text).toContain(price);
+  expect(text).toContain(reason);
   expect(text).not.toMatch(/매매 파라미터|잠재력 점수|주가 참고 지표/);
 });
 
@@ -152,12 +152,12 @@ it('전략 목록 조회에 실패하면 전략을 선정 출처로 보지 않�
   const withAi = await render({ signal: true, expired: true, ai: true, fail: ['signals'] });
   expect(withAi.sources).toEqual(['AI 추천']);
   expect(withAi.text).toContain(notice);
-  expect(withAi.text).toContain('2,222원');
-  expect(withAi.text).not.toContain('1,111');
+  expect(withAi.text).toContain('거래량을 동반한 돌파');
+  expect(withAi.text).not.toContain('전략 선정 근거');
   const alone = await render({ signal: true, expired: true, fail: ['signals'] });
   expect(alone.sources).toEqual([]);
   expect(alone.text).toContain(notice);
-  expect(alone.text).not.toContain('1,111');
+  expect(alone.text).not.toContain('전략 선정 근거');
 });
 
 it('목록 복귀는 방문 기록과 무관하게 홈으로 이동하고 외부 링크 이름에 종목명을 붙인다', async () => {
@@ -200,16 +200,16 @@ it('어디에도 없는 종목만 404로 처리하고 조회 실패는 오류로
   await expect(render({ fail: ['muse-results'] })).rejects.toThrow('종목 데이터를 불러오지 못했습니다');
 });
 
-it('만료 전략과 유효 전략이 함께 있으면 유효한 계획만 보여 준다', async () => {
+it('만료 전략과 유효 전략이 함께 있으면 유효한 전략만 보여 준다', async () => {
   const { sources, text } = await render({ signal: true, expired: true, second: true });
   expect(sources).toEqual(['전략 신호']);
-  expect(text).toContain('3,333');
-  expect(text).not.toContain('1,111');
+  expect(text).toMatch(/전략 선정 근거.*알 수 없는 전략/);
+  expect(text).not.toContain('과매도 반등');
 });
 
 it('AI 추천만 있어도 낮은 점수의 스크리너 분석을 붙이고 없는 논의는 생략한다', async () => {
   const { host, sources } = await render({ ai: true, score: 40 });
   expect(sources).toEqual(['AI 추천', '스크리너']);
-  expect(host.querySelector('#source-screen')!.textContent).toMatch(/40.*9,700원.*체크리스트/);
+  expect(host.querySelector('#source-screen')!.textContent).toMatch(/40.*체크리스트/);
   expect(host.querySelector('#source-ai dialog')).toBeNull();
 });

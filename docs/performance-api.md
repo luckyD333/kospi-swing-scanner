@@ -54,3 +54,5 @@ id는 strategy_one_d_v2, strategy_six_channel_grid, strategy_seven_cfi, strategy
 보유분은 주문에 quantity, avg_price(비용 포함), entry_date, holding_days, close(최근 종가), current_price, unrealized_pnl을 추가한다. 평가손익은 (현재가 − 평균단가) × 수량이다. market_snapshot.json의 generated_at이 정산일 직후 첫 XKRX 거래일인 경우에만 tickers[ticker].current_price를 적용한다. offset이 없으면 KST로 해석한다. 시각이 없거나 잘못된 경우, 다른 날짜이거나 유효한 양수 가격이 없으면 close를 쓴다. 마감 곡선은 변경하지 않는다.
 
 거래는 보유분의 저장 필드(current_price와 unrealized_pnl 제외)에 exit_date, exit_price, reason(stop, target, breakout, expiry), pnl(비용 반영 실현손익)을 추가한다.
+
+위 설명은 계좌 파일 기준이다. 공개 응답에서는 entry, stop, target, breakout_line, exit_price가 항상 null이다.

@@ -24,7 +24,7 @@ vi.mock('@/lib/api', () => ({
   fetchPerformance: async () => null, fetchSignals: async () => null,
   fetchMuseResults: async () => null, fetchMuseMarket: async () => null,
   fetchJudgeScreen: async () => null, fetchPlanPerformance: async () => null,
-  fetchPlanJudgments: async () => null,
+  fetchPlanJudgments: async () => null, fetchLlmSummaries: async () => ({}),
 }));
 
 const host = document.createElement('div');
@@ -69,7 +69,7 @@ it.each([
 
 const match = {
   strategy: { id: 'custom', label: '테스트전략', timeframe: '1D' },
-  trade_plan: { entry: 3835, stop: 3600, target_1: 4200 },
+  trade_plan: { rsi_14: 40 },
 };
 const props = { marketIndices: {}, generatedAtDisplay: '16:40 KST' };
 
@@ -92,7 +92,7 @@ it('결과 0건에서 출처와 자산 필터를 초기화하고 가격 정렬�
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
   const cards = ['가나다', '라마바'].map((name, i) => ({
     ...adaptSignal({ ...match, ticker: String(i), name, product_type: 'STOCK' } as Signal, ''),
-    entry: 4000 - i,
+    currentPrice: 4000 - i,
   }));
   mount(<CatalogClient {...props} cards={cards} />);
   const click = (label: string) => flushSync(() =>
@@ -123,14 +123,17 @@ it('ETF 필터는 ETF 20개를 모두 표시하고 주식은 숨긴다', () => {
   expect(host.textContent).not.toContain('일반주식');
 });
 
-it('진입가는 첫 HTML과 마운트 후 모두 3,835이며 애니메이션을 예약하지 않는다', () => {
-  const detail = adaptDetailV2({ ticker: '000001', name: '테스트', matches: [match], live_quote: { current_price: 3900 } });
+it('현재가는 첫 HTML과 마운트 후 같고, 응답에 수식 가격이 섞여도 표시하지 않는다', () => {
+  const priced = { ...match, trade_plan: { entry: 3835, stop: 3600, target_1: 4200, target_2: 4300, max_chase: 3880 } };
+  const detail = adaptDetailV2({ ticker: '000001', name: '테스트', matches: [priced], live_quote: { current_price: 3900 } });
   const page = <DetailClient detail={detail} marketIndices={{}} />;
-  expect(render(page)).toContain('>3,835<');
+  expect(render(page)).toContain('3,900');
   const raf = vi.spyOn(window, 'requestAnimationFrame');
   mount(page);
   expect(host.textContent).toContain('← 목록으로');
-  expect(host.textContent).toMatch(/진입가\s*3,835/);
+  expect(host.textContent).toContain('3,900');
+  expect(host.textContent).toContain('전략 선정 근거');
+  expect(host.textContent).not.toMatch(/3,835|3,600|4,200|4,300|3,880|매매 파라미터/);
   expect(raf).not.toHaveBeenCalled();
 });
 
@@ -167,8 +170,8 @@ it('스크리너 행은 상세로 연결하고, 링크를 눌러도 행을 펼�
   expect(row.getAttribute('aria-expanded')).toBe('false');
   act(() => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   expect(row.getAttribute('aria-expanded')).toBe('true');
-  expect(host.textContent).toContain('규칙 판정 24 · 매수');
-  expect(host.textContent).toContain('거장 판정 12 · 매수');
+  expect(host.textContent).toContain('규칙 판정 24명');
+  expect(host.textContent).not.toContain('매수 15');
   expect(host.textContent).toContain('판정단');
   expect(host.querySelector('[aria-label=거장]')).not.toBeNull();
   expect(host.textContent).not.toContain('회의 내용');

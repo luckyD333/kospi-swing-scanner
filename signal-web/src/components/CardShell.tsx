@@ -101,9 +101,9 @@ export interface Metric {
   sub?: ReactNode;
 }
 
-export function MetricRow({ items, compact }: { items: Metric[]; compact?: boolean }) {
+export function MetricRow({ items }: { items: Metric[] }) {
   return (
-    <div className={styles.metrics} data-compact={compact || undefined}>
+    <div className={styles.metrics}>
       {items.map(({ label, value, tone, sub }) => (
         <div key={label}>
           <div className={styles.label}>{label}</div>

@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from ..models.muse import KST
@@ -20,9 +20,11 @@ from ..models.plan_judgment import (
     PlanJudgmentsPayload,
     StoredPlanJudgment,
 )
+from ..public_prices import strip_price_text
 from ..public_text import forbidden
 from .muse_results import (
     _NO_CACHE,
+    _auth_error,
     _exclusive_write,
     _MuseRoute,
     _results_path,
@@ -113,8 +115,14 @@ def load_decisions(day: str) -> dict[tuple[str, str], str]:
 
 # 파일 I/O 와 잠금 대기가 event loop 를 막지 않도록 모두 sync 함수로 둔다.
 @router.get("/plan-candidates")
-def get_plan_candidates(date: DateStr | None = None) -> JSONResponse:
-    """마감본에서 계획이 있는 종목(매매 차단 포함). date 를 생략하면 가장 최근 마감본."""
+def get_plan_candidates(request: Request, date: DateStr | None = None) -> JSONResponse:
+    """마감본에서 계획이 있는 종목(매매 차단 포함). date 를 생략하면 가장 최근 마감본.
+
+    수식으로 계산한 가격을 그대로 주므로 토큰이 있어야 한다.
+    """
+    error = _auth_error(request)
+    if error is not None:
+        return error
     day = date or next(iter(_dates(_history_dir())), None)
     try:
         loaded = _load_candidates(day) if day else None
@@ -198,12 +206,16 @@ def get_plan_judgments(date: DateStr | None = None) -> JSONResponse:
         history = _load_judgments(day) if day else []
     except PlanJudgmentsMalformedError:
         return _error(503, "plan_judgments_malformed")
-    latest = {row.code: row.model_dump() for row in _by_judged_at(history)}
+
+    def public(row: StoredPlanJudgment) -> dict[str, Any]:
+        return {**row.model_dump(), "reason": strip_price_text(row.reason)}
+
+    latest = {row.code: public(row) for row in _by_judged_at(history)}
     return JSONResponse(content={
         "status": "ok" if history else "empty",
         "shadow": True,
         "date": day,
         "dates": dates,
         "judgments": list(latest.values()),
-        **({"history": [row.model_dump() for row in history]} if date else {}),
+        **({"history": [public(row) for row in history]} if date else {}),
     }, headers=_NO_CACHE)

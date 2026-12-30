@@ -1,6 +1,8 @@
 import { isTradingDay } from './trading-days';
 import { CORE_NAMES, expandTerms } from './labels';
+import { summaryFor } from './llm-judgments';
 import type { Algorithm, ScreenStock } from '@/types/judge-screen';
+import type { LlmSummaries } from '@/types/llm-judgment';
 
 export const presets = {
   score: '점수 60점 이상',
@@ -132,8 +134,8 @@ export function isBatchStale(generated: number, now: number) {
 export function evaluate(stock: ScreenStock, { ids, mode, preset }: Selection) {
   if (preset === 'score' && (stock.score ?? 0) < 60) return false;
   if (preset === 'masters' || preset === 'votes24') {
-    const { buy, sell } = stock[preset];
-    if (buy <= sell) return false;
+    const votes = stock[preset];
+    if (!votes || !('buy_dominant' in votes ? votes.buy_dominant : votes.buy > votes.sell)) return false;
   }
   const hit = (id: string) => stock.matched.includes(id);
   if (!ids.length || (mode === 'and' ? ids.every(hit) : ids.some(hit))) return true;
@@ -145,10 +147,10 @@ export function matches(stock: ScreenStock, selection: Selection) {
   return evaluate(stock, selection) === true;
 }
 
-export type SortKey = 'score' | 'price' | 'pct_change' | 'masters' | 'votes24';
+export type SortKey = 'score' | 'price' | 'pct_change' | 'ai';
 
-export function compareStocks(key: SortKey, descending: boolean) {
-  const value = (s: ScreenStock) => key === 'masters' || key === 'votes24' ? s[key].buy : s[key];
+export function compareStocks(key: SortKey, descending: boolean, llm?: LlmSummaries | null) {
+  const value = (s: ScreenStock) => key === 'ai' ? summaryFor(llm, s.code)?.confidence : s[key];
   return (a: ScreenStock, b: ScreenStock) => {
     const x = value(a), y = value(b);
     if (x == null || y == null) return Number(x == null) - Number(y == null);

@@ -1,6 +1,6 @@
 import type { MuseMarketResponse } from '@/types/muse-market';
 import type { JudgeScreenResponse } from '@/types/judge-screen';
-import type { LlmJudgmentsResponse } from '@/types/llm-judgment';
+import type { LlmJudgmentsResponse, LlmSummaries, LlmSummary } from '@/types/llm-judgment';
 import type { MusePreview, MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import type { PerformanceResponse, PlanPerformanceResponse } from '@/types/performance';
@@ -55,6 +55,24 @@ export async function fetchLlmJudgments(ticker: string): Promise<LlmJudgmentsRes
   if (res.status === 404 || res.status === 422) return { status: 'empty', code: ticker, name: null, judgments: [] };
   if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
   return res.json() as Promise<LlmJudgmentsResponse>;
+}
+
+const SUMMARY_LIMIT = 500;
+
+// 목록에 나오는 종목을 한 번에 조회한다. 유니버스가 500개 이하라 평소에는 요청이 1회다.
+// 형식이 다른 코드가 하나라도 있으면 서버가 전체를 거부하므로 먼저 뺀다.
+export async function fetchLlmSummaries(codes: string[]): Promise<LlmSummaries> {
+  const wanted = [...new Set(codes.map(code => code.toUpperCase()))].filter(code => /^[0-9A-Z]{6}$/.test(code));
+  const chunks = Array.from({ length: Math.ceil(wanted.length / SUMMARY_LIMIT) },
+    (_, i) => wanted.slice(i * SUMMARY_LIMIT, (i + 1) * SUMMARY_LIMIT));
+  const rows = await Promise.all(chunks.map(async chunk => {
+    const res = await fetch(`${API_BASE_URL}/api/llm-judgments/summary?codes=${chunk.join(',')}`, {
+      cache: 'no-store', signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new Error(`API ${res.status}: /api/llm-judgments/summary`);
+    return (await res.json() as { judgments: LlmSummary[] }).judgments;
+  }));
+  return Object.fromEntries(rows.flat().map(row => [row.code, row]));
 }
 
 export function fetchMuseResults(): Promise<MuseResultsResponse>;

@@ -68,7 +68,7 @@ function Supporters({ members: supporters }: { members: Member[] }) {
 interface Group {
   title: string;
   conclusion?: string | null;
-  tally: string | null; // 안건이 아니면 null
+  present: boolean; // 안건으로 다뤘는지
   total: number | null;
   extra?: Member[];
   members: Member[];
@@ -81,13 +81,14 @@ function discussionRole(turn: DiscussionTurn) {
   return isExpertPerspective(turn.speaker) ? '전문가' : null;
 }
 
-function meetingGroups({ code, group_conclusions: conclusions, expert1_votes: experts, expert2_votes: masters, votes_detail: detail }: MusePick, discussion: DiscussionTurn[] = []) {
-  const styleVotes = (Object.keys(periods) as (keyof typeof periods)[]).flatMap(style => {
-    const count = masters?.[style];
-    return count == null ? [] : [{ style, count }];
-  });
-  const support = styleVotes.reduce((sum, { count }) => sum + count, 0);
-  const masterTotal = styleVotes.length * 4;
+// 공개 응답에는 투표 수가 없으므로 보여 줄 내용이 있으면 안건으로 본다. 투표 수가 null이면 안건이 아니다.
+const onAgenda = (votes: object | number | null | undefined, hasContent: boolean) =>
+  votes === undefined ? hasContent : votes !== null;
+
+function meetingGroups({ code, group_conclusions: conclusions, expert1_votes: experts, expert2_votes: masters, judges24: votes, votes_detail: detail }: MusePick, discussion: DiscussionTurn[] = []) {
+  const masterMembers = (detail?.masters ?? []).filter(m => masters === undefined || masters?.[m.style] != null);
+  const masterStyles = (Object.keys(periods) as (keyof typeof periods)[]).filter(style =>
+    masters === undefined ? masterMembers.some(m => m.style === style) : masters?.[style] != null);
   const masterNames = new Set(detail?.masters?.map(m => speakerKey(m.name)));
   const expertMembers = detail?.expert1 ?? [];
   const extra: Member[] = [];
@@ -106,14 +107,13 @@ function meetingGroups({ code, group_conclusions: conclusions, expert1_votes: ex
   const groups: Group[] = [
     {
       role: '거장', turns: [],
-      conclusion: conclusions?.masters, title: '거장 판정', total: masterTotal, members: detail?.masters?.filter(m => masters?.[m.style] != null) ?? [],
-      tally: masterTotal
-        ? `찬성 ${support}/${masterTotal} (${styleVotes.map(v => `${periods[v.style]} ${v.count}/4`).join(' · ')})` : null,
+      conclusion: conclusions?.masters, title: '거장 판정', total: masterStyles.length * 4, members: masterMembers,
+      present: masterStyles.length > 0 || !!conclusions?.masters,
     },
     {
       role: '전문가', turns: [], total: null, extra, members: expertMembers,
       conclusion: conclusions?.expert, title: '전문가 회의',
-      tally: experts == null ? null : `찬성 ${experts}표`,
+      present: onAgenda(experts, expertMembers.length + extra.length > 0 || !!conclusions?.expert),
     },
   ];
   for (const turn of discussion) {
@@ -128,15 +128,14 @@ function meetingGroups({ code, group_conclusions: conclusions, expert1_votes: ex
     group?.turns.push(turn);
   }
   return {
-    judges,
-    groups: groups.filter(group => group.tally != null ||
-      (group.role === '거장' && (group.conclusion || group.turns.length))),
+    judges: onAgenda(votes, judges.some(m => m.stance === 'buy')) ? judges : null,
+    groups: groups.filter(group => group.present ||
+      (group.turns.length > 0 && (group.role === '거장' || experts === undefined))),
   };
 }
 
-function GroupSection({ conclusion, title, tally, total, members, extra = [], turns, pick }: Group & { pick: MusePick }) {
-  const partialExperts = total == null && members.length > 0 &&
-    (members.length < 6 || members.filter(m => m.stance === 'for').length < (pick.expert1_votes ?? 0));
+function GroupSection({ conclusion, title, total, members, extra = [], turns, pick }: Group & { pick: MusePick }) {
+  const partialExperts = total == null && members.length > 0 && members.length < 6;
   return (
     <section>
       <h3 className={styles.divider}>{title}
@@ -163,10 +162,9 @@ function GroupSection({ conclusion, title, tally, total, members, extra = [], tu
         ))}
       </ul>}
       <Turns turns={turns} picks={[pick]} />
-      {(conclusion || tally) && <div className={styles.conclusion}>
+      {conclusion && <div className={styles.conclusion}>
         <strong>최종 회의 결론</strong>
-        {conclusion ? <p>{conclusion}</p> : <span style={caption}>결론 미제공 · 집계 기반 요약</span>}
-        <div>{tally}</div>
+        <p>{conclusion}</p>
       </div>}
     </section>
   );
@@ -175,20 +173,13 @@ function GroupSection({ conclusion, title, tally, total, members, extra = [], tu
 const isFinal = ({ role, stance }: DiscussionTurn) => role === '의장' && stance === 'final';
 
 export default function JudgeVotes({ pick, discussion, children }: { children: React.ReactNode; pick: MusePick; discussion?: DiscussionTurn[] }) {
-  const { expert1_votes: experts, expert2_votes: masters, judges24: votes } = pick;
   const { groups, judges } = meetingGroups(pick, discussion);
   const finals = discussion?.filter(turn => isFinal(turn) && turn.code?.toUpperCase() === pick.code.toUpperCase()) ?? [];
-  const supporters = groups.flatMap(group => group.members.filter(
-    member => member.stance === 'buy' || member.stance === 'for'
-  ));
-  const noSupport = !judges.some(m => m.stance === 'buy') && supporters.length === 0 && votes?.buy === 0 && !experts
-    && !Object.values(masters ?? {}).some(count => (count ?? 0) > 0);
   return (
     <div style={{ ...ts('button', 'var(--body-strong)'), lineHeight: 1.7, minWidth: 0 }}>
-      {noSupport && <p style={caption}>매수 의견 없음</p>}
       {groups.map(group => (
         <section key={group.role} style={{ borderTop: line, padding: '10px 0' }}>
-          <p>{group.title} {group.tally}{!group.members.length && ' · 명단 미제공'}</p>
+          <p>{group.title}{!group.members.length && ' · 명단 미제공'}</p>
           <Supporters members={group.members.filter(m => m.stance === 'buy' || m.stance === 'for')} />
           {group.conclusion && <div className={styles.conclusion}>
             <strong>최종 회의 결론</strong>
@@ -200,8 +191,8 @@ export default function JudgeVotes({ pick, discussion, children }: { children: R
         </section>
       ))}
       {children}
-      {votes && <section style={{ borderTop: line, padding: '10px 0' }}>
-        <p>판정단 · 규칙 판정 전체 24명 집계 · 매수 {votes.buy} · 중립 {votes.neutral} · 매도 {votes.sell} · 유보 {votes.hold}</p>
+      {judges && <section style={{ borderTop: line, padding: '10px 0' }}>
+        <p>판정단 · 규칙 판정</p>
         <Supporters members={judges.filter(m => m.stance === 'buy')} />
       </section>}
       {finals.length > 0 && <section aria-label="의장 최종 결론">

@@ -90,7 +90,7 @@ describe('스크리너 화면', () => {
       expanded toggle={() => {}} stock={{ ...stock, missing_inputs: ['news'],
         checklist: [{ label: '수급', ok: null }], judges: [{ ...stock.judges[0], reason: '근거 문장' }] }}
     /></tbody></table>);
-    for (const value of ['시장 분석가', '근거 문장', '확인 불가</span> · 수급', '확인 불가 조건 5개', '뉴스', '조건 충족도 75', '손익비 2']) {
+    for (const value of ['시장 분석가', '근거 문장', '확인 불가</span> · 수급', '확인 불가 조건 5개', '뉴스', '조건 충족도 75']) {
       expect(html).toContain(value);
     }
   });
@@ -207,8 +207,8 @@ it('매매 허용 여부와 차단 사유를 표시하고 필드가 없는 이�
   expect(blocked).toContain('제외 조건: 우선주 · 손익비 1 미만');
   expect(blocked).not.toContain('매매 허용');
   const allowed = row({ trade_allowed: true, block_reasons: [], rr_label: '추정 목표(저항 없음, 2R 가정)' });
-  expect(allowed).toContain('매매 허용 · 손익비 평가 추정 목표');
-  expect(allowed).toContain('손익비 2 (추정)');
+  expect(allowed).toContain('매매 허용');
+  expect(allowed).not.toContain('손익비');
   expect(allowed).not.toContain('매매 차단');
   expect(row({})).not.toMatch(/매매 (허용|차단)/);
 });

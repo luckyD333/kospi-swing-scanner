@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .api.judge_screen import router as judge_screen_router
 from .api.llm_judgments import router as llm_judgments_router
 from .api.llm_state import router as llm_state_router
+from .api.llm_targets import router as llm_targets_router
 from .api.market import router as market_router
 from .api.muse_market import router as muse_market_router
 from .api.muse_results import router as muse_results_router
@@ -29,6 +30,7 @@ app.include_router(market_router, prefix="/api")
 app.include_router(paper_trading_router, prefix="/api")
 app.include_router(plan_performance_router, prefix="/api")
 app.include_router(plan_judgments_router, prefix="/api")
+app.include_router(llm_targets_router, prefix="/api")  # /llm-judgments/{ticker} 보다 먼저 등록해야 한다
 app.include_router(llm_judgments_router, prefix="/api")
 app.include_router(llm_state_router, prefix="/api")
 app.include_router(muse_results_router, prefix="/api")

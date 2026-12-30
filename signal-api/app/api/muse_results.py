@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from ..models.muse import KST, MuseResultsFile, MuseResultsPayload
+from ..public_prices import public_muse
 from ..public_text import forbidden
 
 logger = logging.getLogger(__name__)
@@ -43,12 +44,12 @@ def _auth_error(request: Request) -> JSONResponse | None:
     return None
 
 
-async def _read_limited_body(request: Request) -> bytes | None:
+async def _read_limited_body(request: Request, limit: int) -> bytes | None:
     """본문을 읽는다. 상한을 넘으면 나머지를 읽지 않고 None 을 반환한다."""
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
-        if len(body) > _MAX_BODY_BYTES:
+        if len(body) > limit:
             return None
     return bytes(body)
 
@@ -68,6 +69,8 @@ class _MuseRoute(APIRoute):
     Depends 는 JSON 파싱 뒤에 실행되어, 미인증 요청도 깨진 JSON 이면 422 를 받는다.
     """
 
+    max_body_bytes = _MAX_BODY_BYTES
+
     def get_route_handler(self) -> Callable:
         original = super().get_route_handler()
 
@@ -76,7 +79,7 @@ class _MuseRoute(APIRoute):
                 error = _auth_error(request)
                 if error is not None:
                     return error
-                body = await _read_limited_body(request)
+                body = await _read_limited_body(request, self.max_body_bytes)
                 if body is None:
                     return JSONResponse(status_code=413, content={"error": "payload_too_large"})
                 request = _with_body(request, body)
@@ -262,7 +265,7 @@ def get_muse_results(view: str = "full") -> JSONResponse:
         return _malformed_response()
     if len(_retain(history)) < len(history):
         _purge_past(path)
-    latest = history[0] if history else None
+    latest = public_muse(history[0]) if history else None
     if latest and view in ("home", "timestamp"):
         # 홈 카드와 스크리너 시각 비교에는 회의 전문·투표 내역이 필요 없다.
         fields = ("code", "name", "price", "pct_change", "entry", "stop", "target", "score", "stage", "rank")

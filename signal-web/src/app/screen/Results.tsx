@@ -3,21 +3,20 @@ import Link from 'next/link';
 import { formatChange, formatPrice } from '@/lib/judge';
 import { compareStocks, type SortKey } from '@/lib/judge-screen';
 import { marketLabel } from '@/lib/labels';
+import { isPassed, llmNotice, summaryFor } from '@/lib/llm-judgments';
 import { decisionLabels, judgmentFor } from '@/lib/plan-judgments';
 import { ts } from '@/lib/typography';
-import type { ScreenStock, Votes } from '@/types/judge-screen';
+import LlmVerdict, { PassedOnlyButton } from '@/components/LlmVerdict';
+import type { ScreenStock } from '@/types/judge-screen';
+import type { LlmSummaries, LlmSummary } from '@/types/llm-judgment';
 import type { PlanJudgment, PlanJudgmentsResponse } from '@/types/plan-judgments';
 import StockReport from './StockReport';
 import styles from './screen.module.css';
 
 type Tags = { ids: string[]; labels: Map<string, string> };
 
-function summary(v: Votes) {
-  return <>매수 {v.buy} · 중립 {v.neutral}<br />매도 {v.sell} · 유보 {v.hold}</>;
-}
-
-export function StockRow({ stock: s, ids, labels, expanded, toggle, judgment }: Tags & {
-  stock: ScreenStock; expanded: boolean; toggle: () => void; judgment?: PlanJudgment;
+export function StockRow({ stock: s, ids, labels, expanded, toggle, judgment, llm }: Tags & {
+  stock: ScreenStock; expanded: boolean; toggle: () => void; judgment?: PlanJudgment; llm?: LlmSummary;
 }) {
   const change = s.pct_change ?? 0;
   // 표에는 선택한 조건부터 3개만 보여 주고 전체 이름은 펼친 상세에 둔다.
@@ -37,6 +36,7 @@ export function StockRow({ stock: s, ids, labels, expanded, toggle, judgment }: 
         <td style={{ color: change > 0 ? 'var(--gain)' : change < 0 ? 'var(--loss)' : 'var(--flat)' }}>
           {formatChange(s.pct_change)}
         </td>
+        <td className={styles.verdict}><LlmVerdict summary={llm} /></td>
         <td style={ts('numeric-md')}>{s.score ?? '-'}</td>
         <td>{s.stage_name}{s.stage_sub && <p>{s.stage_sub}</p>}</td><td>{s.verdict}</td>
         <td><div className={styles.tags}>
@@ -44,13 +44,8 @@ export function StockRow({ stock: s, ids, labels, expanded, toggle, judgment }: 
           {s.matched.length > shown.length && <b>외 {s.matched.length - shown.length}개</b>}
           {!s.matched.length && '-'}
         </div></td>
-        <td>{summary(s.votes24)}</td>
-        <td>{summary(s.masters)}<p><strong>{s.masters.representative}</strong></p></td>
+        <td>{s.masters.representative}</td>
         <td>{s.plan ? <>
-          <p>진입 {formatPrice(s.plan.entry)}</p>
-          <p style={{ color: 'var(--quality-bad)' }}>손절 {formatPrice(s.plan.stop)}</p>
-          <p style={{ color: 'var(--quality-good)' }}>목표 {formatPrice(s.plan.target)}{s.plan.target_estimated && ' (추정)'}</p>
-          <p>손익비 {s.plan.rr}{s.plan.target_estimated && ' (추정)'}</p>
           {s.plan.trade_allowed === false && <p className={styles.warn}><strong>매매 차단</strong> · 참고용</p>}
           {s.plan.trade_allowed && <p>매매 허용</p>}
           {judgment && <p className={styles.meta}>LLM {decisionLabels[judgment.decision]} · 주문 미반영</p>}
@@ -65,9 +60,12 @@ export function StockRow({ stock: s, ids, labels, expanded, toggle, judgment }: 
   );
 }
 
-export default function Results({ stocks, ids, labels, unknownCount, judgments }: Tags & {
-  stocks: ScreenStock[]; unknownCount: number; judgments?: PlanJudgmentsResponse | null;
+export default function Results({ stocks, ids, labels, unknownCount, judgments, llm }: Tags & {
+  stocks: ScreenStock[]; unknownCount: number; judgments?: PlanJudgmentsResponse | null; llm?: LlmSummaries | null;
 }) {
+  const [passedOnly, setPassedOnly] = useState(false);
+  const passed = stocks.filter(s => isPassed(summaryFor(llm, s.code)));
+  const shown = passedOnly ? passed : stocks;
   const [open, setOpen] = useState<string | null>(null);
   const [atEnd, setAtEnd] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'score', desc: true });
@@ -82,7 +80,7 @@ export default function Results({ stocks, ids, labels, unknownCount, judgments }
     syncAtEnd();
     window.addEventListener('resize', syncAtEnd);
     return () => window.removeEventListener('resize', syncAtEnd);
-  }, [stocks]);
+  }, [stocks, passedOnly]);
 
   function header(key: SortKey, title: string) {
     const active = key === sort.key;
@@ -95,22 +93,27 @@ export default function Results({ stocks, ids, labels, unknownCount, judgments }
 
   return (
     <section>
-      <h2 aria-live="polite" style={ts('title-md')}>결과 {stocks.length}종목</h2>
-      {!stocks.length ? <p>선택한 조건을 충족하는 종목이 없습니다. 확인 불가로 제외된 종목은 {unknownCount}개입니다.</p> :
+      <h2 aria-live="polite" style={ts('title-md')}>결과 {shown.length}종목</h2>
+      {llm === null && <p role="alert">AI 판정을 불러오지 못했습니다.</p>}
+      {stocks.length > 0 && <div className={styles.row}>
+        <PassedOnlyButton active={passedOnly} available={passed.length > 0} onChange={setPassedOnly} />
+        <span className={styles.meta}>{llmNotice}</span>
+      </div>}
+      {!stocks.length ? <p>선택한 조건을 충족하는 종목이 없습니다. 확인 불가로 제외된 종목은 {unknownCount}개입니다.</p>
+        : !shown.length ? <p>AI 판정을 통과한 종목이 없습니다.</p> :
         <>
           <p className={styles.hint}>옆으로 밀어 보기</p>
           <div ref={scrollRef} className={styles.scroll} data-at-end={atEnd} onScroll={syncAtEnd}>
             <table aria-label="스크리너 결과">
               <thead><tr>
                 <th>종목 / 코드</th>{header('price', '현재가')}{header('pct_change', '등락률')}
-                {header('score', '점수')}<th>단계</th><th>판정</th><th>충족 조건</th>
-                {header('votes24', '규칙 판정 24 · 매수')}{header('masters', '거장 판정 12 · 매수')}
-                <th>매매 계획</th>
+                {header('ai', 'AI 매매 신뢰도')}{header('score', '점수')}<th>단계</th><th>판정</th><th>충족 조건</th>
+                <th>거장 판정</th><th>계획 상태</th>
               </tr></thead>
               <tbody>
-                {[...stocks].sort(compareStocks(sort.key, sort.desc)).map(s =>
+                {[...shown].sort(compareStocks(sort.key, sort.desc, llm)).map(s =>
                   <StockRow key={s.code} stock={s} ids={ids} labels={labels} expanded={open === s.code}
-                    judgment={judgmentFor(judgments, s)}
+                    judgment={judgmentFor(judgments, s)} llm={summaryFor(llm, s.code)}
                     toggle={() => setOpen(open === s.code ? null : s.code)} />)}
               </tbody>
             </table>

@@ -1,7 +1,7 @@
 import JudgeRefresh from '@/components/JudgeRefresh';
 import MenuRow from '@/components/MenuRow';
 import fetchMarketNav from '@/components/MarketNav';
-import { fetchJudgeScreen, fetchMuseResults, fetchPlanJudgments } from '@/lib/api';
+import { fetchJudgeScreen, fetchLlmSummaries, fetchMuseResults, fetchPlanJudgments } from '@/lib/api';
 import JudgeScreen from './JudgeScreen';
 
 export default async function ScreenPage() {
@@ -11,12 +11,13 @@ export default async function ScreenPage() {
     fetchMuseResults('timestamp').catch(() => null),
     fetchPlanJudgments().catch(() => null),
   ]);
+  const llm = await fetchLlmSummaries(data?.stocks.map(s => s.code) ?? []).catch(() => null);
   return (
     <>
       <JudgeRefresh />
       {nav}
       <MenuRow current="/screen" />
-      <JudgeScreen data={data} museAt={muse?.latest?.generated_at} judgments={judgments} now={Date.now()} />
+      <JudgeScreen data={data} museAt={muse?.latest?.generated_at} judgments={judgments} llm={llm} now={Date.now()} />
     </>
   );
 }

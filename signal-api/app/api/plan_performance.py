@@ -10,6 +10,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, PositiveFloat, PositiveInt
 
+from ..public_prices import public_plan_trade
 from .plan_judgments import PlanJudgmentsMalformedError, load_decisions
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -126,7 +127,7 @@ def get_plan_performance() -> JSONResponse:
                 **rules,
                 "missing_dates": state["missing_dates"],
                 "summary": summarize(state),
-                **_judgment_view(state, recent[:RECENT_TRADES]),
+                **_judgment_view(state, [public_plan_trade(t) for t in recent[:RECENT_TRADES]]),
             },
             headers=HEADERS,
         )

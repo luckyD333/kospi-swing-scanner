@@ -1,6 +1,7 @@
 """LLM 필터·가격 판정 수신 페이로드와 저장 파일 스키마."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, model_validator
@@ -61,7 +62,7 @@ class LlmJudgmentPayload(_StrictModel):
     id: Label
     code: Code
     name: Label | None = None
-    source: Literal["final", "strategy", "screener"]
+    source: Literal["final", "strategy", "screener", "universe"]
     strategy: Label | None = None
     timeframe: Annotated[str, Field(pattern=r"^[1-9][0-9]{0,2}[mhDW]$")] | None = None
     style: Literal["swing", "day"]
@@ -72,14 +73,30 @@ class LlmJudgmentPayload(_StrictModel):
     # 판정에 넣은 원시 상태. 비공개 이력에만 남기고 조회 응답에는 넣지 않는다.
     state: dict[str, Any] | None = None
     judged_at: IsoDateTimeStr
+    # 아래 두 필드가 생기기 전 이력에는 없다
+    expires_at: IsoDateTimeStr | None = None
+    input_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
     model: Label
     prompt_version: Label
 
     @model_validator(mode="after")
-    def _check_strategy(self) -> LlmJudgmentPayload:
+    def _check_source(self) -> LlmJudgmentPayload:
         if self.source == "strategy" and (self.strategy is None or self.timeframe is None):
             raise ValueError("source 가 strategy 이면 strategy 와 timeframe 이 필요합니다")
+        if self.source == "universe":
+            if self.strategy is not None:
+                raise ValueError("source 가 universe 이면 strategy 를 보낼 수 없습니다")
+            if None in (self.timeframe, self.expires_at, self.input_hash):
+                raise ValueError("source 가 universe 이면 timeframe, expires_at, input_hash 가 필요합니다")
+        if self.expires_at and datetime.fromisoformat(self.expires_at) <= datetime.fromisoformat(self.judged_at):
+            raise ValueError("expires_at 은 judged_at 보다 뒤여야 합니다")
         return self
+
+
+class LlmJudgmentBatch(_StrictModel):
+    """항목은 하나씩 따로 검증한다. 틀린 항목이 있어도 나머지는 저장한다."""
+
+    judgments: list[Any] = Field(min_length=1, max_length=100)
 
 
 class StoredPrices(_StrictModel):
@@ -106,6 +123,8 @@ class StoredLlmJudgment(_StrictModel):
     judgment: LlmJudgmentPayload
     result: StoredResult
     received_at: IsoDateTimeStr
+    # 수신 원문과 검증 결과는 유지한다. 기존 이력에는 이 필드가 없다.
+    early_expired_at: IsoDateTimeStr | None = None
 
 
 class LlmJudgmentsFile(_StrictModel):
@@ -113,3 +132,14 @@ class LlmJudgmentsFile(_StrictModel):
 
     code: Code
     history: list[StoredLlmJudgment]
+
+
+class LatestJudgmentFile(_StrictModel):
+    """llm_judgments/latest/<종목코드>.json. 이력 전체를 읽지 않고 대표 판정을 찾는 색인이다.
+
+    history_version 이 지금 이력 파일과 다르면 버리고 다시 만든다. judgment 의 state 에는 비교에 쓰는 값만 있다.
+    """
+
+    code: Code
+    history_version: list[int]
+    judgment: StoredLlmJudgment | None

@@ -12,12 +12,10 @@ export interface Algorithm {
   unknown_count: number;
 }
 
-export interface Votes {
-  buy: number;
-  neutral: number;
-  sell: number;
-  hold: number;
-}
+// 공개 응답은 매수 우세 여부만 제공한다. 구 버전 응답도 읽을 수 있게 한다.
+export type Votes = { buy_dominant: boolean } | {
+  buy: number; neutral: number; sell: number; hold: number;
+};
 
 type Level = { price: number; strength: number };
 
@@ -40,8 +38,9 @@ export interface ScreenStock {
   votes24: Votes;
   masters: Votes & { representative: string };
   plan_reason?: string | null;
+  // 진입·손절·목표 가격은 공개 API 에서 항상 null 이라 적지 않는다
   plan: {
-    entry: number; stop: number; target: number; rr: number; target_estimated: boolean;
+    rr: number; target_estimated: boolean;
     // 이 필드들이 생기기 전 배치 결과에는 없다
     rr_label?: string; trade_allowed?: boolean; block_reasons?: string[];
   } | null;

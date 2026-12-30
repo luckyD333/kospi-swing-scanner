@@ -16,16 +16,14 @@ export function Details({ account }: { account: Account }) {
     <section>
       <h2>{account.label} 상세</h2>
       <h3>현재 보유</h3>
-      <Table title="보유 종목" headers={['종목', '수량', '평균단가', '현재가', '평가손익', '손절가', '목표가', '보유일수']}
+      <Table title="보유 종목" headers={['종목', '수량', '평균단가', '현재가', '평가손익', '보유일수']}
         rows={account.positions.map(p => [
           stock(p), p.quantity.toLocaleString('ko-KR'), money(p.avg_price), money(p.current_price),
-          <Change key="unrealized" value={p.unrealized_pnl} unit="원" />, money(p.stop), money(p.target), p.holding_days + '일',
+          <Change key="unrealized" value={p.unrealized_pnl} unit="원" />, p.holding_days + '일',
         ])} />
       <h3>대기 주문</h3>
-      <Table title="대기 주문" headers={['종목', '신호일', '기준가', '손절가', '목표가', '보유 기한']}
-        rows={account.pending_orders.map(o => [
-          stock(o), o.signal_date, money(o.entry), money(o.stop), money(o.target), o.holding_limit + '거래일',
-        ])} />
+      <Table title="대기 주문" headers={['종목', '신호일', '보유 기한']}
+        rows={account.pending_orders.map(o => [stock(o), o.signal_date, o.holding_limit + '거래일'])} />
       <h3>거래 내역</h3>
       <Table title="청산 거래" headers={['매수일', '매도일', '종목', '수익률', '실현손익', '청산 사유']}
         rows={[...account.trades].reverse().map(t => [

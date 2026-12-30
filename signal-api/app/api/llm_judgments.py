@@ -2,38 +2,67 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 import sys
+from collections import Counter
 from dataclasses import asdict
 from datetime import datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from ..models.llm_judgment import (
+    LatestJudgmentFile,
     LegacyFilterResponse,
     LegacyPriceResponse,
+    LlmJudgmentBatch,
     LlmJudgmentPayload,
     LlmJudgmentsFile,
     StoredLlmJudgment,
     StoredResult,
 )
 from ..models.muse import KST
+from ..public_prices import optional_text
 from ..public_text import forbidden
+from ..services.llm_representative import (
+    by_judged_at,
+    detail_view,
+    hidden_price_reason,
+    is_expired,
+    is_representative,
+    representative,
+    retained,
+    summary_view,
+)
 from .muse_results import (
+    _MAX_BODY_BYTES,
     _NO_CACHE,
     _exclusive_write,
     _MuseRoute,
     _results_path,
+    _screen_path,
     _write_atomic,
 )
 from .plan_judgments import _error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from core.llm_delta import comparable_state
 from core.llm_judgment import validate_judgment
-from core.llm_state import ensure_raw_state
+from core.llm_state import ensure_raw_state, latest_observations
+
+logger = logging.getLogger(__name__)
+MAX_SUMMARY_CODES = 500
+
+
+class _BatchRoute(_MuseRoute):
+    max_body_bytes = 1024 * 1024  # nginx 의 기본 본문 상한과 같다
+
 
 router = APIRouter(route_class=_MuseRoute)
 Ticker = Annotated[str, PathParam(pattern=r"^[0-9A-Za-z]{6}$")]
@@ -60,6 +89,37 @@ def _load(code: str) -> list[StoredLlmJudgment]:
     return stored.history
 
 
+def _version(path: Path) -> tuple[int, ...]:
+    stat = path.stat()
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _latest_file(code: str) -> Path:
+    path = _file(code)
+    return path.parent / "latest" / path.name
+
+
+def _save_latest(code: str, row: StoredLlmJudgment | None, version: tuple[int, ...]) -> StoredLlmJudgment | None:
+    """대표 판정 색인을 쓰고 돌려준다. 색인은 이력에서 다시 만들 수 있으므로 쓰지 못해도 넘어간다."""
+    if row is not None and row.judgment.state is not None:
+        slim = row.judgment.model_copy(update={"state": comparable_state(row.judgment.state)})
+        row = row.model_copy(update={"judgment": slim})
+    path = _latest_file(code)
+    try:
+        path.parent.mkdir(exist_ok=True)
+        _write_atomic(path, LatestJudgmentFile(code=code, history_version=list(version), judgment=row).model_dump())
+    except OSError:
+        logger.warning("대표 판정 색인 저장 실패: %s", code, exc_info=True)
+    return row
+
+
+def save_history(code: str, history: list[StoredLlmJudgment]) -> None:
+    """이력과 색인을 함께 쓴다. 이력 잠금 안에서 부른다."""
+    path = _file(code)
+    _write_atomic(path, LlmJudgmentsFile(code=code, history=history).model_dump())
+    _save_latest(code, representative(history), _version(path))
+
+
 def _validate(payload: LlmJudgmentPayload) -> StoredResult:
     raw = payload.model_dump(include={"filter", "price"})
     result = asdict(validate_judgment(raw["filter"], raw["price"], payload.style))
@@ -81,7 +141,7 @@ def _state_error(state: dict[str, Any], code: str) -> str | None:
     """
     try:
         ensure_raw_state(state)
-        json.dumps(state, allow_nan=False)
+        json.dumps(state, allow_nan=False, ensure_ascii=False).encode("utf-8")
     except (ValueError, RecursionError):
         return "invalid_state"
     if not state:
@@ -105,8 +165,8 @@ def _outcome(result: StoredResult) -> dict[str, Any]:
     return {"passed": result.passed, "reject_reasons": result.reasons, "prices": prices}
 
 
-def _public(row: StoredLlmJudgment) -> dict[str, Any]:
-    """공개 필드. 원문과 입력 상태는 넣지 않는다.
+def _public(row: StoredLlmJudgment, now: datetime) -> dict[str, Any]:
+    """공개 필드. 원문과 입력 상태는 넣지 않는다. 만료됐거나 탈락한 판정은 가격과 가격이 든 문장도 뺀다.
 
     표시 값을 저장하지 않던 이전 이력은 원문에서 복원한다. 통과 여부와 사유, 가격은 수신 시점의 결과를 유지한다.
     """
@@ -117,36 +177,83 @@ def _public(row: StoredLlmJudgment) -> dict[str, Any]:
             key: getattr(restored, key)
             for key in ("win_prob", "action", "excludeCode", "reason") if getattr(result, key) is None
         })
+    outcome = _outcome(result)
+    reason, state_summary = judgment.reason or result.reason, judgment.state_summary
+    if is_expired(row, now):
+        outcome["prices"] = None
+    if outcome["prices"] is None:
+        reason = hidden_price_reason(reason, result.excludeCode)
+        state_summary = optional_text(state_summary)
     return {
         "source": judgment.source,
         "strategy": judgment.strategy,
         "timeframe": judgment.timeframe,
         "style": judgment.style,
-        **_outcome(result),
+        **outcome,
         "win_prob": result.win_prob,
         "action": result.action,
         "excludeCode": result.excludeCode,
-        "reason": judgment.reason or result.reason,
-        "state_summary": judgment.state_summary,
+        "reason": reason,
+        "state_summary": state_summary,
         "judged_at": judgment.judged_at,
     }
 
 
-# 파일 I/O 와 잠금 대기가 event loop 를 막지 않도록 sync 함수로 둔다.
-@router.post("/llm-judgments", status_code=201)
-def post_llm_judgment(payload: LlmJudgmentPayload) -> JSONResponse:
-    """판정 1건을 검증해 이력에 추가한다. 탈락도 저장하고 사유를 돌려준다."""
+@lru_cache(maxsize=1024)
+def _representative(path: Path, version: tuple[int, ...]) -> StoredLlmJudgment | None:
+    code = path.stem
+    try:
+        saved = LatestJudgmentFile.model_validate(json.loads(_latest_file(code).read_text(encoding="utf-8")))
+        if saved.code == code and tuple(saved.history_version) == version:
+            return saved.judgment
+    except (OSError, ValueError, RecursionError):
+        pass  # 색인이 없거나 손상됐다
+    return _save_latest(code, representative(_load(code)), version)
+
+
+def load_representative(code: str) -> StoredLlmJudgment | None:
+    """종목의 대표 판정. state 에는 비교에 쓰는 값만 있다. 이력 전체는 색인이 이력보다 오래됐을 때만 읽는다."""
+    path = _file(code)
+    try:
+        version = _version(path)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise LlmJudgmentsMalformedError from exc
+    return _representative(path, version)
+
+
+def has_history(code: str) -> bool:
+    return _file(code).exists()
+
+
+def _payload_error(payload: LlmJudgmentPayload) -> str | None:
     # 상태에는 뉴스 원문이 있어 공개 문장 검사를 하지 않는다. 대신 허용한 필드만 받고 공개하지 않는다.
     if forbidden(payload.model_dump(exclude={"state"})):
-        return _error(422, "forbidden_public_text")
+        return "forbidden_public_text"
     if payload.state is not None and (error := _state_error(payload.state, payload.code)):
-        return _error(422, error)
+        return error
     if payload.state_summary is None:
-        return _error(422, "state_summary_required")
+        return "state_summary_required"
     if _lacks_reason(payload):
-        return _error(422, "reason_required")
+        return "reason_required"
     if datetime.fromisoformat(payload.judged_at) > datetime.now(KST) + timedelta(minutes=5):
-        return _error(422, "judged_at_in_future")
+        return "judged_at_in_future"
+    return None
+
+
+def _same_json(a: LlmJudgmentPayload, b: LlmJudgmentPayload) -> bool:
+    """파이썬은 1 과 true 를 같다고 보므로 JSON 문자열로 비교한다."""
+    return json.dumps(a.model_dump(), sort_keys=True) == json.dumps(b.model_dump(), sort_keys=True)
+
+
+def _store(payload: LlmJudgmentPayload, accepted: set[tuple[str, str]] | None = None) -> tuple[int, dict[str, Any]]:
+    """판정 1건을 검증해 이력에 추가한다. (HTTP 상태, 본문). 단건과 일괄 전송이 함께 쓴다.
+
+    accepted 는 같은 일괄 전송에서 받은 (코드, id)다. 주면 그 종목의 오래된 이력을 정리하고, 방금 받은 판정은 남긴다.
+    """
+    if error := _payload_error(payload):
+        return 422, {"error": error}
 
     payload = payload.model_copy(update={"code": payload.code.upper()})
     path = _file(payload.code)
@@ -155,7 +262,7 @@ def post_llm_judgment(payload: LlmJudgmentPayload) -> JSONResponse:
         try:
             history = _load(payload.code)
         except LlmJudgmentsMalformedError:
-            return _error(503, "llm_judgments_malformed")
+            return 503, {"error": "llm_judgments_malformed"}
         row = next((row for row in history if row.judgment.id == payload.id), None)
         duplicate = row is not None
         if row is None:
@@ -163,35 +270,160 @@ def post_llm_judgment(payload: LlmJudgmentPayload) -> JSONResponse:
                 judgment=payload, result=_receive(payload), received_at=datetime.now(KST).isoformat(),
             )
             history.append(row)
-            _write_atomic(path, LlmJudgmentsFile(code=payload.code, history=history).model_dump())
-        elif row.judgment.model_dump() != payload.model_dump():
-            return _error(409, "judgment_conflict")
-    return JSONResponse(status_code=201, content={
+            if accepted is not None:
+                keep_ids = {payload.id, *(id_ for code, id_ in accepted if code == payload.code)}
+                history = retained(history, datetime.now(KST).date(), keep_ids)
+            save_history(payload.code, history)
+        elif not _same_json(row.judgment, payload):
+            return 409, {"error": "judgment_conflict"}
+    if accepted is not None:
+        accepted.add((payload.code, payload.id))
+    return 201, {
         "status": "stored", "id": payload.id, "code": payload.code, "duplicate": duplicate,
         "received_at": row.received_at, "history_count": len(history), **_outcome(row.result),
-    })
+    }
+
+
+# 파일 I/O 와 잠금 대기가 event loop 를 막지 않도록 모두 sync 함수로 둔다.
+@router.post("/llm-judgments", status_code=201)
+def post_llm_judgment(payload: LlmJudgmentPayload) -> JSONResponse:
+    """판정 1건을 저장한다. 탈락도 저장하고 사유를 돌려준다."""
+    status, body = _store(payload)
+    return _error(status, body["error"]) if "error" in body else JSONResponse(status_code=status, content=body)
+
+
+def _schema_errors(exc: ValidationError) -> list[dict[str, Any]]:
+    """입력값은 돌려주지 않는다. 필드 이름에는 응답으로 보낼 수 없는 문자가 있을 수 있다."""
+    return [
+        {
+            "type": error["type"], "msg": error["msg"],
+            "loc": [part if isinstance(part, int) else part.encode("utf-8", "replace").decode() for part in error["loc"]],
+        }
+        for error in exc.errors(include_url=False, include_context=False, include_input=False)
+    ]
+
+
+def _batch_result(raw: Any, accepted: set[tuple[str, str]]) -> dict[str, Any]:
+    """항목 하나의 결과. 다른 항목의 저장을 막지 않도록 실패도 값으로 돌려준다."""
+    try:
+        if len(json.dumps(raw, ensure_ascii=False).encode("utf-8", "surrogatepass")) > _MAX_BODY_BYTES:
+            return {"status": "rejected", "error": "payload_too_large"}
+        payload = LlmJudgmentPayload.model_validate(raw)
+    except ValidationError as exc:
+        return {"status": "rejected", "error": "invalid_judgment", "detail": _schema_errors(exc)}
+    except (RecursionError, ValueError):  # 지나치게 깊은 값, UTF-8 로 바꿀 수 없는 필드 이름
+        return {"status": "rejected", "error": "invalid_judgment"}
+    try:
+        status, body = _store(payload, accepted)
+    except OSError:
+        logger.exception("판정 저장 실패: %s", payload.code)
+        status, body = 503, {"error": "storage_failed"}
+    if "error" in body:
+        outcome = {422: "rejected", 409: "conflict"}.get(status, "failed")
+        return {"id": payload.id, "code": payload.code.upper(), **body, "status": outcome}
+    duplicate = body.pop("duplicate")
+    return {**body, "status": "duplicate" if duplicate else "stored"}
+
+
+def post_llm_judgment_batch(payload: LlmJudgmentBatch) -> JSONResponse:
+    """여러 종목의 판정을 순서대로 저장한다. 항목마다 결과가 다르므로 처리했으면 200 이다."""
+    accepted: set[tuple[str, str]] = set()
+    results = [{"index": index, **_batch_result(raw, accepted)} for index, raw in enumerate(payload.judgments)]
+    counts = Counter(result["status"] for result in results)
+    done = counts["stored"] + counts["duplicate"]
+    return JSONResponse(content={
+        "status": "ok" if done == len(results) else "partial",
+        "stored_count": counts["stored"], "duplicate_count": counts["duplicate"],
+        "failed_count": len(results) - done, "results": results,
+    }, headers=_NO_CACHE)
+
+
+router.add_api_route(
+    "/llm-judgments/batch", post_llm_judgment_batch, methods=["POST"], route_class_override=_BatchRoute,
+)
+
+
+def observe_expiry(
+    code: str, rows: list[StoredLlmJudgment], now: datetime, latest: dict[str, Any] | None = None,
+) -> list[StoredLlmJudgment]:
+    """처음 조기 만료를 확인했을 때만 이력을 잠그고 저장한다. 색인의 캐시 객체는 바꾸지 않는다."""
+    active = [row for row in rows if not is_expired(row, now)]
+    if not active:
+        return rows
+    if latest is None:
+        latest = latest_observations(code, now, data_dir=_screen_path().parent)
+    expired = {row.judgment.id for row in active if is_expired(row, now, latest)}
+    if not expired:
+        return rows
+
+    def mark(row: StoredLlmJudgment) -> StoredLlmJudgment:
+        if row.judgment.id in expired and not row.early_expired_at:
+            return row.model_copy(update={"early_expired_at": now.isoformat()})
+        return row
+
+    # 잠금 대기 중 도착한 재판정과 원본 state를 보존한다. 요약 색인에는 비교용 state만 있다.
+    try:
+        with _exclusive_write(_file(code).parent, "llm_judgments"):
+            history = _load(code)
+            updated = [mark(row) for row in history]
+            if updated != history:
+                save_history(code, updated)
+    except OSError as exc:
+        raise LlmJudgmentsMalformedError from exc
+    return [mark(row) for row in rows]
+
+
+@router.get("/llm-judgments/summary")
+def get_llm_summary(codes: str = "") -> JSONResponse:
+    """종목별 대표 판정의 상태와 유효 진입가. 요청한 순서로 주고, 판정이 없는 종목은 pending 이다."""
+    wanted = list(dict.fromkeys(code.strip().upper() for code in codes.split(",")))
+    if len(wanted) > MAX_SUMMARY_CODES or not all(re.fullmatch(r"[0-9A-Z]{6}", code) for code in wanted):
+        return _error(422, "invalid_codes")
+    now, judgments, unavailable = datetime.now(KST), [], []
+    for code in wanted:
+        try:
+            row = load_representative(code)
+            if row is not None:
+                row, = observe_expiry(code, [row], now)
+        except LlmJudgmentsMalformedError:
+            logger.warning("판정 이력 손상: %s", code)
+            unavailable.append(code)
+            continue
+        judgments.append(summary_view(code, row, now))
+    return JSONResponse(content={"judgments": judgments, "unavailable": unavailable}, headers=_NO_CACHE)
 
 
 @router.get("/llm-judgments/{ticker}")
 def get_llm_judgments(ticker: Ticker) -> JSONResponse:
-    """출처·전략·시간봉·매매 유형별 마지막 판정. 최종 추천이 먼저, 나머지는 최신순이다."""
-    code = ticker.upper()
+    """대표 판정과 출처·전략·시간봉·매매 유형별 마지막 판정. 최종 추천이 먼저, 나머지는 최신순이다."""
+    code, now = ticker.upper(), datetime.now(KST)
     try:
         history = _load(code)
     except LlmJudgmentsMalformedError:
         return _error(503, "llm_judgments_malformed")
-    # 판정 시각이 같으면 나중에 받은 판정이 뒤에 온다.
-    history.sort(key=lambda row: datetime.fromisoformat(row.judgment.judged_at))
+    history = by_judged_at(history)
+    main = representative(history)
     latest: dict[tuple[str | None, ...], StoredLlmJudgment] = {}
     for row in history:
+        if is_representative(row):
+            continue
         judgment = row.judgment
         key = (judgment.source, judgment.strategy, judgment.timeframe, judgment.style)
         latest.pop(key, None)  # 다시 넣어 순서도 마지막 판정 시각을 따르게 한다
         latest[key] = row
     rows = sorted(reversed(latest.values()), key=lambda row: row.judgment.source != "final")
+    try:
+        observed = observe_expiry(code, [main, *rows] if main else rows, now)
+    except LlmJudgmentsMalformedError:
+        return _error(503, "llm_judgments_malformed")
+    if main:
+        main, *rows = observed
+    else:
+        rows = observed
     return JSONResponse(content={
-        "status": "ok" if rows else "empty",
+        "status": "ok" if history else "empty",
         "code": code,
         "name": next((row.judgment.name for row in reversed(history) if row.judgment.name), None),
-        "judgments": [_public(row) for row in rows],
+        **({"representative": detail_view(main, now)} if main else {}),
+        "judgments": [_public(row, now) for row in rows],
     }, headers=_NO_CACHE)

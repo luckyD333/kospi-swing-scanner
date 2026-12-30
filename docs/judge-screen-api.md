@@ -10,7 +10,7 @@
 
 ```
 scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge-screen
-  (네이버 수집 + 판정)        (원자적으로 교체)          (읽어서 그대로 반환)
+  (네이버 수집 + 판정)        (원자적으로 교체)          (계획 가격을 빼고 반환)
 ```
 
 ## 응답 상태
@@ -19,13 +19,15 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
 
 | 상황 | HTTP | 본문 |
 |---|---|---|
-| 정상 | 200 | 파일 내용 + `"status": "ok"` |
+| 정상 | 200 | 파일 내용 + `"status": "ok"`. `plan`의 `entry`·`stop`·`target`과 `algorithms[].exit`는 항상 `null`이며 투표 집계 숫자는 제외한다 |
 | 파일 없음 (배치가 아직 돌지 않음) | 200 | `{"status": "empty", "generated_at": null, "universe": null, "algorithms": [], "stocks": [], "failed": []}` |
 | 파일 손상 또는 읽기 실패 | 503 | `{"error": "judge_screen_malformed"}` |
 
 손상으로 보는 경우는 JSON 파싱 실패, UTF-8이 아닌 파일, `NaN`·`Infinity` 포함, 최상위 필드(`generated_at`, `universe`, `algorithms`, `stocks`, `failed`)의 누락이나 타입 오류다. 종목 내부 필드는 API가 검사하지 않고 배치가 책임진다. API는 손상된 파일을 고치거나 지우지 않는다.
 
-`status`는 API가 붙이는 값이며 파일에는 없다. `empty` 응답에는 `schema_version`이 없다.
+`status`는 API가 붙이는 값이며 파일에는 없다. `empty` 응답에는 `schema_version`이 없다. 아래 스키마와 예시는 파일 기준이다.
+
+공개 응답에서 `stocks[].votes24`와 `stocks[].masters`는 각각 매수 수가 매도 수보다 많은지 `buy_dominant`(boolean)로 알려 준다. 동률은 `false`다. `masters.representative`와 개별 판정은 유지한다. `buy`, `neutral`, `sell`, `hold` 숫자는 저장 파일에만 남는다.
 
 파일이 오래됐는지는 API가 판단하지 않는다. 배치가 실패하면 이전 파일이 그대로 남으므로, 화면은 `generated_at`으로 신선도를 표시해야 한다.
 

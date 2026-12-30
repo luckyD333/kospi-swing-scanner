@@ -109,7 +109,7 @@ python scripts/plan_ledger.py --date 2026-12-30 --data-dir data --cache-root .ca
 | `cost_pct`, `holding_limit` | 0.3, 10 |
 | `missing_dates` | 마감본이 없어 계획을 등록하지 못한 거래일 |
 | `summary.all` / `allowed` / `blocked` | 전체 / 매매 허용 / 차단(참고용) 집계 |
-| `recent_trades` | 최근 청산 30건, 청산일 내림차순. `decision`은 LLM 판정이며 무판정이면 `null` |
+| `recent_trades` | 최근 청산 30건, 청산일 내림차순. `decision`은 LLM 판정이며 무판정이면 `null`. `entry`·`stop`·`target`·`fill_price`·`exit_price`는 항상 `null`이며 원장 파일에만 있다 |
 | `decision_status` | `ok` \| `empty`(원장과 맞는 판정 없음) \| `malformed`(판정 파일 손상) |
 | `decision_summary` | `all`·`allowed`·`blocked`마다 `approve`·`reduce`·`reject`·`none`(무판정) 집계. `decision_status`가 `ok`가 아니면 `null` |
 

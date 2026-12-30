@@ -25,9 +25,9 @@ export interface Stat {
   sub?: ReactNode;
 }
 
-export function StatGrid({ items, dimmed }: { items: Stat[]; dimmed?: boolean }) {
+export function StatGrid({ items }: { items: Stat[] }) {
   return (
-    <div className={styles.stats} data-count={items.length} style={dimmed ? { opacity: 0.6 } : undefined}>
+    <div className={styles.stats} data-count={items.length}>
       {items.map(({ label, value, tone, sub }) => (
         <div key={label}>
           <div className={styles.label}>{label}</div>

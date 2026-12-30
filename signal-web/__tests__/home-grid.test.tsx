@@ -49,7 +49,7 @@ it('세 출처를 한 그리드에 합치고 최신 추천 상위 10개와 70점
   const rows = html.split('class="ticker-card"').slice(1);
   expect(rows).toHaveLength(11);
   expect(rows[0]).toMatch(/>전략 신호<.*>AI 추천<.*>스크리너<.*신호주식/);
-  expect(rows[1]).toMatch(/추천종목2.*12,000<.*[+]2.00%.*11,900.*손절.*—.*13,800.*82.*상승/);
+  expect(rows[1]).toMatch(/추천종목2.*12,000<.*[+]2.00%.*82.*상승/);
   expect(rows[9]).toContain('추천종목10');
   expect(rows[10]).toMatch(/제외 사유 있음.*고득점.*91/);
   expect(html).not.toMatch(/추천종목11|미달|미산정|<h2>AI 추천|스크리너 점수 70점 이상|단계별 관찰 후보|신호 임박/);
@@ -175,11 +175,10 @@ it('오래된 목록에는 마지막 갱신 시각과 경고를 표시한다', a
   expect(html).toMatch(/스크리너 · 오래된 데이터 · 마지막 갱신 .*16:45 KST/);
 });
 
-it('스크리너 목표가에만 추정 표시를 붙이고 두 출처의 현재가에서 원을 생략한다', async () => {
+it('응답에 수식 가격이 섞여도 카드에는 현재가만 원 없이 표시한다', async () => {
   mockData();
   const rows = renderToStaticMarkup(await Page()).split('class="ticker-card"').slice(1);
-  expect(rows[10]).toContain('10,600 (추정)');
-  expect(rows[1]).not.toContain('(추정)');
+  expect(rows.join('')).not.toMatch(/11,900|13,800|9,700|10,600|손절|목표/);
   expect(rows[1]).toContain('>12,000<');
   expect(rows[10]).toContain('>10,000<');
 });
@@ -212,18 +211,18 @@ it.each([null, 42, 82])('중복 카드는 AI 점수 %s에 스크리너 점수를
 });
 
 it('출처 필터를 고르면 중복 종목도 그 출처의 가격, 점수, 단계만 표시한다', () => {
-  const pick = { ...picks[10], code: 'X', name: '중복', price: 200, entry: 201, target: 203, score: 80, stage: 'AI단계', rank: 2 };
+  const pick = { ...picks[10], code: 'X', name: '중복', price: 200, score: 80, stage: 'AI단계', rank: 2 };
   const first = { ...pick, code: 'Y', name: '일위', rank: 1 };
   const item = { ...stock('x', 75), price: 300, stage_name: '스크리너단계' };
-  const signal = { ticker: 'X', name: '전략이름', entry: 101, priceDisplay: '100', productType: 'STOCK',
+  const signal = { ticker: 'X', name: '전략이름', priceDisplay: '100', productType: 'STOCK',
     generatedAtDisplay: '16:40 KST', signalStrength: 50 } as CardProps;
   const merged = mergeCards([signal],
     homeMuse({ latest: { generated_at: '2026-12-28T14:30:00+09:00', picks: [pick, first] } } as unknown as MuseResultsResponse),
     homeScreen({ ...example, stocks: [item, { ...stock('Z', 90) }] } as unknown as JudgeScreenResponse));
   const find = (source: 'ALL' | Source) => cardsForSource(merged, source).find(c => c.ticker.toUpperCase() === 'X');
-  expect(find('ALL')).toMatchObject({ source: '전략 신호', sourceTime: '16:40 KST', priceDisplay: '100', entry: 101 });
-  expect(find('AI 추천')).toMatchObject({ source: 'AI 추천', priceDisplay: '200', entry: 201, target1: 203, score: 80, stage: 'AI단계', signalStrength: null });
-  expect(find('스크리너')).toMatchObject({ source: '스크리너', priceDisplay: '300', entry: 10000, score: 75, stage: '스크리너단계', signalStrength: null });
+  expect(find('ALL')).toMatchObject({ source: '전략 신호', sourceTime: '16:40 KST', priceDisplay: '100' });
+  expect(find('AI 추천')).toMatchObject({ source: 'AI 추천', priceDisplay: '200', score: 80, stage: 'AI단계', signalStrength: null });
+  expect(find('스크리너')).toMatchObject({ source: '스크리너', priceDisplay: '300', score: 75, stage: '스크리너단계', signalStrength: null });
   // 종목 분류는 출처가 달라도 같아서 자산 필터가 일관되게 동작한다.
   expect(find('스크리너')).toMatchObject({ name: '전략이름', productType: 'STOCK', sources: ['전략 신호', 'AI 추천', '스크리너'] });
 
@@ -247,9 +246,9 @@ it('다른 필터와 함께 쓰면 결과가 없는 선택지와 값이 모두 �
   try {
     flushSync(() => root.render(page));
     expect(disabled('출처')).toEqual([]);
-    expect(disabled('정렬')).toEqual(['신호 강도', '잠재력 점수', '기회 점수']);
+    expect(disabled('정렬')).toEqual(['AI 매매 신뢰도', '신호 강도', '잠재력 점수', '기회 점수']);
     choose('정렬', 'price');
-    // 이 신호에는 진입가가 없어 가격 정렬도 의미가 없다. 필터를 풀면 고른 정렬로 돌아간다.
+    // 이 신호에는 현재가가 없어 가격 정렬도 의미가 없다. 필터를 풀면 고른 정렬로 돌아간다.
     choose('출처', '전략 신호');
     expect(disabled('정렬')).toContain('가격');
     expect(select('정렬').value).toBe('composite');

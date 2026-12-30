@@ -4,8 +4,11 @@ import Link from 'next/link';
 import type { CSSProperties } from 'react';
 import { formatChange, formatKST, formatPrice, isStale } from '@/lib/judge';
 import { coreMatchLabel } from '@/lib/labels';
+import { llmNotice, summaryFor } from '@/lib/llm-judgments';
 import { ts } from '@/lib/typography';
+import type { LlmSummaries, LlmSummary } from '@/types/llm-judgment';
 import type { DiscussionTurn, MusePick, MuseResultsResponse } from '@/types/muse-results';
+import LlmVerdict from './LlmVerdict';
 
 const line = '1px solid var(--hairline)';
 const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px' };
@@ -53,7 +56,7 @@ export function PickReport({ pick, discussion }: { pick: MusePick; discussion?: 
   );
 }
 
-function Recommendation({ pick, discussion }: { pick: MusePick; discussion?: DiscussionTurn[] }) {
+function Recommendation({ pick, discussion, llm }: { pick: MusePick; discussion?: DiscussionTurn[]; llm?: LlmSummary }) {
   const change = pick.pct_change ?? 0;
   const color = change > 0 ? 'var(--gain)' : change < 0 ? 'var(--loss)' : 'var(--flat)';
   return (
@@ -69,17 +72,15 @@ function Recommendation({ pick, discussion }: { pick: MusePick; discussion?: Dis
           <span style={ts('button', color)}>{formatChange(pick.pct_change)}</span>
         </div>
       </div>
+      <LlmVerdict summary={llm} />
       <PickReport pick={pick} discussion={discussion} />
-      <div style={{ ...row, borderTop: line, paddingTop: 12 }}>
-        <span>진입 {formatPrice(pick.entry)}</span>
-        <span style={{ color: 'var(--quality-bad)' }}>손절 {formatPrice(pick.stop)}</span>
-        <span style={{ color: 'var(--quality-good)' }}>목표 {formatPrice(pick.target)}</span>
-      </div>
     </article>
   );
 }
 
-export default function JudgeList({ data, now }: { data: MuseResultsResponse | null; now: number }) {
+export default function JudgeList({ data, now, llm }: {
+  data: MuseResultsResponse | null; now: number; llm?: LlmSummaries | null;
+}) {
   const latest = data?.status === 'ok' ? data.latest : null;
   return (
     <main style={{
@@ -102,12 +103,15 @@ export default function JudgeList({ data, now }: { data: MuseResultsResponse | n
           <summary style={{ cursor: 'pointer', color: 'var(--link)' }}>선정 과정과 제외 종목 보기</summary>
           <p style={{ marginTop: 8 }}>{latest.market_summary}</p>
         </details>}
+        {!!latest?.picks.length && <p style={{ ...muted, marginTop: 16 }}>{llmNotice}</p>}
+        {llm === null && <p role="alert" style={{ marginTop: 8 }}>AI 판정을 불러오지 못했습니다.</p>}
       </header>
       {!data ? (
         <p role="alert">추천을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
       ) : latest?.picks?.length ? (
         ranked(latest.picks).map(pick => (
-          <Recommendation key={pick.rank} pick={pick} discussion={latest.discussion} />
+          <Recommendation key={pick.rank} pick={pick} discussion={latest.discussion}
+            llm={summaryFor(llm, pick.code)} />
         ))
       ) : <p>아직 추천이 없습니다.</p>}
     </main>
