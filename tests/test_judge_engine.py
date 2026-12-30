@@ -16,6 +16,8 @@ from core.judge import (
     CORE_COMBOS,
     STRATEGIES,
     Bar,
+    Level,
+    Levels,
     aggregate_votes,
     build_judges,
     compute,
@@ -23,7 +25,13 @@ from core.judge import (
 )
 from core.judge.jsfmt import fmt_pct, number_str, round_locale, to_fixed
 from core.judge.judges import judge_specs
-from core.judge.plan import build_plan_with_reason
+from core.judge.plan import (
+    BLOCK_ACCUMULATION,
+    BLOCK_LOW_RR,
+    RR_LABEL_ESTIMATED,
+    build_plan_with_reason,
+    floor_tick,
+)
 from core.judge.screen import tri_all
 from tests.fixtures_judge import (
     DEFINITIONS,
@@ -31,12 +39,22 @@ from tests.fixtures_judge import (
     SNAPSHOTS,
     differences,
     run,
+    run_with_original_plan,
     snapshots,
 )
 
+# plan 은 원본과 일부러 다르게 바꿔 test_plan_differs_from_original_only_where_intended 에서 따로 확인한다
 COMPUTE_FIELDS = (
-    "signal", "plan", "score", "indicators", "pattern", "exclusions", "unknownExclusions", "classification",
+    "signal", "score", "indicators", "pattern", "exclusions", "unknownExclusions", "classification",
 )
+PLAN_FIELDS_KEPT = ("type", "entryLow", "entryHigh", "entry", "stop", "note", "maxQty")
+# 계획·분할표와 어긋나 바꾼 원본 문구 → 새 문구
+ACTION_CHANGES = {
+    "계획 물량의 1/3까지 선진입 가능. 20일 고가 돌파 알림 설정":
+        "1차 매수 물량(계획의 40%)까지 선진입 가능. 20일 고가 돌파 알림 설정",
+    "관심종목 등록. 수렴 또는 돌파 전까지 대기":
+        "관심종목 등록. 매매 계획은 참고용이며 수렴 또는 돌파 단계로 바뀐 뒤 진입",
+}
 MARK = {True: "T", False: "F", None: "-"}
 
 
@@ -56,14 +74,41 @@ def test_algorithms_match_original(name: str, cut: int) -> None:
 
 @pytest.mark.parametrize(("name", "cut"), SNAPSHOTS)
 def test_compute_fields_match_original(name: str, cut: int) -> None:
-    want, result = EXPECTED[name][str(cut)], asdict(run(name, cut))
+    want, result = EXPECTED[name][str(cut)], asdict(run_with_original_plan(name, cut))
+    action = want["signal"]["action"]
+    want = {**want, "signal": {**want["signal"], "action": ACTION_CHANGES.get(action, action)}}
     assert not [d for key in COMPUTE_FIELDS for d in differences(result[key], want[key], path=key)]
     assert not differences(result["trendSlopePct"], want["trendSlopePct"], 1e-6)
 
 
 @pytest.mark.parametrize(("name", "cut"), SNAPSHOTS)
+def test_plan_differs_from_original_only_where_intended(name: str, cut: int) -> None:
+    """진입·손절·수량은 원본과 같고, 목표는 진입가 위에서 원본보다 가깝거나 같다."""
+    want, result = EXPECTED[name][str(cut)]["plan"], run(name, cut)
+    plan = result.plan
+    assert (plan is None) is (want is None)
+    if plan is None:
+        return
+    assert {k: getattr(plan, k) for k in PLAN_FIELDS_KEPT} == {k: want[k] for k in PLAN_FIELDS_KEPT}
+    assert [s.label for s in plan.splits] == [s["label"] for s in want["splits"]]
+    assert plan.entry < plan.target1 < plan.target2
+    if plan.estimatedTarget:
+        assert want["estimatedTarget"] and plan.target1 == want["target1"]
+    elif not want["estimatedTarget"]:
+        assert plan.target1 <= want["target1"]
+    prices = [*map(result.ctx.hh, (20, 60, 120, 250)), *(r.price for r in result.levels.resistances)]
+    nearest = min((p for p in prices if p is not None and floor_tick(p) > plan.entry), default=None)
+    assert plan.estimatedTarget is (nearest is None)
+    if nearest is not None:
+        assert plan.target1 == floor_tick(nearest)
+    assert plan.tradeAllowed is (not plan.blockReasons)
+    assert plan.tradeAllowed is (plan.rrLabel != "진입 금지" and not result.exclusions and result.signal.stage != 2)
+    assert (plan.rrLabel == RR_LABEL_ESTIMATED) is (plan.estimatedTarget and plan.rrLabel != "진입 금지")
+
+
+@pytest.mark.parametrize(("name", "cut"), SNAPSHOTS)
 def test_judges_match_original(name: str, cut: int) -> None:
-    want, result = EXPECTED[name][str(cut)], run(name, cut)
+    want, result = EXPECTED[name][str(cut)], run_with_original_plan(name, cut)
     specs = judge_specs(result)
     table = [
         {
@@ -283,3 +328,72 @@ def test_pullback_plan_lower_bound() -> None:
     assert reason == "종가가 눌림 진입 하단(20일선의 99%) 미만"
     plan, reason = build_plan_with_reason(replace(ctx, close=99), signal, result.levels)
     assert plan is not None and reason is None
+
+
+# ── 매매 계획 규칙 (원본과 다르게 바꾼 부분) ──
+
+
+def _flat_plan(*resistances: int, stage: int = 3, exclusions: tuple[str, ...] = ()):
+    """종가·고가가 모두 10,000원인 횡보. 진입 10,000 / 손절 9,700(-3% 하한)이라 1R 은 300원이다."""
+    days = [(date(2025, 1, 1) + timedelta(days=i)).strftime("%Y%m%d") for i in range(65)]
+    result = compute([Bar(d, 10_000, 10_000, 9_990, 10_000, 100) for d in days], {})
+    signal = replace(result.signal, stage=stage, sub="")
+    plan, reason = build_plan_with_reason(
+        result.ctx, signal, Levels([], [Level(p, 10) for p in resistances]), exclusions,
+    )
+    assert reason is None and (plan.entry, plan.stop) == (10_000, 9_700)
+    return plan
+
+
+@pytest.mark.parametrize(("resistances", "target", "rr", "label", "allowed"), [
+    ((10_200, 10_900), 10_200, 0.67, "진입 금지", False),  # 예전에는 10,200 을 건너뛰고 10,900(손익비 3)을 썼다
+    ((10_300,), 10_300, 1.0, "부족, 물량 축소 또는 대기", True),
+    ((10_450,), 10_450, 1.5, "가능", True),
+    ((10_600,), 10_600, 2.0, "우수", True),
+    ((10_005, 10_600), 10_600, 2.0, "우수", True),  # 호가로 내리면 진입가와 같은 저항
+], ids=["가까운 저항", "손익비 1 경계", "1.5", "2", "한 호가 안의 저항"])
+def test_target_is_nearest_resistance(resistances, target, rr, label, allowed) -> None:
+    plan = _flat_plan(*resistances)
+    assert (plan.target1, plan.rr, plan.rrLabel, plan.tradeAllowed) == (target, rr, label, allowed)
+    assert plan.estimatedTarget is False
+    assert plan.blockReasons == ([] if allowed else [BLOCK_LOW_RR])
+
+
+def test_estimated_target_is_not_labelled_excellent() -> None:
+    plan = _flat_plan()
+    assert (plan.target1, plan.rr, plan.estimatedTarget) == (10_600, 2.0, True)
+    assert plan.rrLabel == RR_LABEL_ESTIMATED and "추정" in plan.rrLabel
+    assert plan.tradeAllowed is True
+
+
+def test_exclusions_block_trade_but_keep_plan() -> None:
+    plan = _flat_plan(10_200, exclusions=("우선주", "스팩(SPAC)"))
+    assert plan.tradeAllowed is False
+    assert plan.blockReasons == ["제외 조건: 우선주", "제외 조건: 스팩(SPAC)", BLOCK_LOW_RR]
+
+
+def test_accumulation_plan_is_reference_only() -> None:
+    plan = _flat_plan(10_600, stage=2)
+    assert (plan.rrLabel, plan.tradeAllowed, plan.blockReasons) == ("우수", False, [BLOCK_ACCUMULATION])
+
+
+def test_compute_passes_exclusions_to_plan() -> None:
+    blocked = [r for r in (run(n, c) for n, c in SNAPSHOTS) if r.plan and r.exclusions]
+    assert blocked
+    for result in blocked:
+        assert [f"제외 조건: {e}" for e in result.exclusions] == result.plan.blockReasons[:len(result.exclusions)]
+
+
+def test_fixtures_reach_every_plan_branch() -> None:
+    plans = [r.plan for r in (run(n, c) for n, c in SNAPSHOTS) if r.plan]
+    assert {p.tradeAllowed for p in plans} == {True, False}
+    # 가까운 저항을 쓰면서 이 입력에는 손익비 2 이상인 실제 저항이 없다. "우수"는 test_target_is_nearest_resistance 에서 본다
+    assert {p.rrLabel for p in plans} == {"가능", "부족, 물량 축소 또는 대기", "진입 금지", RR_LABEL_ESTIMATED}
+    assert {BLOCK_LOW_RR, BLOCK_ACCUMULATION} <= {reason for p in plans for reason in p.blockReasons}
+
+
+def test_convergence_action_matches_first_split() -> None:
+    results = [r for r in (run(n, c) for n, c in SNAPSHOTS) if r.signal.stage == 3 and r.plan]
+    assert results
+    for result in results:
+        assert "계획의 40%" in result.signal.action and result.plan.splits[0].label == "1차 매수 40%"

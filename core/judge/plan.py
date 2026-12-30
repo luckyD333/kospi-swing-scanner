@@ -1,11 +1,17 @@
 """시그널 5단계와 매매 계획(진입·손절·목표).
 
 조건값(Tri)을 참/거짓으로 바로 쓰는 곳은 원본처럼 확인 불가(None)를 미충족으로 본다.
+
+원본 engine.ts 와 일부러 다르게 한 부분 (대조 테스트에서도 따로 확인한다):
+  - 목표가: 진입가 +3% 미만의 가까운 저항도 건너뛰지 않는다
+  - 추정 목표: 손익비가 2 근처로 고정되므로 "우수" 대신 추정 라벨을 쓴다
+  - 매매 허용 여부(tradeAllowed)와 차단 사유(blockReasons)를 계획 생성과 분리한다
+  - 매집·수렴 단계의 행동 문구를 계획·분할표와 맞춘다
 """
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from .context import JudgeContext
@@ -16,6 +22,12 @@ from .types import Levels, Tri
 SUB_DOWNTREND = "1-A 하락"
 SUB_UPTREND = "1-B 추세 진행"
 SUB_NEUTRAL = "1-C 방향 없음"
+
+# 수렴 단계의 선진입 문구와 분할표가 같은 비율을 쓴다
+FIRST_SPLIT_PCT = 40
+RR_LABEL_ESTIMATED = "추정 목표(저항 없음, 2R 가정)"
+BLOCK_LOW_RR = "손익비 1 미만"
+BLOCK_ACCUMULATION = "매집 단계: 수렴 또는 돌파로 바뀌기 전까지 계획은 참고용"
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +49,10 @@ class PlanSplit:
 
 @dataclass(frozen=True, slots=True)
 class Plan:
-    """가격은 모두 호가 단위로 내림한 값. estimatedTarget 은 저항이 없어 R 배수로 추정한 목표."""
+    """가격은 모두 호가 단위로 내림한 값. estimatedTarget 은 저항이 없어 R 배수로 추정한 목표.
+
+    계획이 있어도 매매가 허용된 것은 아니다. tradeAllowed 가 False 면 참고용이고 이유는 blockReasons 에 있다.
+    """
 
     type: str
     entryLow: int
@@ -52,6 +67,8 @@ class Plan:
     note: str
     maxQty: int | None
     splits: list[PlanSplit]
+    tradeAllowed: bool
+    blockReasons: list[str]
 
 
 def tick_size(price: float) -> int:
@@ -115,14 +132,17 @@ def _classify_stage(ctx: JudgeContext, cond: Mapping[str, Tri]) -> tuple[int, st
             "돌파선 부근에서 1차 진입. 돌파선 +5% 초과 시 추격 금지, 종가가 돌파선 아래면 신호 무효",
         )
     if cond["C11"] and (cond["C15"] or cond["C16"]) and ma60 is not None and close >= ma60 * 0.97:
-        return 3, "수렴", "", "계획 물량의 1/3까지 선진입 가능. 20일 고가 돌파 알림 설정"
+        return (
+            3, "수렴", "",
+            f"1차 매수 물량(계획의 {FIRST_SPLIT_PCT}%)까지 선진입 가능. 20일 고가 돌파 알림 설정",
+        )
     if (
         gap20 is not None
         and -0.05 <= gap20 <= 0.05
         and cond["C31"]
         and (cond["C33"] or cond["C45"] or cond["C46"])
     ):
-        return 2, "매집", "", "관심종목 등록. 수렴 또는 돌파 전까지 대기"
+        return 2, "매집", "", "관심종목 등록. 매매 계획은 참고용이며 수렴 또는 돌파 단계로 바뀐 뒤 진입"
     if ma60 is not None and ma60_prev is not None and close < ma60 < ma60_prev:
         return 1, "대기", SUB_DOWNTREND, "매수 금지. MA60 회복 여부만 확인"
     if cond["C02"]:
@@ -164,11 +184,37 @@ def _entry_zone(ctx: JudgeContext, signal: Signal) -> tuple[str, float, float, f
     return "진입 조건 미충족"
 
 
-def build_plan(ctx: JudgeContext, signal: Signal, levels: Levels) -> Plan | None:
-    return build_plan_with_reason(ctx, signal, levels)[0]
+def _rr_label(rr: float, estimated: bool) -> str:
+    """반올림 전 손익비로 정한다. 추정 목표의 손익비는 가정값이라 우수·가능을 매기지 않는다."""
+    if rr < 1:
+        return "진입 금지"
+    if estimated:
+        return RR_LABEL_ESTIMATED
+    if rr >= 2:
+        return "우수"
+    return "가능" if rr >= 1.5 else "부족, 물량 축소 또는 대기"
 
 
-def build_plan_with_reason(ctx: JudgeContext, signal: Signal, levels: Levels) -> tuple[Plan | None, str | None]:
+def _block_reasons(signal: Signal, rr: float, exclusions: Sequence[str]) -> list[str]:
+    """계획은 만들되 매매를 막는 사유. 비어 있으면 매매 허용."""
+    reasons = [f"제외 조건: {item}" for item in exclusions]
+    if rr < 1:
+        reasons.append(BLOCK_LOW_RR)
+    if signal.stage == 2:
+        reasons.append(BLOCK_ACCUMULATION)
+    return reasons
+
+
+def build_plan(
+    ctx: JudgeContext, signal: Signal, levels: Levels, exclusions: Sequence[str] = (),
+) -> Plan | None:
+    return build_plan_with_reason(ctx, signal, levels, exclusions)[0]
+
+
+def build_plan_with_reason(
+    ctx: JudgeContext, signal: Signal, levels: Levels, exclusions: Sequence[str] = (),
+) -> tuple[Plan | None, str | None]:
+    """(계획, 계획이 없는 사유). exclusions 는 계획 생성이 아니라 매매 허용만 막는다."""
     zone = _entry_zone(ctx, signal)
     if isinstance(zone, str):
         return None, zone
@@ -188,26 +234,19 @@ def build_plan_with_reason(ctx: JudgeContext, signal: Signal, levels: Levels) ->
     if risk <= 0:
         return None, "호가 단위 조정 후 진입가와 손절가 차이가 0 이하"
 
-    # 목표: 진입가 +3% 이상 떨어진 저항. 없으면 위험(R)의 배수로 추정
+    # 목표: 진입가 위의 가장 가까운 저항. 가까우면 손익비가 낮게 나오는 것이 맞다.
+    # 호가로 내렸을 때 진입가 이하인 저항은 이미 닿은 것으로 본다. 위쪽 저항이 없으면 위험(R)의 배수로 추정
     highs = [ctx.hh(days) for days in (20, 60, 120, 250)]
     candidates = sorted(
-        x for x in [*highs, *(r.price for r in levels.resistances)] if x is not None and x >= entry * 1.03
+        x for x in [*highs, *(r.price for r in levels.resistances)] if x is not None and floor_tick(x) > entry
     )
     estimated = not candidates
     raw_t1 = entry + 2 * risk if estimated else candidates[0]
     raw_t2 = next((x for x in candidates if x >= raw_t1 * 1.03), max(entry + 3 * risk, raw_t1 + risk))
     target1, target2 = floor_tick(raw_t1), floor_tick(raw_t2)
 
-    # 라벨은 반올림 전 손익비로 정한다
     rr = (target1 - entry) / risk
-    if rr >= 2:
-        rr_label = "우수"
-    elif rr >= 1.5:
-        rr_label = "가능"
-    elif rr >= 1:
-        rr_label = "부족, 물량 축소 또는 대기"
-    else:
-        rr_label = "진입 금지"
+    block_reasons = _block_reasons(signal, rr, exclusions)
     seed = ctx.extra.seed
     return Plan(
         type=kind,
@@ -218,17 +257,19 @@ def build_plan_with_reason(ctx: JudgeContext, signal: Signal, levels: Levels) ->
         target1=target1,
         target2=target2,
         rr=js_round(rr * 100) / 100,
-        rrLabel=rr_label,
+        rrLabel=_rr_label(rr, estimated),
         estimatedTarget=estimated,
         note=note,
         # 손실 한도 시드 1%, 종목 비중 시드 20% 중 작은 쪽
         maxQty=math.floor(min((seed * 0.01) / risk, (seed * 0.20) / entry)) if seed else None,
         splits=[
-            PlanSplit("1차 매수 40%", f"진입가 {entry:,}원 도달 시"),
+            PlanSplit(f"1차 매수 {FIRST_SPLIT_PCT}%",f"진입가 {entry:,}원 도달 시"),
             PlanSplit("2차 매수 30%", "MA20 부근 눌림에서 양봉 마감, 종가 > 손절가"),
             PlanSplit("3차 매수 30%", "20일 고가 돌파 + 거래량 동반 시"),
             PlanSplit("1차 매도 50%", f"1차 목표 {target1:,}원 도달, 잔량 손절을 평균 매수가로 상향"),
             PlanSplit("2차 매도 잔량", f"2차 목표 {target2:,}원 도달 또는 종가 MA20 이탈"),
             PlanSplit("시간 손절 전량", "10거래일 안에 진입가 대비 +3% 미도달 시"),
         ],
+        tradeAllowed=not block_reasons,
+        blockReasons=block_reasons,
     ), None

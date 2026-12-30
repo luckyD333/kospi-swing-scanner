@@ -20,6 +20,7 @@ pip install -r requirements.txt
 | H: 판정 | `python scripts/build_judge.py` | `data/judge_screen.json` | 평일 16:10 |
 | B-일봉 | `python cli.py --format signals_ui ...` | `data/signals.json` (SSOT) | Job A 종료 후 1회 |
 | P: 모의매매 | `python scripts/paper_trade.py` | `data/paper_trading.json` | 마감 Job B 성공 직후 |
+| L: 계획 원장 | `python scripts/plan_ledger.py` | `data/plan_ledger.json` | 마감 Job P 성공 직후 |
 | B-장중 (1h) | `collect.py + cli.py 페어링` | `data/signals.json` | 장 중 30분마다 (09:01, 09:31 …) |
 | C: 실시간 현재가 | `python scripts/collect_live.py` | `data/market_snapshot.json` 부분 갱신 | 장 중 2분마다 (09:00~15:59) |
 
@@ -50,6 +51,8 @@ python cli.py --market ALL --strategy all --cache-root .cache --format signals_u
 
 마감 신호 생성 후 하루 한 번 `python scripts/paper_trade.py --data-dir data --cache-root .cache`를 실행합니다. 8계좌의 상태는 `data/paper_trading.json`에 누적하며 `/performance`가 `/api/performance`로 조회합니다.
 
+이어서 `python scripts/plan_ledger.py`가 스크리너 매매 계획의 가상 성과를 정산합니다. 마감 판정 보존과 원장 규칙은 [plan-ledger.md](docs/plan-ledger.md)를 참고하세요. Muse가 계획을 승인·축소·거부로 판정해 보내는 shadow 기록(주문 미반영)은 [plan-judgments-api.md](docs/plan-judgments-api.md)에 있습니다.
+
 #### Job C: 실시간 현재가 갱신
 
 ```bash
@@ -62,7 +65,7 @@ signal-api는 응답 시 이 값을 `live_quote`에 자동 반영해요.
 
 ### cron 예시
 
-평일 16:10 KST에 같은 lock 안에서 build_judge → collect → cli → paper_trade 순으로 실행합니다. [운영 cron](deploy/crontab.example)과 [배포 및 당일 복구 절차](docs/deploy.md)를 참고하세요.
+평일 16:10 KST에 같은 lock 안에서 build_judge → collect → cli → paper_trade → plan_ledger 순으로 실행합니다. [운영 cron](deploy/crontab.example)과 [배포 및 당일 복구 절차](docs/deploy.md)를 참고하세요.
 
 ---
 

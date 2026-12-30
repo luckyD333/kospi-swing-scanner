@@ -1,11 +1,12 @@
 import { notFound } from 'next/navigation';
-import { fetchJudgeScreen, fetchMuseResults, fetchSignal, fetchSignals } from '@/lib/api';
+import { fetchJudgeScreen, fetchMuseResults, fetchPlanJudgments, fetchSignal, fetchSignals } from '@/lib/api';
 import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
 import { activeSignalCards, confirmedSignals, groupSignalCards, isHidden } from '@/lib/catalog';
 import { naverFinanceUrl } from '@/lib/external-links';
 import { orderedCandidates, readHomeCandidates } from '@/lib/home-candidates';
 import { directionOf, SCREEN_MIN_SCORE } from '@/lib/home-grid';
 import { formatChange, formatKST } from '@/lib/judge';
+import { judgmentFor } from '@/lib/plan-judgments';
 import DetailClient, { type DetailSource } from '@/components/DetailClient';
 import { AiSection, ScreenSection } from '@/components/SourceSections';
 
@@ -14,11 +15,12 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   const same = (code: string) => code.toUpperCase() === ticker.toUpperCase();
 
   // 신호가 없으면 null, 조회에 실패하면 undefined
-  const [signal, context, muse, judge] = await Promise.all([
+  const [signal, context, muse, judge, judgments] = await Promise.all([
     fetchSignal(ticker).catch((error: Error) => error.message.startsWith('API 404') ? null : undefined),
     fetchSignals().catch(() => null),
     fetchMuseResults().catch(() => null),
     fetchJudgeScreen().catch(() => null),
+    fetchPlanJudgments().catch(() => null),
   ]);
 
   const screen = judge?.status === 'ok' ? judge : null;
@@ -117,7 +119,8 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
     >
       {pick && <AiSection pick={pick} discussion={muse!.latest!.discussion}
         generatedAt={muse!.latest!.generated_at} now={now} />}
-      {stock && showScreen && <ScreenSection stock={stock} candidate={candidate} data={screen!} now={now} />}
+      {stock && showScreen && <ScreenSection stock={stock} candidate={candidate} data={screen!} now={now}
+        judgment={judgmentFor(judgments, stock)} />}
     </DetailClient>
   );
 }

@@ -819,6 +819,7 @@ def test_판정_전체를_수집하고_계좌_종목은_시세만_추가한다(t
     (data / "paper_trading.json").write_text(json.dumps({
         "accounts": {"a": {"positions": [{"ticker": "111110"}], "pending_orders": []}},
     }))
+    (data / "plan_ledger.json").write_text(json.dumps({"active": [{"code": "222220"}, {"code": "005930"}]}))
     client = _make_mock_client()
     client.get_tickers.return_value = ["069500"]
     cfg = CollectConfig(market="ALL", max_universe_size=1, base_tfs=["1D"], min_etf_volatility_pct=0)
@@ -827,6 +828,7 @@ def test_판정_전체를_수집하고_계좌_종목은_시세만_추가한다(t
     manifest = json.loads((cfg.cache_root / "manifest.json").read_text())
     assert manifest["tickers"] == ["005930", "000660"]
     assert "111110" in manifest["tickers_meta"]
+    assert "222220" in manifest["tickers_meta"], "계획 원장에서 진행 중인 종목"
     # 주식 목록은 판정 파일만 쓰고, ETF 는 별도로 고른다.
     assert manifest["include_etf"]
     assert manifest["etf_tickers"] == ["069500"]

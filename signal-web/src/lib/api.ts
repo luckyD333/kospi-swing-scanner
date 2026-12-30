@@ -2,7 +2,8 @@ import type { MuseMarketResponse } from '@/types/muse-market';
 import type { JudgeScreenResponse } from '@/types/judge-screen';
 import type { MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
-import type { PerformanceResponse } from '@/types/performance';
+import type { PerformanceResponse, PlanPerformanceResponse } from '@/types/performance';
+import type { PlanJudgmentsResponse } from '@/types/plan-judgments';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
@@ -32,6 +33,18 @@ export async function fetchPerformance(): Promise<PerformanceResponse> {
   });
   if (!res.ok) throw new Error(`API ${res.status}: /api/performance`);
   return res.json() as Promise<PerformanceResponse>;
+}
+
+export async function fetchPlanPerformance(): Promise<PlanPerformanceResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/plan-performance`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`API ${res.status}: /api/plan-performance`);
+  return res.json() as Promise<PlanPerformanceResponse>;
+}
+
+export async function fetchPlanJudgments(): Promise<PlanJudgmentsResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/plan-judgments`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`API ${res.status}: /api/plan-judgments`);
+  return res.json() as Promise<PlanJudgmentsResponse>;
 }
 
 export async function fetchMuseResults(): Promise<MuseResultsResponse> {

@@ -23,7 +23,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({}), useSearchParams: () =
 vi.mock('@/lib/api', () => ({
   fetchPerformance: async () => null, fetchSignals: async () => null,
   fetchMuseResults: async () => null, fetchMuseMarket: async () => null,
-  fetchJudgeScreen: async () => null,
+  fetchJudgeScreen: async () => null, fetchPlanPerformance: async () => null,
+  fetchPlanJudgments: async () => null,
 }));
 
 const host = document.createElement('div');

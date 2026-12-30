@@ -75,6 +75,7 @@ export default React.memo(function TickerCard({ card, index }: { card: GridCard;
   const status = signalStatusBadge(signalStatus);
   const badges: Badge[] = (card.sources ?? []).map(label => ({ label }));
   if (card.excluded) badges.push({ label: '스크리너 제외 사유 있음', tone: 'var(--quality-warn)' });
+  if (card.tradeBlocked) badges.push({ label: '매매 차단 · 계획 참고용', tone: 'var(--quality-warn)' });
   if (status) badges.push({ label: status.label, tone: status.color });
   if (signalFreshness?.plan_expired) badges.push({ label: '신호 만료', tone: 'var(--quality-warn)' });
 

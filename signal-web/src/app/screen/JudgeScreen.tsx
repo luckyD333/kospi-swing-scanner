@@ -7,6 +7,7 @@ import { conditionName, evaluate, isBatchStale, parseSelection, presets, seriali
 import { expandTerms } from '@/lib/labels';
 import { ts } from '@/lib/typography';
 import type { Algorithm, JudgeScreenResponse, ScreenData } from '@/types/judge-screen';
+import type { PlanJudgmentsResponse } from '@/types/plan-judgments';
 import Results from './Results';
 import styles from './screen.module.css';
 
@@ -18,7 +19,7 @@ function criteria({ kind, name, desc }: Algorithm) {
   return expandTerms(kind === 'condition' ? name + ' · ' + desc : desc);
 }
 
-function Scanner({ data }: { data: ScreenData }) {
+function Scanner({ data, judgments }: { data: ScreenData; judgments?: PlanJudgmentsResponse | null }) {
   const { algorithms, universe, failed, stocks } = data;
   const query = useSearchParams();
   const selection = parseSelection(query.toString(), algorithms);
@@ -93,13 +94,13 @@ function Scanner({ data }: { data: ScreenData }) {
         {a.kind === 'core' && a.evidence && <><br />근거 · {a.evidence}</>}
         {a.kind === 'core' && a.exit && <><br />청산 · {a.exit}</>}
       </p>)}
-      <Results stocks={results} unknownCount={unknownCount} ids={ids} labels={labels} />
+      <Results stocks={results} unknownCount={unknownCount} ids={ids} labels={labels} judgments={judgments} />
     </>
   );
 }
 
-export default function JudgeScreen({ data, now, museAt }: {
-  data: JudgeScreenResponse | null; now: number; museAt?: string;
+export default function JudgeScreen({ data, now, museAt, judgments }: {
+  data: JudgeScreenResponse | null; now: number; museAt?: string; judgments?: PlanJudgmentsResponse | null;
 }) {
   const screenAt = data?.generated_at;
   const stale = screenAt && isBatchStale(timestamp(screenAt), now);
@@ -113,7 +114,7 @@ export default function JudgeScreen({ data, now, museAt }: {
       </p>
       {!data ? <p role="alert">판정 결과를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
         : data.status === 'empty' ? <p>아직 배치가 실행되지 않았습니다. 첫 실행 후 판정 결과가 표시됩니다.</p>
-        : <Scanner data={data} />}
+        : <Scanner data={data} judgments={judgments} />}
     </main>
   );
 }

@@ -29,6 +29,7 @@
       "votes24": {"buy": 8, "neutral": 9, "sell": 5, "hold": 2},
       "masters": {"buy": 4, "neutral": 5, "sell": 3, "hold": 0, "representative": "의견 갈림"},
       "plan": {"entry": 10000, "stop": 9700, "target": 10600, "rr": 2.0, "target_estimated": true},
+      "input_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "checklist": [{"label": "기준 장대양봉 (+10%↑·최근 18거래일)", "ok": false}],
       "supports": [{"price": 9720, "strength": 22}], "resistances": [],
       "exclusions": [],

@@ -34,6 +34,7 @@ from core.dates import latest_business_day
 from core.decision.product_type import is_swing_ineligible_product_name
 from core.judge_screen_file import load_judge_screen
 from core.paper_trading import account_tickers
+from core.plan_ledger import active_tickers
 from core.universe import UniverseFilter, build_universe, from_judge_screen
 from output.snapshot_builder import build_market_snapshot
 
@@ -380,6 +381,14 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
     if accounts.exists():
         held = account_tickers(json.loads(accounts.read_text(encoding="utf-8")))
         combined_tickers.extend(sorted(held.difference(combined_tickers)))
+    ledger = signals_path.with_name("plan_ledger.json")
+    if ledger.exists():
+        try:
+            planned = active_tickers(json.loads(ledger.read_text(encoding="utf-8")))
+            combined_tickers.extend(sorted(planned.difference(combined_tickers)))
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            # 원장은 참고용 기록이라 손상돼도 수집과 계좌 정산을 막지 않는다. 정산 단계가 실패로 알린다
+            logger.warning(f"계획 원장 종목 추가 실패 (skip): {e}")
 
     disk = OhlcvDiskCache(cfg.cache_root)
     cache = OhlcvCache(client, disk=disk)

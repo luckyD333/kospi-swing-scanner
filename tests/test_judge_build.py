@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import json
 import stat
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from core.judge import compute
+from core.plan_judgments import build_candidate
+from core.plan_ledger import new_records
 from scripts import build_judge
 from tests.fixtures_judge_data import (
     AFTER_CLOSE,
@@ -27,12 +31,12 @@ STOCKS = [
 
 
 def _run(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, naver: FakeNaver, now: datetime = AFTER_CLOSE,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, naver: FakeNaver, now: datetime = AFTER_CLOSE, *extra: str,
 ) -> tuple[int, Path]:
     clock = SimpleNamespace(now=lambda tz: now, strptime=datetime.strptime)
     monkeypatch.setattr(build_judge, "datetime", clock)
     monkeypatch.setattr(build_judge, "NaverJudgeClient", lambda max_seconds: naver)
-    code = build_judge.main(["--data-dir", str(tmp_path / "data"), "--cache-root", str(tmp_path / ".cache")])
+    code = build_judge.main(["--data-dir", str(tmp_path / "data"), "--cache-root", str(tmp_path / ".cache"), *extra])
     return code, tmp_path / "data" / "judge_screen.json"
 
 
@@ -58,7 +62,7 @@ def test_output_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         "code", "name", "market", "price", "pct_change", "volume_rank", "market_cap_rank", "score", "verdict",
         "stage", "stage_name", "stage_sub", "matched", "unknown", "votes24", "masters", "plan", "plan_reason", "checklist",
         "supports", "resistances", "breakout_line", "exclusions", "judges", "base_date", "intraday_excluded",
-        "bars_source", "missing_inputs", "core_parts",
+        "bars_source", "missing_inputs", "core_parts", "input_hash",
     }
     assert stock["breakout_line"] is None or stock["breakout_line"] > 0
     assert (stock["name"], stock["market"], stock["price"], stock["pct_change"]) == ("가나", "KOSPI", 10_000, -0.35)
@@ -69,8 +73,11 @@ def test_output_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     masters = stock["masters"]
     assert isinstance(masters.pop("representative"), str) and sum(masters.values()) == 12
     assert stock["plan_reason"] is None
-    assert set(stock["plan"]) == {"entry", "stop", "target", "rr", "target_estimated"}
+    assert set(stock["plan"]) == {
+        "entry", "stop", "target", "rr", "rr_label", "target_estimated", "trade_allowed", "block_reasons",
+    }
     assert stock["plan"]["stop"] < stock["plan"]["entry"] < stock["plan"]["target"]
+    assert stock["plan"]["trade_allowed"] is (not stock["plan"]["block_reasons"])
     assert all(set(c) == {"label", "ok"} for c in stock["checklist"])
     assert stock["supports"] and all(set(x) == {"price", "strength"} for x in stock["supports"])
     assert [j["no"] for j in stock["judges"]] == list(range(1, 25))
@@ -176,6 +183,122 @@ def test_output_is_written_atomically(monkeypatch: pytest.MonkeyPatch, tmp_path:
         _run(monkeypatch, tmp_path, FakeNaver(STOCKS[:1]))
     assert path.read_bytes() == before
     assert not list(path.parent.glob(".judge_screen*"))
+
+
+def test_close_batch_saves_history_with_inputs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _, path = _run(monkeypatch, tmp_path, FakeNaver(STOCKS), AFTER_CLOSE, "--save-history")
+    [saved] = (path.parent / "judge_history").iterdir()
+    assert saved.name == "2026-12-28.json"
+    history, screen = _load(saved), _load(path)
+    assert {k: history[k] for k in screen} == screen
+    assert "inputs" not in screen and history["date"] == "2026-12-28"
+    assert set(history["inputs"]) == {s["code"] for s in screen["stocks"]}
+    item = history["inputs"]["000010"]
+    assert set(item) == {"last_bar", "bars_count", "bars_from", "metrics", "extra"}
+    assert (item["last_bar"]["date"], item["last_bar"]["c"], item["bars_count"]) == ("20261228", 10_000, 300)
+    assert item["metrics"]["ma20"] and len(item["extra"]["trend"]) == 5 and "indexBars" not in item["extra"]
+    assert item["extra"]["finance"]["per"] == 12.34
+    # 무기한 보존의 근거: 종목당 12KB 이하면 500종목이어도 하루 6MB, 1년(약 245거래일) 1.5GB 이하다
+    size = len(saved.read_bytes()) - len(json.dumps(history["algorithms"], ensure_ascii=False).encode())
+    assert size / len(history["stocks"]) < 12_000
+
+
+def test_history_failure_does_not_stop_close_batch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def fail(*args: object) -> None:
+        raise OSError("디스크 오류")
+
+    monkeypatch.setattr(build_judge, "save_history", fail)
+    code, path = _run(monkeypatch, tmp_path, FakeNaver(STOCKS), AFTER_CLOSE, "--save-history")
+    assert code == 0 and len(_load(path)["stocks"]) == 3
+
+
+def test_intraday_and_deploy_runs_keep_closing_history(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """옵션 없는 재생성은 저장하지 않고, 옵션이 있어도 장중이면 저장하지 않는다. 마감 재실행만 교체한다."""
+    _, path = _run(monkeypatch, tmp_path, FakeNaver(STOCKS), AFTER_CLOSE, "--save-history")
+    saved = path.parent / "judge_history" / "2026-12-28.json"
+    before = saved.read_bytes()
+    one = FakeNaver(STOCKS[:1])
+    _run(monkeypatch, tmp_path, one, INTRADAY)
+    _run(monkeypatch, tmp_path, one, INTRADAY, "--save-history")
+    _run(monkeypatch, tmp_path, one, AFTER_CLOSE)
+    assert len(_load(path)["stocks"]) == 1
+    assert saved.read_bytes() == before
+    _run(monkeypatch, tmp_path, one, AFTER_CLOSE, "--save-history")
+    assert len(_load(saved)["stocks"]) == 1
+
+
+def test_screen_carries_hash_of_judged_plan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """화면 파일의 해시가 판정 후보·원장이 마감본에서 계산하는 값과 같고, 계획이 바뀌면 달라진다."""
+    _, path = _run(monkeypatch, tmp_path, FakeNaver(STOCKS), AFTER_CLOSE, "--save-history")
+    screen, history = _load(path), _load(path.parent / "judge_history" / "2026-12-28.json")
+    hashes = {s["code"]: s["input_hash"] for s in screen["stocks"]}
+    assert hashes["000010"] == next(r for r in new_records(history, "2026-12-28") if r["code"] == "000010")["input_hash"]
+    for stock in history["stocks"]:
+        assert hashes[stock["code"]] == (build_candidate(stock)["input_hash"] if stock["plan"] else None)
+
+    basic = {"stockName": "가나", "closePrice": "10,035", "marketStatus": "OPEN"}
+    _run(monkeypatch, tmp_path, FakeNaver(STOCKS[:1], basic=basic), INTRADAY)
+    assert _load(path)["stocks"][0]["input_hash"] != hashes["000010"]
+
+
+def test_next_day_intraday_quote_keeps_hash(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """다음 거래일 장중 배치가 현재가와 PER 을 바꿔도 계획이 같으면 후보·원장·화면의 해시가 같다."""
+    _, path = _run(monkeypatch, tmp_path, FakeNaver(STOCKS[:1]), AFTER_CLOSE, "--save-history")
+    history = _load(path.parent / "judge_history" / "2026-12-28.json")
+    [closing], [record] = history["stocks"], new_records(history, "2026-12-28")
+
+    today = {**chart_rows(1, "20261229")[0], "closePrice": 10_350, "highPrice": 10_400}
+    naver = FakeNaver(
+        STOCKS[:1], chart=[*chart_rows(300), today],
+        integration={"totalInfos": [{"code": "per", "value": "9.50배"}, {"code": "pbr", "value": "0.90배"}]},
+        basic={"stockName": "가나", "closePrice": "10,350", "marketStatus": "OPEN"},
+    )
+    _run(monkeypatch, tmp_path, naver, datetime(2026, 12, 29, 11, 0, tzinfo=AFTER_CLOSE.tzinfo))
+    [live] = _load(path)["stocks"]
+    assert (live["base_date"], live["price"], live["pct_change"]) == ("2026-12-28", 10_350, 3.5)
+    assert live["price"] != closing["price"] and live["matched"] != closing["matched"]
+    assert live["input_hash"] == record["input_hash"] == build_candidate(closing)["input_hash"]
+
+
+def test_stock_without_plan_has_no_hash(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def without_plan(*args: object) -> object:
+        return replace(compute(*args), plan=None, plan_reason="사유")
+
+    monkeypatch.setattr(build_judge, "compute", without_plan)
+    [stock] = _load(_run(monkeypatch, tmp_path, FakeNaver(STOCKS[:1]))[1])["stocks"]
+    assert (stock["plan"], stock["input_hash"]) == (None, None)
+
+
+@pytest.mark.parametrize(("ledger", "replaced"), [
+    ('{"last_run_date": "2026-12-24"}', True), ('{"last_run_date": "2026-12-28"}', False),
+    ('{"last_run_date": null}', False), ("{", False),
+], ids=["정산 전", "정산 뒤", "정산일 없음", "손상"])
+def test_settled_history_is_immutable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ledger: str, replaced: bool,
+) -> None:
+    """정산한 뒤 마감 배치를 다시 실행해도 판정 후보와 원장이 같은 계획을 본다."""
+    _, path = _run(monkeypatch, tmp_path, FakeNaver(STOCKS), AFTER_CLOSE, "--save-history")
+    saved = path.parent / "judge_history" / "2026-12-28.json"
+    before = saved.read_bytes()
+    (path.parent / "plan_ledger.json").write_text(ledger, encoding="utf-8")
+    code, _ = _run(monkeypatch, tmp_path, FakeNaver(STOCKS[:1]), AFTER_CLOSE, "--save-history")
+    assert code == 0 and len(_load(path)["stocks"]) == 1, "화면용 파일은 교체한다"
+    assert (saved.read_bytes() != before) is replaced
+
+
+def test_history_is_saved_when_missing_even_if_ledger_is_corrupt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "plan_ledger.json").write_text("{", encoding="utf-8")
+    _, path = _run(monkeypatch, tmp_path, FakeNaver(STOCKS), AFTER_CLOSE, "--save-history")
+    assert (path.parent / "judge_history" / "2026-12-28.json").exists()
+
+
+@pytest.mark.parametrize("day", [26, 25], ids=["토요일", "성탄절"])
+def test_history_is_not_saved_on_closed_days(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, day: int) -> None:
+    now = AFTER_CLOSE.replace(day=day)
+    code, path = _run(monkeypatch, tmp_path, FakeNaver(STOCKS), now, "--save-history")
+    assert code == 0 and path.exists()
+    assert not (path.parent / "judge_history").exists()
 
 
 def test_votes_always_sum_to_24() -> None:

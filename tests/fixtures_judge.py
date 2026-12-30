@@ -5,8 +5,10 @@ import json
 from functools import cache
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
-from core.judge import Bar, Computed, ExtraData, compute
+from core.judge import Bar, Computed, ExtraData, Plan, compute
+from core.judge.plan import PlanSplit
 
 FIXTURES = Path(__file__).parent / "fixtures" / "judge"
 
@@ -33,6 +35,21 @@ def run(name: str, cut: int) -> Computed:
     extra = ExtraData.from_dict(raw)
     extra.indexBars = None if index_rows is None else to_bars(index_rows)
     return compute(to_bars(case["bars"][:cut]), extra)
+
+
+@cache
+def run_with_original_plan(name: str, cut: int) -> Computed:
+    """계획만 원본 값으로 바꿔 계산한다.
+
+    매매 계획은 원본과 일부러 다르다(core/judge/plan.py 상단). 계획을 입력으로 쓰는 점수·판정단 투표가
+    여전히 원본과 같은 식인지는 원본 계획을 넣어 대조한다.
+    """
+    want = EXPECTED[name][str(cut)]["plan"]
+    plan = None if want is None else Plan(
+        **{**want, "splits": [PlanSplit(**s) for s in want["splits"]]}, tradeAllowed=True, blockReasons=[],
+    )
+    with patch("core.judge.engine.build_plan_with_reason", return_value=(plan, None)):
+        return run.__wrapped__(name, cut)
 
 
 def snapshots() -> list[dict[str, Any]]:

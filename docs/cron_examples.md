@@ -23,10 +23,11 @@ KOSPI 스윙 스캐너의 수집(collect) 및 전략 스캔(strategy scan)을 cr
   Job D (1,31 9-15): collect.py (1m 포함) → cli.py → signals.json + market_snapshot.json 전체 재빌드
 
 [장 마감 후]
-  Job H (16:10): build_judge.py → judge_screen.json
+  Job H (16:10): build_judge.py --save-history → judge_screen.json + judge_history/YYYY-MM-DD.json
   Job A: collect.py (1D 1W 1h) → cache 채우기
   Job B: cli.py --strategy all → signals.json
   Job P: paper_trade.py → paper_trading.json
+  Job L: plan_ledger.py → plan_ledger.json
 ```
 
 수집이 먼저 완료되어야 스캔이 최신 데이터를 사용합니다.
@@ -68,6 +69,7 @@ LOCK=/tmp/kospi-scanner.lock
 | H | 평일 16:10 | 판정 파일 생성 |
 | B | A 종료 직후 | 전체 전략 스캔 → signals.json |
 | P | H·B 성공 및 당일 판정 검증 후 | 8계좌 정산 → paper_trading.json |
+| L | P 성공 직후 | 스크리너 계획 가상 원장 정산 → plan_ledger.json ([규칙](plan-ledger.md)). 실패해도 P는 끝난 상태이며 다음 실행에서 빠진 날부터 이어서 정산. 로그는 plan_ledger.log |
 | C | 평일 09:00-14:58, 2분 주기 | 시그널 종목 현재가만 경량 패치 |
 | D | 평일 09:01-15:31, 30분 주기 | 1m 분봉 포함 전체 수집 + 전략 재스캔 |
 

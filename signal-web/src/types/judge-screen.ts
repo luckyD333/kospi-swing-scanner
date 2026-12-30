@@ -40,7 +40,12 @@ export interface ScreenStock {
   votes24: Votes;
   masters: Votes & { representative: string };
   plan_reason?: string | null;
-  plan: { entry: number; stop: number; target: number; rr: number; target_estimated: boolean } | null;
+  plan: {
+    entry: number; stop: number; target: number; rr: number; target_estimated: boolean;
+    // 이 필드들이 생기기 전 배치 결과에는 없다
+    rr_label?: string; trade_allowed?: boolean; block_reasons?: string[];
+  } | null;
+  input_hash?: string | null; // 계획이 없으면 null. 이 필드가 생기기 전 배치 결과에는 없다
   checklist: { label: string; ok: boolean | null }[];
   supports: Level[];
   resistances: Level[];

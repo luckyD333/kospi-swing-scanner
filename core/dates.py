@@ -63,6 +63,15 @@ def trading_days_since(signal_date: date, today: date | None = None) -> int:
     return max(0, len(sessions) - 1)  # signal_date 당일 제외
 
 
+def trading_sessions(start: date, end: date) -> list[date]:
+    """start~end(양끝 포함)의 거래일 목록 (XKRX 캘린더). start 가 end 보다 뒤면 빈 목록."""
+    import pandas as pd
+
+    if start > end:
+        return []
+    return [s.date() for s in _xkrx_calendar().sessions_in_range(pd.Timestamp(start), pd.Timestamp(end))]
+
+
 def is_same_trading_day(signal_date: date, today: date | None = None) -> bool:
     """signal_date 와 today 가 같은 거래일인지 (한국 공휴일 반영).
 

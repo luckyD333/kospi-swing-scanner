@@ -8,6 +8,8 @@ from .api.market import router as market_router
 from .api.muse_market import router as muse_market_router
 from .api.muse_results import router as muse_results_router
 from .api.paper_trading import router as paper_trading_router
+from .api.plan_judgments import router as plan_judgments_router
+from .api.plan_performance import router as plan_performance_router
 from .api.signals import router as signals_router
 
 app = FastAPI(title="Signal API", version="1.0.0")
@@ -23,6 +25,8 @@ app.add_middleware(
 app.include_router(signals_router, prefix="/api")
 app.include_router(market_router, prefix="/api")
 app.include_router(paper_trading_router, prefix="/api")
+app.include_router(plan_performance_router, prefix="/api")
+app.include_router(plan_judgments_router, prefix="/api")
 app.include_router(muse_results_router, prefix="/api")
 app.include_router(judge_screen_router, prefix="/api")
 app.include_router(muse_market_router, prefix="/api")

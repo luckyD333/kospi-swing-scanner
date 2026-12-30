@@ -1,6 +1,8 @@
-import { formatPrice } from '@/lib/judge';
+import { formatKST, formatPrice } from '@/lib/judge';
 import { readableText } from '@/lib/judge-screen';
+import { decisionLabels } from '@/lib/plan-judgments';
 import type { ScreenStock } from '@/types/judge-screen';
+import type { PlanJudgment } from '@/types/plan-judgments';
 import styles from './screen.module.css';
 
 type Labels = Map<string, string>;
@@ -20,7 +22,9 @@ function ConditionTags({ ids, labels }: { ids: string[]; labels: Labels }) {
 }
 
 // 스크리너 표의 펼친 행과 종목 상세가 함께 쓰는 판정 근거
-export default function StockReport({ stock: s, labels }: { stock: ScreenStock; labels: Labels }) {
+export default function StockReport({ stock: s, labels, judgment }: {
+  stock: ScreenStock; labels: Labels; judgment?: PlanJudgment;
+}) {
   const missingDisclosure = s.missing_inputs.includes('disclosure');
   return (
     <div className={styles.report}>
@@ -30,6 +34,18 @@ export default function StockReport({ stock: s, labels }: { stock: ScreenStock; 
           : s.stage === 1 ? '대기 단계에서 진입 조건 미충족'
           : '진입 구간 또는 손절가 산정 조건 미충족'
       )}</p>}
+      {s.plan?.trade_allowed === false && <p className={styles.warn}>
+        <strong>매매 차단</strong> · 계획은 참고용입니다 — {s.plan.block_reasons?.join(' · ')}
+      </p>}
+      {s.plan?.trade_allowed && <p>매매 허용 · 손익비 평가 {s.plan.rr_label}</p>}
+      {s.plan?.target_estimated && <p>목표가는 위쪽 저항이 없어 위험 폭의 2배로 추정한 값이며, 손익비도 추정입니다.</p>}
+      {judgment && <section aria-label="LLM 판정">
+        <p><strong>LLM 판정 · {decisionLabels[judgment.decision]}</strong> — {judgment.reason}</p>
+        <p className={styles.meta}>
+          shadow 기록으로 주문과 매매 허용 여부에 반영하지 않습니다 · {s.base_date} 마감 계획 기준 ·{' '}
+          {formatKST(judgment.judged_at)} · {judgment.model} · {judgment.prompt_version}
+        </p>
+      </section>}
       <div className={styles.grid}>
         <div>
           <h3>체크리스트</h3>

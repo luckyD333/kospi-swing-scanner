@@ -1,21 +1,22 @@
 import JudgeRefresh from '@/components/JudgeRefresh';
 import MenuRow from '@/components/MenuRow';
 import fetchMarketNav from '@/components/MarketNav';
-import { fetchJudgeScreen, fetchMuseResults } from '@/lib/api';
+import { fetchJudgeScreen, fetchMuseResults, fetchPlanJudgments } from '@/lib/api';
 import JudgeScreen from './JudgeScreen';
 
 export default async function ScreenPage() {
-  const [data, nav, muse] = await Promise.all([
+  const [data, nav, muse, judgments] = await Promise.all([
     fetchJudgeScreen().catch(() => null),
     fetchMarketNav(),
     fetchMuseResults().catch(() => null),
+    fetchPlanJudgments().catch(() => null),
   ]);
   return (
     <>
       <JudgeRefresh />
       {nav}
       <MenuRow current="/screen" />
-      <JudgeScreen data={data} museAt={muse?.latest?.generated_at} now={Date.now()} />
+      <JudgeScreen data={data} museAt={muse?.latest?.generated_at} judgments={judgments} now={Date.now()} />
     </>
   );
 }

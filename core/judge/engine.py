@@ -79,8 +79,8 @@ def compute(bars: Iterable[Bar | Mapping[str, Any]], extra: ExtraData | Mapping[
     conditions = evaluate_conditions(ctx)
     levels = volume_levels(ctx.bars, ctx.close)
     signal = build_signal(ctx, conditions)
-    plan, plan_reason = build_plan_with_reason(ctx, signal, levels)
     exclusions, unknown_exclusions = build_exclusions(ctx, conditions)
+    plan, plan_reason = build_plan_with_reason(ctx, signal, levels, exclusions)
     screen, core_parts = evaluate_screen(ctx, conditions)
     return Computed(
         ctx=ctx,

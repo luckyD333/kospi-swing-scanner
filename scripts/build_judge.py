@@ -5,6 +5,10 @@
 
 일부 종목이 실패하면 failed 에 남기고 계속한다. 순위 조회가 전부 실패했거나 판정된 종목이
 하나도 없으면 기존 파일을 그대로 두고 종료 코드 1 을 돌려준다. 출력 스키마: docs/judge-screen-api.md
+
+--save-history 는 마감 배치(deploy/close.sh)만 쓴다. 거래일 15:30 이후의 결과에 판정 입력을 붙여
+data/judge_history/YYYY-MM-DD.json 에 남긴다. 장중·배포 재생성은 이 옵션이 없어 마감본을 건드리지 않는다.
+보존 정책: docs/plan-ledger.md
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from core.dates import is_same_trading_day
 from core.judge import (
     ALL_SCREEN_DEFS,
     CONDITIONS50,
@@ -37,6 +42,7 @@ from core.judge import (
 )
 from core.judge_data.client import MAX_CONCURRENCY, NaverJudgeClient
 from core.judge_data.collect import (
+    MARKET_CLOSE,
     CollectError,
     RawCache,
     StockInput,
@@ -53,6 +59,7 @@ from core.judge_data.universe import (
     UniverseEntry,
     fetch_universe,
 )
+from core.plan_judgments import build_candidate
 
 logger = logging.getLogger(__name__)
 
@@ -87,11 +94,27 @@ def _pct_change(item: StockInput, comp: Computed) -> float | None:
     return (item.current_price / base - 1) * 100
 
 
-def build_stock(entry: UniverseEntry, item: StockInput) -> dict[str, Any]:
+def history_inputs(item: StockInput, comp: Computed) -> dict[str, Any]:
+    """나중에 다시 받을 수 없는 판정 입력. 일봉 전체는 .cache 에 있으므로 마지막 봉과 구간만 남긴다."""
+    bars, extra = comp.ctx.bars, asdict(item.extra)
+    extra.pop("indexBars")  # 종목마다 같은 지수 봉이라 넣지 않는다. 지수 대비 강도는 metrics 에 있다
+    return {
+        "last_bar": asdict(bars[-1]),
+        "bars_count": len(bars),
+        "bars_from": bars[0].date,
+        "metrics": asdict(comp.metrics),
+        "extra": extra,
+    }
+
+
+def build_stock(entry: UniverseEntry, item: StockInput, inputs: dict[str, Any] | None = None) -> dict[str, Any]:
+    """종목 결과. inputs 를 주면 이 종목의 판정 입력을 코드별로 담는다."""
     comp = compute(item.bars, item.extra)
+    if inputs is not None:
+        inputs[entry.code] = history_inputs(item, comp)
     judges = build_judges(comp)
     pct, plan, signal = _pct_change(item, comp), comp.plan, comp.signal
-    return {
+    stock = {
         "code": entry.code,
         "name": item.name or entry.name,
         "market": item.market,
@@ -112,7 +135,8 @@ def build_stock(entry: UniverseEntry, item: StockInput) -> dict[str, Any]:
         "plan_reason": comp.plan_reason,
         "plan": None if plan is None else {
             "entry": plan.entry, "stop": plan.stop, "target": plan.target1, "rr": plan.rr,
-            "target_estimated": plan.estimatedTarget,
+            "rr_label": plan.rrLabel, "target_estimated": plan.estimatedTarget,
+            "trade_allowed": plan.tradeAllowed, "block_reasons": plan.blockReasons,
         },
         "checklist": [asdict(c) for c in comp.score.checklist],
         "supports": [asdict(x) for x in comp.levels.supports],
@@ -131,6 +155,8 @@ def build_stock(entry: UniverseEntry, item: StockInput) -> dict[str, Any]:
         "bars_source": item.bars_source,
         "missing_inputs": item.missing,
     }
+    # 화면이 LLM 판정과 같은 계획인지 비교하는 키. 판정 후보와 원장이 마감본에서 계산하는 값과 같다
+    return {**stock, "input_hash": None if plan is None else build_candidate(stock)["input_hash"]}
 
 
 def build_algorithms(stocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -167,8 +193,9 @@ def build_payload(
     cache_root: Path,
     now: datetime,
     workers: int = MAX_CONCURRENCY,
+    inputs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """종목 하나는 요청을 차례로 보내므로 worker 수가 곧 동시 요청 수다."""
+    """종목 하나는 요청을 차례로 보내므로 worker 수가 곧 동시 요청 수다. inputs 는 build_stock 참고."""
     with ThreadPoolExecutor(max_workers=workers) as executor:
         universe = fetch_universe(client, executor)
         if universe is None:
@@ -189,7 +216,8 @@ def build_payload(
         def judge(entry: UniverseEntry) -> dict[str, Any] | str:
             """종목 결과 또는 실패 사유."""
             try:
-                stock = build_stock(entry, collect_stock(client, cache, cache_root, index_bars, entry.code, now))
+                item = collect_stock(client, cache, cache_root, index_bars, entry.code, now)
+                stock = build_stock(entry, item, inputs)
                 json.dumps(stock, allow_nan=False)  # 비정상 수치가 전체 저장을 막지 않게 종목 단위로 거른다
                 return stock
             except CollectError as exc:
@@ -217,21 +245,61 @@ def build_payload(
     }
 
 
+def _is_settled(data_dir: Path, day: str) -> bool:
+    """계획 원장이 그날 마감본을 이미 읽었는지. 원장을 읽을 수 없으면 읽은 것으로 보고 마감본을 지킨다."""
+    try:
+        return json.loads((data_dir / "plan_ledger.json").read_text(encoding="utf-8"))["last_run_date"] >= day
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logger.warning("계획 원장을 읽을 수 없어 이미 정산한 것으로 봄: %s", exc)
+        return True
+
+
+def save_history(data_dir: Path, payload: dict[str, Any], inputs: dict[str, Any], now: datetime) -> Path | None:
+    """마감본을 날짜별로 남긴다. 휴장일과 15:30 전에는 저장하지 않고 None.
+
+    같은 날 마감 배치를 다시 실행하면 원장이 정산하기 전까지만 복구한 결과로 교체한다. 정산한 마감본은 그대로 두고
+    None 을 돌려준다. LLM 판정 후보와 원장이 같은 계획(input_hash)을 보게 하기 위해서다.
+    다른 날짜의 파일은 건드리지 않고 오래된 파일도 지우지 않는다.
+    """
+    day = now.date()
+    if not is_same_trading_day(day, day) or now.time() < MARKET_CLOSE:
+        logger.warning("거래일 마감 뒤가 아니라 판정 이력을 저장하지 않음 (%s)", now.isoformat(timespec="minutes"))
+        return None
+    path = data_dir / "judge_history" / f"{day.isoformat()}.json"
+    if path.exists() and _is_settled(data_dir, day.isoformat()):
+        logger.warning("계획 원장이 이미 정산한 마감본이라 교체하지 않음: %s", path)
+        return None
+    judged = {s["code"] for s in payload["stocks"]}
+    write_json_atomic(path, {
+        **payload, "date": day.isoformat(), "inputs": {c: v for c, v in inputs.items() if c in judged},
+    })
+    logger.info("판정 이력 저장: %s", path)
+    return path
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="판정단 스크리너 배치")
     parser.add_argument("--data-dir", type=Path, default=Path("data"), help="judge_screen.json 과 judge_cache/ 위치")
     parser.add_argument("--cache-root", type=Path, default=Path(".cache"), help="Job A 의 parquet 캐시 위치")
     parser.add_argument("--max-seconds", type=float, default=600.0, help="네이버 수집 전체 제한 시간(초)")
+    parser.add_argument(
+        "--save-history", action="store_true", help="마감 배치 전용: judge_history/YYYY-MM-DD.json 에도 저장",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     started, output = time.monotonic(), args.data_dir / "judge_screen.json"
+    now = datetime.now(KST)
+    inputs: dict[str, Any] | None = {} if args.save_history else None
     try:
         payload = build_payload(
             NaverJudgeClient(args.max_seconds),
             RawCache(args.data_dir / "judge_cache"),
             args.cache_root,
-            datetime.now(KST),
+            now,
+            inputs=inputs,
         )
     except BuildError as exc:
         logger.error("%s. 기존 파일을 유지합니다.", exc)
@@ -244,6 +312,12 @@ def main(argv: list[str] | None = None) -> int:
         sum(1 for s in payload["stocks"] if s["bars_source"] == "cache"),
         time.monotonic() - started,
     )
+    if inputs is not None:
+        try:
+            save_history(args.data_dir, payload, inputs, now)
+        except (OSError, ValueError) as exc:
+            # 판정 자체는 끝났으므로 뒤의 수집·신호·계좌 정산은 진행한다. 이력이 없으면 plan_ledger.py 가 실패로 알린다
+            logger.error("판정 이력 저장 실패: %s", exc)
     return 0
 
 

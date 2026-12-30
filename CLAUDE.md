@@ -51,6 +51,10 @@ python cli.py --market ALL --strategy all --cache-root .cache --output-dir data 
 # Job P: 마감 신호 성공 직후 하루 한 번 8계좌 정산 (/api/performance → /performance)
 python scripts/paper_trade.py --data-dir data --cache-root .cache
 
+# Job L: 스크리너 계획 가상 원장 정산 (/api/plan-performance → /performance). 입력은 마감 배치가
+# build_judge.py --save-history 로 남긴 data/judge_history/YYYY-MM-DD.json. 규칙: docs/plan-ledger.md
+python scripts/plan_ledger.py --data-dir data --cache-root .cache
+
 # 단일 전략 + 결과 파일 저장
 python cli.py --strategy strategy_one_d_v2 --market KOSPI \
   --output-dir scan_results --format json --cache-root .cache
@@ -89,6 +93,7 @@ ETF 는 판정 목록과 별도로 더한다: `collect.py` 가 커버드콜·ETN
 - [Backtest engine](./backtest_engine/README.md) — 엔진 모듈 사용법
 - [Cron 자동화](./docs/cron_examples.md) — 수집/전략 schedule job 운영 예시
 - [VM 배포 가이드](./docs/deploy.md) — DigitalOcean Droplet + signal-api/web + nginx + 로컬 dev 모드
+- [LLM shadow 판정 API](./docs/plan-judgments-api.md) — Muse 가 마감 계획을 승인·축소·거부로 판정해 전송 (주문 미반영, 원장과 신호일+종목+input_hash 로 조인)
 - [Detailed README](./README.md) — CLI 옵션, 환경변수, 트러블슈팅
 - [Trading system audit](./docs/audit/trading_system_audit.md) — 거래 시스템 감사 (CONDITIONAL PASS, High/Medium 이슈 + F1~F6 민감도)
 

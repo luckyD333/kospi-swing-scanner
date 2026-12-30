@@ -30,9 +30,11 @@ interface Options {
   candidate?: boolean;
   fail?: string[];
   discussion?: DiscussionTurn[];
+  judged?: boolean;
+  judgedHash?: string;
 }
 
-function mockData({ signal, expired, second, staleScan, ai, score, candidate, fail = [], discussion }: Options) {
+function mockData({ signal, expired, second, staleScan, ai, score, candidate, fail = [], discussion, judged, judgedHash }: Options) {
   const additional = second ? [{ ticker: code, strategy: { ...strategy, id: 'strategy_two' },
     trade_plan: { ...trade_plan, entry: 3333 }, ranking: { rank: 2 } }] : [];
   const freshness = { bars_since_trigger: 3, price_drift_pct: 0, plan_expired: !!expired };
@@ -51,6 +53,12 @@ function mockData({ signal, expired, second, staleScan, ai, score, candidate, fa
     });
     if (key === 'muse-results') return Response.json({
       status: 'ok', latest: { generated_at: '2026-12-28T14:30:00+09:00', picks: ai ? [pick] : [], discussion }, history: [],
+    });
+    if (key === 'plan-judgments') return Response.json({
+      status: 'ok', shadow: true, date: example.stocks[0].base_date, dates: [], judgments: judged ? [{
+        code, decision: 'reject', reason: '저항이 가까움', judged_at: '2026-12-28T16:50:00+09:00',
+        model: 'test-model', prompt_version: 'plan-v1', input_hash: judgedHash ?? example.stocks[0].input_hash, received_at: '',
+      }] : [],
     });
     return Response.json({ ...example, stocks: score === undefined ? [] : [{
       ...example.stocks[0], score,
@@ -155,6 +163,15 @@ it('상세의 회의 내용에도 저장된 논의와 최종 결론을 표시한
     { speaker: '의장', role: '의장', code, stance: 'final', text: '돌파를 근거로 선정' },
   ] });
   expect(host.querySelector('#source-ai dialog')!.textContent).toMatch(/회의 내용.*수급 개선.*최종 결론.*돌파를 근거로 선정/);
+});
+
+it('상세의 스크리너 구역에 LLM 판정을 표시하고, 판정이 없거나 조회에 실패하면 생략한다', async () => {
+  const { host } = await render({ score: 75, judged: true });
+  expect(host.querySelector('#source-screen')!.textContent).toMatch(/LLM 판정 · 거부 — 저항이 가까움.*주문과 매매 허용 여부에 반영하지 않습니다/);
+  expect((await render({ score: 75 })).text).not.toContain('LLM 판정');
+  expect((await render({ score: 75, judged: true, fail: ['plan-judgments'] })).text).not.toContain('LLM 판정');
+  const other = await render({ score: 75, judged: true, judgedHash: '1'.repeat(64) });
+  expect(other.text, '다른 계획을 보고 한 판정').not.toContain('LLM 판정');
 });
 
 it('일부 조회가 실패해도 남은 출처를 표시하고 실패를 알린다', async () => {

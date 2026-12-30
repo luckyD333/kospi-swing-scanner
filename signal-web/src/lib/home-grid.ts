@@ -45,6 +45,8 @@ export type GridCard = Omit<CardProps, 'entry' | 'stop' | 'signalStatus'> & {
   stage?: string | null;
   excluded?: boolean;
   targetEstimated?: boolean;
+  // 스크리너 계획이 참고용인지. 다른 출처의 카드에는 붙이지 않는다.
+  tradeBlocked?: boolean;
 };
 
 type Muse = NonNullable<ReturnType<typeof homeMuse>>;
@@ -62,6 +64,7 @@ function standaloneCard(item: Muse['picks'][number] | Screen['stocks'][number], 
     direction: directionOf(item.pct_change),
     entry: plan?.entry ?? null, stop: plan?.stop ?? null, target1: plan?.target ?? null,
     targetEstimated: !ai && item.plan?.target_estimated,
+    tradeBlocked: !ai && item.plan?.trade_allowed === false,
     strategyId: ai ? 'muse' : 'screen', strategyLabel: ai ? 'AI 추천' : item.verdict || stage || '—',
     stage, score: item.score ?? null, rank: ai ? item.rank : null,
     signalStatus: null, signalComponents: [], timeframe: '—', generatedAtDisplay: '—',

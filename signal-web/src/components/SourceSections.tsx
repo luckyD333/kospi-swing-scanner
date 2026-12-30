@@ -6,6 +6,7 @@ import { conditionName, isBatchStale } from '@/lib/judge-screen';
 import { expandTerms } from '@/lib/labels';
 import type { ScreenData, ScreenStock } from '@/types/judge-screen';
 import type { DiscussionTurn, MusePick } from '@/types/muse-results';
+import type { PlanJudgment } from '@/types/plan-judgments';
 import DetailSection, { StatGrid } from './DetailSection';
 import { PickReport } from './JudgeList';
 import { notice } from './judgeNotice';
@@ -57,8 +58,8 @@ export function AiSection({ pick, discussion, generatedAt, now }: {
   );
 }
 
-export function ScreenSection({ stock, candidate, data, now }: {
-  stock: ScreenStock; candidate?: StagedCandidate; data: ScreenData; now: number;
+export function ScreenSection({ stock, candidate, data, now, judgment }: {
+  stock: ScreenStock; candidate?: StagedCandidate; data: ScreenData; now: number; judgment?: PlanJudgment;
 }) {
   const labels = new Map(data.algorithms.map(a => [a.id, conditionName(a)]));
   const selected = (stock.score ?? 0) >= SCREEN_MIN_SCORE;
@@ -84,7 +85,7 @@ export function ScreenSection({ stock, candidate, data, now }: {
             {candidate.remaining.length > 0 && ` · 남은 조건: ${candidate.remaining.map(expandTerms).join(' · ')}`}
           </p>
         )}
-        <StockReport stock={stock} labels={labels} />
+        <StockReport stock={stock} labels={labels} judgment={judgment} />
       </div>
     </DetailSection>
   );

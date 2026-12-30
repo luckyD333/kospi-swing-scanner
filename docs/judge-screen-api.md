@@ -90,6 +90,7 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
 | `votes24` | object | 판정단 24명 집계: `buy`, `neutral`, `sell`, `hold`. 합은 항상 24 |
 | `masters` | object | 거장 12명(8~19번) 집계: `buy`, `neutral`, `sell`, `hold`(합 12)와 `representative` |
 | `plan` | object \| null | 매매 계획. 진입 자리가 없으면 `null` |
+| `input_hash` | string \| null | 계획 값(가격·허용 여부·차단 사유·점수·단계 등)의 SHA-256. 현재가와 등락률은 넣지 않는다. [plan-candidates의 `input_hash`](./plan-judgments-api.md#input_hash)와 같은 방법으로 계산하며, 화면이 LLM 판정과 같은 계획인지 비교할 때 쓴다. 계획이 없으면 `null`. 이 필드가 생기기 전 파일에는 없다 |
 | `checklist` | array | `{label, ok}` 3개. `ok`는 bool \| null |
 | `supports`, `resistances` | array | `{price, strength}` 최대 3개씩, 현재 판정 종가에 가까운 순. `strength`는 최근 120봉 거래량 중 비중(%) |
 | `breakout_line` | number \| null | 돌파선. 최근 약 30거래일 안에서 종가가 직전 20일 최고가를 넘은 가장 최근 봉을 찾아, 그때의 20일 최고가를 쓴다. `R3` 청산(돌파선 97% 이탈 시 손절)의 기준이며 `R3` 충족 여부와 무관하게 채운다 |
@@ -110,7 +111,12 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
 |---|---|---|
 | `entry`, `stop`, `target` | int | 진입가, 손절가, 1차 목표가. 호가 단위로 내림 |
 | `rr` | number | 손익비, 소수 둘째 자리 |
-| `target_estimated` | bool | `true`면 위쪽 저항이 없어 위험 폭의 2배로 추정한 목표가 |
+| `rr_label` | string | `우수`(2 이상) \| `가능`(1.5 이상) \| `부족, 물량 축소 또는 대기`(1 이상) \| `진입 금지`(1 미만) \| `추정 목표(저항 없음, 2R 가정)` |
+| `target_estimated` | bool | `true`면 위쪽 저항이 없어 위험 폭의 2배로 추정한 목표가. 이때 손익비도 추정이라 `우수`를 붙이지 않는다 |
+| `trade_allowed` | bool | `false`면 계획은 참고용이고 매매는 막는다 |
+| `block_reasons` | string[] | 차단 사유 전부. 허용이면 `[]` |
+
+`target`은 진입가보다 높은 가장 가까운 저항이다. `rr_label`, `trade_allowed`, `block_reasons`는 이 필드가 생기기 전 파일에는 없다. 차단 조건과 원장 규칙은 [plan-ledger.md](./plan-ledger.md)에 있다. LLM이 계획을 판정할 때는 이 응답 대신 [plan-candidates](./plan-judgments-api.md)를 쓴다.
 
 #### judges 항목
 
@@ -171,7 +177,10 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
       "core_parts": {"R4": [{"label": "3음봉 후 첫 양봉", "ok": false}]},
       "votes24": {"buy": 8, "neutral": 9, "sell": 5, "hold": 2},
       "masters": {"buy": 4, "neutral": 5, "sell": 3, "hold": 0, "representative": "의견 갈림"},
-      "plan": {"entry": 10000, "stop": 9700, "target": 10600, "rr": 2.0, "target_estimated": true},
+      "plan": {"entry": 10000, "stop": 9700, "target": 10600, "rr": 2.0, "rr_label": "추정 목표(저항 없음, 2R 가정)",
+               "target_estimated": true, "trade_allowed": false,
+               "block_reasons": ["매집 단계: 수렴 또는 돌파로 바뀌기 전까지 계획은 참고용"]},
+      "input_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "checklist": [{"label": "기준 장대양봉 (+10%↑·최근 18거래일)", "ok": false}],
       "supports": [{"price": 9720, "strength": 22}], "resistances": [],
       "breakout_line": 9850,
@@ -244,6 +253,7 @@ python scripts/build_judge.py --data-dir data --cache-root .cache
 | `--data-dir` | `data` | `judge_screen.json`과 `judge_cache/`를 둘 디렉터리. signal-api의 `SIGNAL_API_DATA_DIR`과 같아야 한다 |
 | `--cache-root` | `.cache` | Job A가 만든 parquet 캐시 위치 |
 | `--max-seconds` | `600` | 네이버 수집 전체 제한 시간(초). 넘으면 새 요청을 보내지 않는다 |
+| `--save-history` | 꺼짐 | 마감 배치 전용. 거래일 15:30 이후면 `judge_history/YYYY-MM-DD.json`에도 저장한다. [보존 정책](./plan-ledger.md#1-마감본-보존-정책) |
 
 | 종료 코드 | 상황 | `judge_screen.json` |
 |---|---|---|

@@ -184,6 +184,17 @@ it('스크리너 목표가에만 추정 표시를 붙이고 두 출처의 현재
   expect(rows[10]).toContain('>10,000<');
 });
 
+it('매매가 차단된 스크리너 계획에만 차단 배지를 붙인다', () => {
+  const plan = { ...example.stocks[0].plan, block_reasons: [] };
+  const screen = homeScreen({ ...example, stocks: [
+    { ...stock('차단', 90), plan: { ...plan, trade_allowed: false } }, { ...stock('허용', 80), plan: { ...plan, trade_allowed: true } },
+    stock('이전', 75),
+  ] } as unknown as JudgeScreenResponse);
+  const rows = renderToStaticMarkup(<CatalogClient cards={[]} screen={screen} marketIndices={{}} generatedAtDisplay="" />)
+    .split('class="ticker-card"').slice(1);
+  expect(rows.map(row => row.includes('매매 차단'))).toEqual([true, false, false]);
+});
+
 it.each([null, 42, 82])('중복 카드는 AI 점수 %s에 스크리너 점수를 섞지 않고 대표 출처와 시각을 밝힌다', async score => {
   mockData('', false, true, score);
   const row = renderToStaticMarkup(await Page()).split('class="ticker-card"')[1];

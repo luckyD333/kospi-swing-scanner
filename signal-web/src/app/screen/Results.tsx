@@ -3,8 +3,10 @@ import Link from 'next/link';
 import { formatChange, formatPrice } from '@/lib/judge';
 import { compareStocks, type SortKey } from '@/lib/judge-screen';
 import { marketLabel } from '@/lib/labels';
+import { decisionLabels, judgmentFor } from '@/lib/plan-judgments';
 import { ts } from '@/lib/typography';
 import type { ScreenStock, Votes } from '@/types/judge-screen';
+import type { PlanJudgment, PlanJudgmentsResponse } from '@/types/plan-judgments';
 import StockReport from './StockReport';
 import styles from './screen.module.css';
 
@@ -14,8 +16,8 @@ function summary(v: Votes) {
   return <>매수 {v.buy} · 중립 {v.neutral}<br />매도 {v.sell} · 유보 {v.hold}</>;
 }
 
-export function StockRow({ stock: s, ids, labels, expanded, toggle }: Tags & {
-  stock: ScreenStock; expanded: boolean; toggle: () => void;
+export function StockRow({ stock: s, ids, labels, expanded, toggle, judgment }: Tags & {
+  stock: ScreenStock; expanded: boolean; toggle: () => void; judgment?: PlanJudgment;
 }) {
   const change = s.pct_change ?? 0;
   // 표에는 선택한 조건부터 3개만 보여 주고 전체 이름은 펼친 상세에 둔다.
@@ -48,19 +50,24 @@ export function StockRow({ stock: s, ids, labels, expanded, toggle }: Tags & {
           <p>진입 {formatPrice(s.plan.entry)}</p>
           <p style={{ color: 'var(--quality-bad)' }}>손절 {formatPrice(s.plan.stop)}</p>
           <p style={{ color: 'var(--quality-good)' }}>목표 {formatPrice(s.plan.target)}{s.plan.target_estimated && ' (추정)'}</p>
-          <p>손익비 {s.plan.rr}</p>
+          <p>손익비 {s.plan.rr}{s.plan.target_estimated && ' (추정)'}</p>
+          {s.plan.trade_allowed === false && <p className={styles.warn}><strong>매매 차단</strong> · 참고용</p>}
+          {s.plan.trade_allowed && <p>매매 허용</p>}
+          {judgment && <p className={styles.meta}>LLM {decisionLabels[judgment.decision]} · 주문 미반영</p>}
         </> : '-'}</td>
       </tr>
       {expanded && <tr><td colSpan={10}>
         <section className={styles.detail} aria-label={s.name + ' 상세'}>
-          <StockReport stock={s} labels={labels} />
+          <StockReport stock={s} labels={labels} judgment={judgment} />
         </section>
       </td></tr>}
     </>
   );
 }
 
-export default function Results({ stocks, ids, labels, unknownCount }: Tags & { stocks: ScreenStock[]; unknownCount: number }) {
+export default function Results({ stocks, ids, labels, unknownCount, judgments }: Tags & {
+  stocks: ScreenStock[]; unknownCount: number; judgments?: PlanJudgmentsResponse | null;
+}) {
   const [open, setOpen] = useState<string | null>(null);
   const [atEnd, setAtEnd] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'score', desc: true });
@@ -103,6 +110,7 @@ export default function Results({ stocks, ids, labels, unknownCount }: Tags & { 
               <tbody>
                 {[...stocks].sort(compareStocks(sort.key, sort.desc)).map(s =>
                   <StockRow key={s.code} stock={s} ids={ids} labels={labels} expanded={open === s.code}
+                    judgment={judgmentFor(judgments, s)}
                     toggle={() => setOpen(open === s.code ? null : s.code)} />)}
               </tbody>
             </table>

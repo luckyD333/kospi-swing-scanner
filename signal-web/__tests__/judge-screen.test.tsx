@@ -4,7 +4,9 @@ import { useSearchParams } from 'next/navigation';
 import JudgeScreen from '@/app/screen/JudgeScreen';
 import { StockRow } from '@/app/screen/Results';
 import { compareStocks, conditionName, isBatchStale, matches, parseSelection, serializeSelection, readableText } from '@/lib/judge-screen';
+import { judgmentFor } from '@/lib/plan-judgments';
 import type { Algorithm, ScreenData } from '@/types/judge-screen';
+import type { PlanJudgment, PlanJudgmentsResponse } from '@/types/plan-judgments';
 import example from './fixtures/judge-screen.json';
 
 vi.mock('next/navigation', () => ({ useSearchParams: vi.fn(() => new URLSearchParams()) }));
@@ -193,6 +195,62 @@ it('조건식과 거장·판정단의 갱신 시각을 각각 표시한다', () 
   const html = renderToStaticMarkup(<JudgeScreen data={data} now={now} museAt="2026-12-28T08:15:00Z" />);
   expect(html).toMatch(/조건식 .*16:45.*갱신 · 거장·판정단 .*17:15.*갱신/);
   expect(renderToStaticMarkup(<JudgeScreen data={data} now={now} />)).toContain('거장·판정단 아직 없음');
+});
+
+it('매매 허용 여부와 차단 사유를 표시하고 필드가 없는 이전 배치에는 아무 표시도 하지 않는다', () => {
+  const row = (plan: Partial<NonNullable<typeof stock.plan>>) => renderToStaticMarkup(<table><tbody>
+    <StockRow ids={[]} labels={new Map()} stock={{ ...stock, plan: { ...stock.plan!, ...plan } }} expanded toggle={() => {}} />
+  </tbody></table>);
+  const blocked = row({ trade_allowed: false, block_reasons: ['제외 조건: 우선주', '손익비 1 미만'] });
+  expect(blocked).toContain('매매 차단');
+  expect(blocked).toContain('제외 조건: 우선주 · 손익비 1 미만');
+  expect(blocked).not.toContain('매매 허용');
+  const allowed = row({ trade_allowed: true, block_reasons: [], rr_label: '추정 목표(저항 없음, 2R 가정)' });
+  expect(allowed).toContain('매매 허용 · 손익비 평가 추정 목표');
+  expect(allowed).toContain('손익비 2 (추정)');
+  expect(allowed).not.toContain('매매 차단');
+  expect(row({})).not.toMatch(/매매 (허용|차단)/);
+});
+
+describe('LLM shadow 판정', () => {
+  const judgment: PlanJudgment = {
+    code: stock.code, decision: 'reduce', reason: '저항이 가까워 비중 축소', judged_at: '2026-12-28T16:50:00+09:00',
+    model: 'test-model', prompt_version: 'plan-v1', input_hash: '0'.repeat(64), received_at: '2026-12-28T16:51:00+09:00',
+  };
+  const response: PlanJudgmentsResponse = {
+    status: 'ok', shadow: true, date: stock.base_date, dates: [stock.base_date], judgments: [judgment],
+  };
+
+  it('판정과 근거를 주문 미반영 문구와 함께 표시하고 판정이 없으면 표시하지 않는다', () => {
+    const row = (value?: PlanJudgment) => renderToStaticMarkup(<table><tbody><StockRow ids={[]} labels={new Map()}
+      stock={stock} judgment={value} expanded toggle={() => {}} /></tbody></table>);
+    const html = row(judgment);
+    expect(html).toContain('LLM 축소 · 주문 미반영');
+    expect(html).toContain('LLM 판정 · 축소</strong> — 저항이 가까워 비중 축소');
+    expect(html).toMatch(/shadow 기록으로 주문과 매매 허용 여부에 반영하지 않습니다.*16:50 KST.*test-model.*plan-v1/);
+    expect(row()).not.toContain('LLM');
+  });
+
+  it('기준일이 같고 계획이 있는 종목에만 붙인다', () => {
+    expect(judgmentFor(response, stock)).toBe(judgment);
+    expect(judgmentFor(response, { ...stock, base_date: '2026-12-29' })).toBeUndefined();
+    expect(judgmentFor(response, { ...stock, plan: null })).toBeUndefined();
+    expect(judgmentFor(response, { ...stock, code: '000002' })).toBeUndefined();
+    expect(judgmentFor(null, stock)).toBeUndefined();
+  });
+
+  it('날짜와 종목이 같아도 input_hash 가 다르거나 없으면 붙이지 않는다', () => {
+    expect(judgmentFor(response, { ...stock, input_hash: '1'.repeat(64) })).toBeUndefined();
+    expect(judgmentFor(response, { ...stock, input_hash: null })).toBeUndefined();
+    expect(judgmentFor(response, { ...stock, input_hash: undefined })).toBeUndefined();
+    const changed = { ...data, stocks: [{ ...stock, input_hash: '1'.repeat(64) }] };
+    expect(renderToStaticMarkup(<JudgeScreen data={changed} now={0} judgments={response} />)).not.toContain('LLM 축소');
+  });
+
+  it('스크리너 목록까지 전달한다', () => {
+    const html = renderToStaticMarkup(<JudgeScreen data={data} now={0} judgments={response} />);
+    expect(html).toContain('LLM 축소 · 주문 미반영');
+  });
 });
 
 it('펼친 행에 계획 미생성 사유를 표시하고 이전 배치도 지원한다', () => {
