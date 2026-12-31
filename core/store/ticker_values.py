@@ -42,6 +42,10 @@ class TickerValues:
     def expired(self, now: datetime) -> bool:
         return now >= self.expires_at
 
+    def prices_valid(self, now: datetime) -> bool:
+        """통과했고, 만료되지 않았고, 세 가격이 모두 있는지."""
+        return self.passed and not self.expired(now) and None not in self.prices
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Recommendation:
@@ -84,7 +88,7 @@ def view(version: int, values: TickerValues | None, now: datetime) -> dict[str, 
         "judged_at": values.judged_at.isoformat(),
         "expires_at": values.expires_at.isoformat(),
         "expired": expired,
-        "prices_valid": values.passed and not expired and None not in values.prices,
+        "prices_valid": values.prices_valid(now),
     }
     return {**result, **dict.fromkeys(PRICES)} if expired else result
 
@@ -212,6 +216,18 @@ def read_values(
     )
     found = {row["code"]: _from_row(row) for row in rows}
     return {code: view(*found.get(code.upper(), (0, None)), now) for code in codes}
+
+
+def load_values(db_path: str | Path, codes: Iterable[str] | None = None) -> dict[str, TickerValues]:
+    """저장된 값 그대로(만료된 가격 포함). 키는 대문자 코드이고 값이 없는 종목은 넣지 않는다."""
+    if codes is None:
+        rows = fetch_existing(db_path, _SELECT)
+    else:
+        rows = fetch_existing(
+            db_path, f"{_SELECT} WHERE code IN (SELECT value FROM json_each(?))",
+            (json.dumps([code.upper() for code in codes]),),
+        )
+    return {row["code"]: _from_row(row)[1] for row in rows}
 
 
 def read_value(db_path: str | Path, code: str, now: datetime) -> dict[str, Any]:

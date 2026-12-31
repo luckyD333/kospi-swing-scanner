@@ -4,8 +4,10 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sqlite3
 import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -36,6 +38,7 @@ from ..services.llm_representative import (
     hidden_price_reason,
     is_expired,
     is_representative,
+    judgment_values,
     representative,
     retained,
     summary_view,
@@ -55,6 +58,7 @@ from core.engine.llm_delta import comparable_state
 from core.engine.llm_judgment import validate_judgment
 from core.llm_state import ensure_raw_state, latest_observations
 from core.store import Store, StoreMalformedError, StoreNotFoundError
+from core.store.ticker_values import apply_judgment, expire_early, load_values
 
 logger = logging.getLogger(__name__)
 MAX_SUMMARY_CODES = 500
@@ -120,11 +124,13 @@ def _save_latest(code: str, row: StoredLlmJudgment | None, version: tuple[int, .
     return row
 
 
-def save_history(code: str, history: list[StoredLlmJudgment]) -> None:
-    """이력과 색인을 함께 쓴다. 이력 잠금 안에서 부른다."""
+def save_history(
+    code: str, history: list[StoredLlmJudgment], also: Callable[[sqlite3.Connection], None] | None = None,
+) -> None:
+    """이력과 색인을 함께 쓴다. also 는 이력과 한 트랜잭션에 저장할 최종 값 변경이다. 이력 잠금 안에서 부른다."""
     _doc_store().write(
         "llm_judgments", LlmJudgmentsFile(code=code, history=history).model_dump(), code,
-        compat_path=_file(code), indent=2, fsync=True, tmp_style="mkstemp",
+        compat_path=_file(code), indent=2, fsync=True, tmp_style="mkstemp", also=also,
     )
     version = _version(code)
     _save_latest(code, representative(history), version or ())
@@ -286,7 +292,11 @@ def _store(payload: LlmJudgmentPayload, accepted: set[tuple[str, str]] | None = 
             if accepted is not None:
                 keep_ids = {payload.id, *(id_ for code, id_ in accepted if code == payload.code)}
                 history = retained(history, datetime.now(KST).date(), keep_ids)
-            save_history(payload.code, history)
+            # 새로 대표가 된 판정만 최종 값이 된다. 다시 받은 판정은 여기 오지 않아 그 뒤의 수정을 되돌리지 않는다.
+            values = judgment_values(row) if representative(history) is row else None
+            save_history(
+                payload.code, history, values and (lambda conn: apply_judgment(conn, payload.code, values)),
+            )
         elif not _same_json(row.judgment, payload):
             return 409, {"error": "judgment_conflict"}
     if accepted is not None:
@@ -380,35 +390,49 @@ def observe_expiry(
             history = _load(code)
             updated = [mark(row) for row in history]
             if updated != history:
-                save_history(code, updated)
+                main = representative(updated)
+                # 최종 값이 이 판정에서 온 것일 때만 함께 만료된다
+                early = datetime.fromisoformat(main.judgment.judged_at) if main and main.judgment.id in expired else None
+                save_history(code, updated, early and (lambda conn: expire_early(conn, code, early, now)))
     except OSError as exc:
         raise LlmJudgmentsMalformedError from exc
     return [mark(row) for row in rows]
 
 
-@router.get("/llm-judgments/summary")
-def get_llm_summary(codes: str = "") -> JSONResponse:
-    """종목별 대표 판정의 상태와 유효 진입가. 요청한 순서로 주고, 판정이 없는 종목은 pending 이다."""
-    wanted = list(dict.fromkeys(code.strip().upper() for code in codes.split(",")))
-    if len(wanted) > MAX_SUMMARY_CODES or not all(re.fullmatch(r"[0-9A-Z]{6}", code) for code in wanted):
-        return _error(422, "invalid_codes")
-    now, judgments, unavailable = datetime.now(KST), [], []
-    for code in wanted:
+def summaries(codes: list[str], now: datetime) -> tuple[list[dict[str, Any]], list[str]]:
+    """(요청한 순서의 최종 값 요약, 읽지 못한 종목)."""
+    rows: dict[str, StoredLlmJudgment | None] = {}
+    for code in codes:
         try:
             row = load_representative(code)
             if row is not None:
                 row, = observe_expiry(code, [row], now)
         except LlmJudgmentsMalformedError:
             logger.warning("판정 이력 손상: %s", code)
-            unavailable.append(code)
             continue
-        judgments.append(summary_view(code, row, now))
+        rows[code] = row
+    try:
+        values = load_values(_doc_store().db_path, rows)  # 조기 만료를 저장한 뒤에 읽는다
+    except OSError:
+        logger.exception("최종 값 조회 실패")
+        return [], codes
+    judgments = [summary_view(code, row, values.get(code), now) for code, row in rows.items()]
+    return judgments, [code for code in codes if code not in rows]
+
+
+@router.get("/llm-judgments/summary")
+def get_llm_summary(codes: str = "") -> JSONResponse:
+    """종목별 최종 값의 상태와 유효 진입가. 요청한 순서로 주고, 판정도 최종 값도 없는 종목은 pending 이다."""
+    wanted = list(dict.fromkeys(code.strip().upper() for code in codes.split(",")))
+    if len(wanted) > MAX_SUMMARY_CODES or not all(re.fullmatch(r"[0-9A-Z]{6}", code) for code in wanted):
+        return _error(422, "invalid_codes")
+    judgments, unavailable = summaries(wanted, datetime.now(KST))
     return JSONResponse(content={"judgments": judgments, "unavailable": unavailable}, headers=_NO_CACHE)
 
 
 @router.get("/llm-judgments/{ticker}")
 def get_llm_judgments(ticker: Ticker) -> JSONResponse:
-    """대표 판정과 출처·전략·시간봉·매매 유형별 마지막 판정. 최종 추천이 먼저, 나머지는 최신순이다."""
+    """최종 값(representative)과 출처·전략·시간봉·매매 유형별 마지막 판정. 최종 추천이 먼저, 나머지는 최신순이다."""
     code, now = ticker.upper(), datetime.now(KST)
     try:
         history = _load(code)
@@ -427,16 +451,18 @@ def get_llm_judgments(ticker: Ticker) -> JSONResponse:
     rows = sorted(reversed(latest.values()), key=lambda row: row.judgment.source != "final")
     try:
         observed = observe_expiry(code, [main, *rows] if main else rows, now)
-    except LlmJudgmentsMalformedError:
+        values = load_values(_doc_store().db_path, [code]).get(code)
+    except (LlmJudgmentsMalformedError, OSError):
         return _error(503, "llm_judgments_malformed")
     if main:
         main, *rows = observed
     else:
         rows = observed
+    final = detail_view(main, values, now)
     return JSONResponse(content={
-        "status": "ok" if history else "empty",
+        "status": "ok" if history or final else "empty",
         "code": code,
         "name": next((row.judgment.name for row in reversed(history) if row.judgment.name), None),
-        **({"representative": detail_view(main, now)} if main else {}),
+        **({"representative": final} if final else {}),
         "judgments": [_public(row, now) for row in rows],
     }, headers=_NO_CACHE)

@@ -3,8 +3,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable, Collection
-from datetime import date, datetime, time, timedelta
-from functools import lru_cache
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -15,7 +14,7 @@ from ..models.muse import KST
 from ..public_prices import optional_text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from core.dates import trading_sessions
+from core.dates import next_pre_open
 from core.engine.llm_delta import early_expiry_reasons
 from core.engine.llm_judgment import (
     JudgmentError,
@@ -23,10 +22,10 @@ from core.engine.llm_judgment import (
     parse_price_judgment,
 )
 from core.llm_state import elapsed_sessions
+from core.store.ticker_values import TickerValues, with_judgment
 
 Status = Literal["pending", "excluded", "skip", "invalid", "valid", "expired", "delayed"]
 HISTORY_DAYS = 30
-PRE_OPEN = time(8, 10)  # 다음 거래일 장전. 이 뒤에는 전 거래일 판정의 가격을 쓰지 않는다
 _EXCLUDED = {"filter_skip", "filter_win_prob_low"}
 _SKIPPED = {"price_skip", "price_win_prob_low", "rr_insufficient"}
 _EXCLUDE_LABELS = {
@@ -72,15 +71,9 @@ def representative(history: list[StoredLlmJudgment]) -> StoredLlmJudgment | None
     return next((row for row in reversed(by_judged_at(history)) if is_representative(row)), None)
 
 
-@lru_cache(maxsize=256)
-def _next_pre_open(day: date) -> datetime:
-    sessions = trading_sessions(day + timedelta(days=1), day + timedelta(days=20))
-    return datetime.combine(sessions[0], PRE_OPEN, KST)
-
-
 def effective_expiry(row: StoredLlmJudgment) -> datetime:
     """판정 기한, 다음 거래일 장전, 조기 만료 중 가장 이른 시각."""
-    limit = _next_pre_open(_judged_at(row).date())
+    limit = next_pre_open(_judged_at(row).date())
     for value in (row.judgment.expires_at, row.early_expired_at):
         if value:
             limit = min(limit, datetime.fromisoformat(value))
@@ -135,32 +128,84 @@ def _win_prob(parse: Callable[[Any], Any], raw: BaseModel | None) -> float | Non
         return None
 
 
+def judgment_values(row: StoredLlmJudgment) -> TickerValues:
+    """대표 판정이 최종 값이 될 때의 값."""
+    prices = row.result.prices
+    return with_judgment(None, TickerValues(
+        passed=row.result.passed,
+        confidence=_win_prob(parse_filter_judgment, row.judgment.filter),
+        **(prices.model_dump(include={"entry", "stop", "target"}) if prices else {}),
+        reason=_reason(row, show_prices=True),
+        judged_at=_judged_at(row),
+        expires_at=effective_expiry(row),
+    ))
+
+
+def _final_status(row: StoredLlmJudgment | None, values: TickerValues, now: datetime) -> Status:
+    if values.expired(now):
+        return "delayed" if status_of(row, now) == "delayed" else "expired"
+    if values.passed:
+        return "valid"
+    rejected = result_status(row) if row else "valid"
+    return "excluded" if rejected == "valid" else rejected
+
+
+def _iso(value: datetime) -> str:
+    return value.astimezone(KST).isoformat()
+
+
 def summary_view(
-    code: str, row: StoredLlmJudgment | None, now: datetime, latest: dict[str, Any] | None = None,
+    code: str, row: StoredLlmJudgment | None, values: TickerValues | None, now: datetime,
 ) -> dict[str, Any]:
-    status = status_of(row, now, latest)
+    """최종 값의 요약. 최종 값을 아직 채우지 못한 종목은 대표 판정의 값을 준다."""
+    own = judgment_values(row) if row else None
+    values = values or own
+    if values is None:
+        return {
+            "code": code, "status": "pending", "confidence": None, "entry": None,
+            "judged_at": None, "expires_at": None,
+        }
+    # 판정이 정한 만료 그대로면 판정이 보낸 기한을 준다(다음 거래일 장전으로 줄이기 전의 값).
+    same_expiry = own and (own.judged_at, own.expires_at) == (values.judged_at, values.expires_at)
     return {
         "code": code,
-        "status": status,
-        "confidence": row and _win_prob(parse_filter_judgment, row.judgment.filter),
-        "entry": row.result.prices.entry if row and status == "valid" and row.result.prices else None,
-        "judged_at": row and row.judgment.judged_at,
-        "expires_at": row and row.judgment.expires_at,
+        "status": _final_status(row, values, now),
+        "confidence": _confidence(values, own),
+        "entry": values.entry if values.prices_valid(now) else None,
+        "judged_at": _iso(values.judged_at),
+        "expires_at": row.judgment.expires_at if same_expiry else _iso(values.expires_at),
     }
 
 
-def detail_view(row: StoredLlmJudgment, now: datetime, latest: dict[str, Any] | None = None) -> dict[str, Any]:
-    """가격은 유효할 때만 공개한다. 근거 문장에 적힌 가격도 같다."""
-    status = status_of(row, now, latest)
-    valid = status == "valid"
+def _confidence(values: TickerValues, own: TickerValues | None) -> float | None:
+    """판정에서 온 값이면 판정이 보낸 숫자 표기(70 과 70.0)를 유지한다."""
+    return own.confidence if own and own.confidence == values.confidence else values.confidence
+
+
+def detail_view(row: StoredLlmJudgment | None, values: TickerValues | None, now: datetime) -> dict[str, Any] | None:
+    """가격은 유효할 때만 공개한다. 근거 문장에 적힌 가격도 같다. 판정도 최종 값도 없으면 None."""
+    own = judgment_values(row) if row else None
+    values = values or own
+    if values is None:
+        return None
+    show_prices = values.prices_valid(now)
+    if own and (own.judged_at, own.reason) == (values.judged_at, values.reason):
+        reason = _reason(row, show_prices)  # 최종 값에는 500자까지만 있다
+    else:
+        reason = values.reason if show_prices else optional_text(values.reason)
+    same_prices = own is not None and own.prices == values.prices
+    prices = None
+    if show_prices:
+        chase = row.result.prices.chaseLimit if same_prices else values.entry
+        prices = {"entry": values.entry, "stop": values.stop, "target": values.target, "chaseLimit": chase}
     return {
-        "status": status,
-        "confidence": _win_prob(parse_filter_judgment, row.judgment.filter),
-        "price_confidence": _win_prob(parse_price_judgment, row.judgment.price),
-        "reason": _reason(row, show_prices=valid),
-        "prices": row.result.prices.model_dump() if valid and row.result.prices else None,
-        "judged_at": row.judgment.judged_at,
-        "expires_at": effective_expiry(row).isoformat(),
+        "status": _final_status(row, values, now),
+        "confidence": _confidence(values, own),
+        "price_confidence": _win_prob(parse_price_judgment, row.judgment.price) if same_prices else None,
+        "reason": reason,
+        "prices": prices,
+        "judged_at": _iso(values.judged_at),
+        "expires_at": _iso(values.expires_at),
     }
 
 

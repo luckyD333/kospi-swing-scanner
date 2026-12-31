@@ -23,8 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from . import paths
-from .database import StoreError, connect, connect_existing, transaction
-from .files import dumps_json, file_version, read_json_file, write_text_atomic
+from .database import StoreError, connect, connect_existing, transaction, write_transaction
+from .files import dumps_json, file_version, read_json_file, read_text_file, write_text_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -445,14 +445,19 @@ class Store:
         allow_nan: bool = True,
         default: Callable[[Any], Any] | None = None,
         tmp_style: str = "pid",
+        also: Callable[[sqlite3.Connection], None] | None = None,
     ) -> Path:
         """호환 파일과 SQLite에 함께 쓴다(file 모드는 파일만). 호환 파일 경로를 돌려준다.
 
         파일 표기(indent 등)는 기존 생산자 형식을 그대로 받는다. DB에는 파일에
         쓴 것과 같은 내용을 파싱해 보관하므로 default=str 같은 변환도 일치한다.
+        ``also`` 는 같은 트랜잭션에서 함께 저장할 변경이다. 하나라도 실패하면 문서도 저장하지 않는다.
         """
         compat = self.compat_path(kind, key, compat_path)
         text = dumps_json(payload, indent=indent, allow_nan=allow_nan, default=default)
+        if also is not None:
+            self._write_with(also, kind, key, text, compat, fsync=fsync, tmp_style=tmp_style)
+            return compat
         write_text_atomic(compat, text, fsync=fsync, tmp_style=tmp_style)
         if self.mode != "file":
             try:
@@ -462,6 +467,26 @@ class Store:
                     raise
                 logger.error("SQLite 기록 실패, 파일 저장 완료: %s/%s (%s)", kind, key, exc)
         return compat
+
+    def _write_with(self, also: Callable[[sqlite3.Connection], None], kind: str, key: str, text: str,
+                    compat: Path, **file_options: Any) -> None:
+        """also 의 변경과 문서를 한 트랜잭션에 저장한다. 실패하면 호환 파일도 이전 내용으로 되돌린다."""
+        previous = read_text_file(compat) if compat.exists() else None
+        replaced = False
+        with closing(self._connect()) as conn:
+            try:
+                with write_transaction(conn):
+                    also(conn)
+                    write_text_atomic(compat, text, **file_options)
+                    replaced = True
+                    if self.mode != "file":
+                        self._upsert(conn, kind, key, json.loads(text), compat, file_version(compat))
+            except BaseException:
+                if replaced and previous is None:
+                    compat.unlink()
+                elif replaced:
+                    write_text_atomic(compat, previous, **file_options)
+                raise
 
     def save_market(
         self, incoming: dict, received_at: str, *, full: bool, compat_path: Path | None = None,

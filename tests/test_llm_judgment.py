@@ -698,9 +698,11 @@ def test_index_follows_a_history_changed_elsewhere(
     _batch(call_api, _universe())
     path = tmp_path / "llm_judgments" / f"{CODE}.json"
     saved = json.loads(path.read_text(encoding="utf-8"))
-    saved["history"][0]["judgment"]["filter"]["win_prob"] = 88
+    # 신뢰도와 가격은 최종 값에서 오므로, 판정에서 그대로 주는 만료 기한으로 확인한다.
+    expires_at = "2027-01-04T16:30:00+09:00"
+    saved["history"][0]["judgment"]["expires_at"] = expires_at
     path.write_text(json.dumps(saved), encoding="utf-8")
-    assert _summary(call_api)["confidence"] == 88
+    assert _summary(call_api)["expires_at"] == expires_at
     path.write_text("{", encoding="utf-8")
     assert call_api("GET", f"{API_URL}/summary?codes={CODE}").json()["unavailable"] == [CODE]
     path.unlink()

@@ -1,4 +1,6 @@
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,8 +9,17 @@ from fastapi.responses import JSONResponse
 from .api.external import EXTERNAL_ROUTERS
 from .api.web import WEB_ROUTERS
 from .services.external_auth import TokenRejected
+from .services.final_values import fill_missing
 
-app = FastAPI(title="Signal API", version="1.0.0")
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # 요청을 받기 전에 끝나야 첫 조회와 수정이 채운 값을 본다.
+    fill_missing()
+    yield
+
+
+app = FastAPI(title="Signal API", version="1.0.0", lifespan=_lifespan)
 
 _origins = os.getenv("SIGNAL_API_CORS_ORIGINS", "http://localhost:3000")
 app.add_middleware(
