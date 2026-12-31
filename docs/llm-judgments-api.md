@@ -19,7 +19,7 @@
 
 ## GET /api/llm-state/{ticker}
 
-`build_state`의 결과를 그대로 준다. 배치가 저장한 파일만 읽고 외부를 호출하지 않는다. 읽지 못한 항목은 `missing`에 사유와 함께 남으므로, 처음 보는 종목 코드도 200이다.
+`build_state`의 결과를 그대로 준다. 배치가 저장한 DB 문서와 파일을 읽고 외부를 호출하지 않는다. 읽지 못한 항목은 `missing`에 사유와 함께 남으므로, 처음 보는 종목 코드도 200이다.
 
 쿼리 `timeframe`은 `1D`(기본값) 또는 `10m`이다. 다른 값은 422 `{"error":"invalid_timeframe"}`이다.
 
@@ -128,7 +128,7 @@
 
 본문은 `{"judgments": [...]}`이고 항목은 1~100건이다. 각 항목은 단건 전송과 같은 형식이며 같은 검사를 거친다. 항목마다 따로 저장하므로 틀린 항목이 있어도 나머지는 저장된다. 필터 제외와 가격 `skip`도 저장한다. 본문 전체는 1MB, 항목 하나는 256KB 이하여야 한다.
 
-처리했으면 항목이 모두 실패해도 200이다. `status`와 항목별 결과를 확인한다.
+처리했으면 항목이 모두 실패해도 200이다. 거래일 달력 범위보다 오래된 판정이나 SQLite 정수 범위를 넘는 목표가는 해당 항목만 거절한다. `status`와 항목별 결과를 확인한다.
 
 ```json
 {
@@ -211,7 +211,7 @@
 | `passed`, `reject_reasons` | 서버의 검증 결과와 [탈락 사유](./llm-judgments.md#검증-규칙) |
 | `action`, `excludeCode`, `win_prob` | [최종 결과](./llm-judgments.md#검증-결과). 손익비 미달이면 LLM이 진입을 골랐어도 `skip`, `rr_insufficient`다 |
 | `prices` | 호가 단위로 보정한 가격. 탈락했거나 [만료](#만료)됐으면 `null` |
-| `reason`, `state_summary` | 보낸 값. `reason`이 없으면 최종 결과의 근거. `prices`가 `null`이면 가격이 든 문장을 뺀다 |
+| `reason`, `state_summary` | 보낸 값. `reason`이 없으면 최종 결과의 근거. `prices`가 `null`이면 가격이 든 문장을 뺀다. 그 뒤에도 2차 목표가 등 금지 문구가 남은 항목은 기존 이력이라도 전체를 `null`로 준다 |
 | `judged_at` | 보낸 값 |
 
 승률과 진입 판단을 저장하지 않던 이전 이력은 원문에서 `win_prob`, `action`, `excludeCode`, `reason`을 복원해 보여 준다. 원장은 고치지 않으며, 통과 여부와 탈락 사유, 가격은 수신 시점의 결과를 유지한다.
@@ -220,7 +220,7 @@
 
 ## 저장
 
-`<MUSE_DATA_DIR>/llm_judgments/<종목코드>.json`이 비공개 원장이다. 받은 원문, 입력 상태, 그 시점의 검증 결과를 한 건으로 저장한다. `MUSE_DATA_DIR`이 없으면 `SIGNAL_API_DATA_DIR`을 쓴다. 판정마다 상태 전체가 쌓이므로 파일 크기를 주기적으로 확인한다.
+기본 모드에서 비공개 원장은 SQLite에 저장하고 `<MUSE_DATA_DIR>/llm_judgments/<종목코드>.json`에도 함께 기록한다. 받은 원문, 입력 상태, 그 시점의 검증 결과를 한 건으로 저장한다. `MUSE_DATA_DIR`이 없으면 `SIGNAL_API_DATA_DIR`을 쓴다. 판정마다 상태 전체가 쌓이므로 파일 크기를 주기적으로 확인한다.
 
 `llm_judgments/latest/<종목코드>.json`은 `summary`와 `targets`가 이력 대신 읽는 대표 판정 색인이다. 이력을 저장할 때 함께 갱신한다. 색인이 없거나 이력과 맞지 않으면 이력에서 다시 만드므로 지워도 된다.
 

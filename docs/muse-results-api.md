@@ -213,13 +213,15 @@ curl https://sigbora.com/api/muse-results
 
 `picks[]`의 `entry`, `stop`, `target`은 종목별 최종 값이 통과했고 만료되지 않았으며 세 가격이 모두 있을 때만 최종 가격을 준다. 그 외에는 `null`이다. 진입·손절·목표 가격이 든 문장은 빠진다.
 
-만료 전에는 `win_prob`에 최종 신뢰도를 넣는다. 신뢰도를 비웠으면 `null`이다. 최종 값이 없거나 만료됐으면 추천의 승률을 준다. `score`와 `filter_passed`는 추천 원본을 유지한다. 투표 수 집계인 `expert1_votes`, `expert2_votes`, `judges24`는 필드 자체가 없다. 저장 파일에는 받은 값이 그대로 남는다.
+만료 전에는 `filter_passed`, `score`, `win_prob`에 각각 종목별 최종 통과 여부, 점수, 신뢰도를 넣는다. 비운 점수나 신뢰도는 `null`이다. 최종 값이 없거나 만료되면 세 필드는 추천 원본을 사용하고 가격은 공개하지 않는다. [종목별 수정](external-service-api.md)은 원본 추천으로 정산하는 가상 계좌에 영향을 주지 않는다.
+
+투표 수 집계인 `expert1_votes`, `expert2_votes`, `judges24`는 필드 자체가 없다. 저장 파일에는 받은 값이 그대로 남는다.
 
 저장된 리스트가 없으면 `200 {"status":"empty","latest":null,"history":[]}`. 503을 포함한 모든 GET 응답에 `Cache-Control: no-cache`가 붙는다.
 
 ## 저장 파일
 
-`<MUSE_DATA_DIR>/muse_results.json`
+기본 모드에서 SQLite의 `muse_results` 문서와 호환 파일 `<MUSE_DATA_DIR>/muse_results.json`에 함께 기록한다. 아래는 호환 파일의 구조다.
 
 ```json
 {
