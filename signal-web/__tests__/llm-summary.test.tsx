@@ -42,7 +42,7 @@ const stocks: ScreenStock[] = names.map((name, i) => ({
 const screen: ScreenData = { ...(example as ScreenData), stocks };
 const picks: MusePick[] = names.map((name, i) => ({
   rank: i + 1, code: codes[i], name, price: 10000, pct_change: 1, score: 80, stage: '상승', core_matches: [],
-  filter_passed: true, win_prob: 55, expert1_votes: null, expert2_votes: null, judges24: null, reason: '이유', counter: '',
+  filter_passed: true, expert1_votes: null, expert2_votes: null, judges24: null, reason: '이유', counter: '',
 }));
 const generated_at = '2026-12-28T14:30:00+09:00';
 const latest = { generated_at, received_at: generated_at, market_summary: '', source: 'muse', schema_version: '1.0', picks };
@@ -83,6 +83,11 @@ it.each([
   expect(host.textContent).toContain('72.5%');
   expect(host.textContent).toContain(label);
   expect(host.textContent!.includes('10,100원')).toBe(status === 'valid');
+});
+
+it('가격 없이 통과한 종목은 통과와 신뢰도를 표시하고 진입가는 비운다', () => {
+  host.innerHTML = renderToStaticMarkup(<LlmVerdict summary={summary('000001', 'valid', 72.5)} />);
+  expect(host.textContent).toBe('AI 매매 신뢰도72.5%통과AI 진입가—');
 });
 
 it('신뢰도가 없으면 —, 요약을 받지 못한 종목은 대기 중이 아니라 확인 불가로 표시한다', () => {

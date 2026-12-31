@@ -14,7 +14,7 @@ const tally = /찬성\s*\d|\d+표|(?:매수|중립|매도|유보)\s*\d+\s*·|집
 it.each([false, true])('과거 집계 포함 여부(%s)와 무관하게 추천 카드와 회의에서 의견만 표시한다', legacy => {
   const pick: MusePick = {
     rank: 1, code: '000010', name: '가나', price: 10000, pct_change: 1,
-    score: 72, stage: '매집', core_matches: [], filter_passed: true, win_prob: 60,
+    score: 72, stage: '매집', core_matches: [], filter_passed: true,
     reason: '추세 전환', counter: '거래량 부족',
     ...(legacy && {
       expert1_votes: 5, expert2_votes: { short: 3, mid: 0, long: null },

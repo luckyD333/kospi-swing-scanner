@@ -21,7 +21,7 @@ const data = example as ScreenData;
 // 투표 수를 뺀 공개 응답
 const pick: MusePick = {
   rank: 1, code: '005930', name: '삼성전자', price: 100000, pct_change: 1.2, score: 82.5, stage: '매수',
-  core_matches: [], filter_passed: true, win_prob: 57.1, reason: '돌파', counter: '',
+  core_matches: [], filter_passed: true, reason: '돌파', counter: '',
 };
 
 function judge(fields: Partial<MusePick>) {

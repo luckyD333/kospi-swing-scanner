@@ -15,7 +15,7 @@ const now = Date.parse(generated_at);
 const pick: MusePick = {
   rank: 1, code: '005930', name: '삼성전자', price: 100000, pct_change: 1.2,
   score: 82.5, stage: '매수', core_matches: ['추세+수급'], filter_passed: true,
-  win_prob: 57.1, expert1_votes: 5, expert2_votes: { short: 3, mid: 0, long: null },
+  expert1_votes: 5, expert2_votes: { short: 3, mid: 0, long: null },
   judges24: { buy: 15, neutral: 5, sell: 2, hold: 2 },
   reason: '거래량을 동반한 돌파', counter: '단기 과열',
 };
@@ -77,7 +77,7 @@ describe('AI 추천', () => {
     expect(html.indexOf('삼성전자')).toBeLessThan(html.indexOf('두번째'));
     for (const text of [
       '삼성전자', '코스피 강보합', '거래량을 동반한 돌파', '단기 과열', '추세+수급',
-      '50% 필터 통과', '50% 필터 미통과', '57.1%',
+      '필터 통과', '필터 미통과',
       '100,000원', 'var(--gain)', 'var(--loss)',
     ]) expect(html).toContain(text);
     expect(html).not.toMatch(/99,000원|95,000원|108,000원/);
@@ -371,23 +371,24 @@ describe('AI 추천', () => {
     const sparse: MusePick = {
       rank: 1, code: pick.code, name: pick.name, reason: '', counter: '', core_matches: [],
       price: null, pct_change: null, score: null, stage: null, filter_passed: null,
-      win_prob: null, expert1_votes: null, expert2_votes: null, judges24: null,
+      expert1_votes: null, expert2_votes: null, judges24: null,
     };
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, latest: { ...latest, picks: [sparse] },
     }} />);
-    for (const text of ['삼성전자', '점수 — · 단계 —', '추정 승률 —', 'AI 판정 확인 불가']) {
+    for (const text of ['삼성전자', '점수 — · 단계 —', 'AI 판정 확인 불가']) {
       expect(html).toContain(text);
     }
-    expect(html).not.toMatch(/null|undefined|NaN|50% 필터/);
+    expect(html).not.toMatch(/null|undefined|NaN|필터 (통과|미통과)/);
   });
 
-  it('점수와 승률을 소수 첫째 자리로 반올림한다', () => {
+  it('점수를 소수 첫째 자리로 반올림하고 추천 원본의 승률은 표시하지 않는다', () => {
+    const received = { ...pick, score: 82.567, win_prob: 57.123 };
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
-      ...data, latest: { ...latest, picks: [{ ...pick, score: 82.567, win_prob: 57.123 }] },
+      ...data, latest: { ...latest, picks: [received] },
     }} />);
     expect(html).toContain('점수 82.6 ·');
-    expect(html).toContain('추정 승률 57.1%');
+    expect(html).not.toMatch(/추정 승률|57\.1/);
   });
 
   it('부가 정보가 없으면 생략하고 오래된 추천을 경고한다', () => {
@@ -396,7 +397,7 @@ describe('AI 추천', () => {
       ...data, latest: { ...latest, picks: [sparse] },
     }} />);
     expect(html).toContain('오래된 추천');
-    expect(html).not.toMatch(/null|undefined|50% 필터/);
+    expect(html).not.toMatch(/null|undefined|필터 (통과|미통과)/);
   });
 
   it('빈 응답과 빈 종목 목록을 안내한다', () => {
