@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 import sys
 from collections.abc import Callable
 from contextlib import closing
@@ -53,7 +54,7 @@ class _StockRoute(APIRoute):
                 return validation_error(exc)
             except UnicodeEncodeError:  # 짝이 없는 서로게이트가 든 JSON
                 return error(422, "invalid_json")
-            except (StoreError, StoreMalformedError):
+            except (StoreError, StoreMalformedError, sqlite3.Error):
                 logger.exception("종목 자료 조회 또는 저장 실패")
                 return error(503, "storage_failed")
 
@@ -67,19 +68,33 @@ def _ok(content: Any, status: int = 200) -> JSONResponse:
     return JSONResponse(status_code=status, content=content, headers=_NO_STORE)
 
 
+def _can_read(request: Request) -> bool:
+    """토큰이 없거나 틀려도 거부하지 않는다. 유효하지 않은 최종 가격을 보여 줄지만 정한다."""
+    return token_error(request, "read") is None
+
+
 # 파일 I/O 와 잠금 대기가 event loop 를 막지 않도록 모두 sync 함수로 둔다.
 @router.get("/stocks")
 def list_stocks(
+    request: Request,
     type_: Annotated[Literal["stock", "etf"] | None, Query(alias="type")] = None, codes: str | None = None,
+    ai_pass: bool | None = None, min_confidence: Annotated[float | None, Query(ge=0, le=100)] = None,
+    sort: Literal["confidence"] | None = None, direction: Literal["desc", "asc"] = "desc",
 ) -> JSONResponse:
-    """최신 유니버스의 주식과 ETF. codes 는 쉼표로 구분하고, 유니버스에 없는 코드는 결과에서 빠진다."""
+    """최신 유니버스의 주식과 ETF. codes 는 쉼표로 구분하고, 유니버스에 없는 코드는 결과에서 빠진다.
+
+    ai_pass=false 는 통과하지 않은 나머지 전부(탈락, 만료, 값 없음)다. 신뢰도가 없는 종목은 정렬하면 항상 뒤에 온다.
+    """
     wanted = None if codes is None else {code.strip().upper() for code in codes.split(",")}
-    return _ok(stocks.list_stocks(type_, wanted))
+    return _ok(stocks.list_stocks(
+        type_, wanted, ai_pass=ai_pass, min_confidence=min_confidence, sort=sort, descending=direction == "desc",
+        keep_prices=_can_read(request),
+    ))
 
 
 @router.get("/stocks/{code}")
-def get_stock(code: Code) -> JSONResponse:
-    detail = stocks.stock_detail(code.upper())
+def get_stock(code: Code, request: Request) -> JSONResponse:
+    detail = stocks.stock_detail(code.upper(), keep_prices=_can_read(request))
     return error(404, "stock_not_found") if detail is None else _ok(detail)
 
 

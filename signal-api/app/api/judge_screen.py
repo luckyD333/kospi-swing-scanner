@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import sys
 from functools import lru_cache
@@ -13,11 +14,12 @@ from pydantic import BaseModel, ConfigDict
 
 from ..public_prices import public_screen
 from ..services import web_data
-from ..services.judge_screen import PRESETS, SORT_KEYS, filter_stocks
+from ..services.judge_screen import PRESETS, SORT_KEYS, filter_stocks, list_row
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.store import Store, StoreNotFoundError
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _NO_CACHE = {"Cache-Control": "no-cache"}
@@ -52,20 +54,21 @@ def get_judge_screen(
     a: str | None = None, mode: str = "and", preset: str | None = None,
     min_score: float | None = None, sort: str | None = None,
     direction: str = "desc", ai_pass: bool | None = None,
-    limit: int | None = None, offset: int = 0,
+    limit: int | None = None, offset: int = 0, view: str = "full",
 ) -> Response:
     """판정단 스크리너 결과. 배치가 아직 돌지 않았으면 status=empty 를 반환한다.
 
     필터·정렬 파라미터가 없으면 기존 응답 계약(전체 목록, 파일 순서)을
     그대로 유지한다. 파라미터가 있으면 조건식 AND/OR·프리셋·최소 점수·
     AI 통과 필터와 정렬을 서버에서 적용하고 조건별 ETag 를 준다.
+    view=list 는 목록 행에 필요한 항목과 LLM 요약만 준다.
     """
     filtered_request = any(
         value is not None for value in (a, preset, min_score, sort, ai_pass, limit)
-    ) or mode != "and" or direction != "desc" or offset != 0
+    ) or mode != "and" or direction != "desc" or offset != 0 or view != "full"
     if mode not in ("and", "or") or direction not in ("desc", "asc") \
             or (preset is not None and preset not in PRESETS) \
-            or (sort is not None and sort not in SORT_KEYS):
+            or (sort is not None and sort not in SORT_KEYS) or view not in ("full", "list"):
         return JSONResponse(
             status_code=422, content={"error": "invalid_filter"}, headers=_NO_CACHE,
         )
@@ -82,8 +85,13 @@ def get_judge_screen(
             valid_ids = {row["id"] for row in body["algorithms"]}
             ids = [i for i in dict.fromkeys((a or "").split(",")) if i in valid_ids]
             llm = {}
-            if ai_pass is not None or sort == "ai":
-                llm = web_data.llm_summaries([s["code"] for s in body["stocks"]])
+            if ai_pass is not None or sort == "ai" or view == "list":
+                try:
+                    llm = web_data.llm_summaries([s["code"] for s in body["stocks"]])
+                except (OSError, ValueError):
+                    if view != "list":
+                        raise
+                    logger.exception("스크리너 목록의 LLM 요약 조회 실패")
             result = filter_stocks(
                 body["stocks"], ids=ids, mode=mode, preset=preset,
                 min_score=min_score, ai_pass=ai_pass, llm=llm,
@@ -91,6 +99,9 @@ def get_judge_screen(
             )
             stocks = result.pop("stocks")
             page = stocks[offset:offset + limit] if limit is not None else stocks[offset:]
+            if view == "list":
+                page = [list_row(stock, llm) for stock in page]
+                result["llm_available"] = bool(llm) or not body["stocks"]
             payload = JSONResponse(content={**body, **result, "stocks": page}).body
             tag = f'W/"{hashlib.sha256(payload).hexdigest()}"'
         headers = {**_NO_CACHE, "ETag": tag}
