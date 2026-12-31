@@ -89,6 +89,10 @@ export interface CardProps {
   priceDisplay: string;
   changeDisplay: string;
   direction: 'up' | 'down' | 'flat';
+  // 이 종목을 고른 출처가 계산해 저장한 가격
+  entry: number | null;
+  stop: number | null;
+  target1: number | null;
   reward1Pct: number | null;
   currentPrice: number | null;
   signalComponents: SignalComponent[];
@@ -255,6 +259,9 @@ export function adaptSignal(signal: Signal, generatedAtDisplay: string): CardPro
     priceDisplay,
     changeDisplay,
     direction,
+    entry: tp.entry ?? null,
+    stop: tp.stop ?? null,
+    target1: tp.target_1 ?? null,
     reward1Pct: tp.derived?.reward_1_pct ?? null,
     currentPrice: lq?.current_price ?? null,
     signalComponents: normalizeSignalComponents(signal.signal_components),

@@ -11,8 +11,8 @@ export const SCREEN_MIN_SCORE = 70;
 export function homeMuse(data: MusePreview | null) {
   if (!data?.latest) return data ? { picks: [], generated_at: null } : null;
   const picks = [...data.latest.picks].sort((a, b) => a.rank - b.rank).slice(0, 10)
-    .map(({ code, name, price, pct_change, score, stage, rank }) =>
-      ({ code, name, price, pct_change, score, stage, rank }));
+    .map(({ code, name, price, pct_change, entry, stop, target, score, stage, rank }) =>
+      ({ code, name, price, pct_change, entry, stop, target, score, stage, rank }));
   return { picks, generated_at: data.latest.generated_at };
 }
 
@@ -20,8 +20,8 @@ export function homeScreen(data: JudgeScreenResponse | null) {
   if (!data) return null;
   const stocks = data.stocks.filter(s => s.plan?.trade_allowed !== false && s.score != null && s.score >= SCREEN_MIN_SCORE)
     .sort((a, b) => b.score! - a.score!)
-    .map(({ code, name, price, pct_change, score, stage, stage_name, verdict, exclusions }) =>
-      ({ code, name, price, pct_change, score, stage, stage_name, verdict, excluded: exclusions.length > 0 }));
+    .map(({ code, name, price, pct_change, plan, score, stage, stage_name, verdict, exclusions }) =>
+      ({ code, name, price, pct_change, plan, score, stage, stage_name, verdict, excluded: exclusions.length > 0 }));
   const blockedExclusions = data.stocks
     .filter(s => s.plan?.trade_allowed === false && s.exclusions.length > 0)
     .map(s => s.code.toUpperCase());
@@ -49,6 +49,7 @@ export type GridCard = Omit<CardProps, 'signalStatus'> & {
   score?: number | null;
   stage?: string | null;
   excluded?: boolean;
+  targetEstimated?: boolean;
 };
 
 type Muse = NonNullable<ReturnType<typeof homeMuse>>;
@@ -56,6 +57,7 @@ type Screen = NonNullable<ReturnType<typeof homeScreen>>;
 
 function standaloneCard(item: Muse['picks'][number] | Screen['stocks'][number], generatedAt: string | null): GridCard {
   const ai = 'rank' in item;
+  const plan = ai ? item : item.plan;
   const stage = ai ? item.stage : item.stage_name || item.stage?.toString();
   return {
     source: ai ? 'AI 추천' : '스크리너', sourceTime: generatedAt ? formatKST(generatedAt) : undefined,
@@ -63,7 +65,9 @@ function standaloneCard(item: Muse['picks'][number] | Screen['stocks'][number], 
     ticker: item.code, name: item.name, currentPrice: item.price ?? null,
     priceDisplay: item.price?.toLocaleString('ko-KR') ?? '—', changeDisplay: formatChange(item.pct_change),
     direction: directionOf(item.pct_change),
-    strategyId: ai ? 'muse' : 'screen', strategyLabel: ai ? 'AI 추천' : item.verdict || stage || '—',
+    entry: plan?.entry ?? null, stop: plan?.stop ?? null, target1: plan?.target ?? null,
+    targetEstimated: !ai && item.plan?.target_estimated,
+    strategyId: ai ? 'muse' : 'screen', strategyLabel: ai ? `추천 순위 ${item.rank}위` : item.verdict || stage || '—',
     stage, score: item.score ?? null, rank: ai ? item.rank : null,
     signalStatus: null, signalComponents: [], timeframe: '—', generatedAtDisplay: '—',
     reward1Pct: null, rsi: null, signalDate: null, decisionScore: null,
@@ -105,7 +109,7 @@ export function cardsForSource(cards: GridCard[], source: 'ALL' | Source): GridC
 
 export const SORT_OPTIONS = [
   { value: 'composite', label: '추천순' },
-  { value: 'ai', label: 'AI 매매 신뢰도' },
+  { value: 'ai', label: '신뢰도' },
   { value: 'signal', label: '신호 강도' },
   { value: 'decision', label: '잠재력 점수' },
   { value: 'opportunity', label: '기회 점수' },

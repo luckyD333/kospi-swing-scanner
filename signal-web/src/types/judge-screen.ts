@@ -38,8 +38,8 @@ export interface ScreenStock {
   votes24: Votes;
   masters: Votes & { representative: string };
   plan_reason?: string | null;
-  // 진입·손절·목표 가격은 공개 API 에서 항상 null 이라 적지 않는다
   plan: {
+    entry: number | null; stop: number | null; target: number | null;
     rr: number; target_estimated: boolean;
     // 이 필드들이 생기기 전 배치 결과에는 없다
     rr_label?: string; trade_allowed?: boolean; block_reasons?: string[];

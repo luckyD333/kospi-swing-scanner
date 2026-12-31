@@ -205,7 +205,7 @@ curl https://sigbora.com/api/muse-results
 | `latest` | 생성 시각이 가장 최근인 리스트 전체(`received_at` 포함). 없으면 `null` |
 | `history` | 항상 빈 배열. 지난 추천은 제공하지 않으며 하위호환을 위해 필드만 유지한다 |
 
-`picks[]`의 `entry`, `stop`, `target`은 항상 `null`이고, 진입·손절·목표 가격이 든 문장은 빠진다. 투표 수 집계인 `expert1_votes`, `expert2_votes`, `judges24`는 필드 자체가 없다. 저장 파일에는 받은 값이 그대로 남는다.
+`picks[]`의 `entry`, `stop`, `target`은 저장된 값을 그대로 주고, 진입·손절·목표 가격이 든 문장은 빠진다. 투표 수 집계인 `expert1_votes`, `expert2_votes`, `judges24`는 필드 자체가 없다. 저장 파일에는 받은 값이 그대로 남는다.
 
 저장된 리스트가 없으면 `200 {"status":"empty","latest":null,"history":[]}`. 503을 포함한 모든 GET 응답에 `Cache-Control: no-cache`가 붙는다.
 

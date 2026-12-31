@@ -29,6 +29,10 @@ function DecisionSummary({ data }: { data: PlanPerformanceResponse }) {
   );
 }
 
+// 체결, 보유, 대기, 무효가 하나도 없으면 0으로 채운 표를 보여 주지 않는다.
+const isBlank = (all: PlanSummary, recent: PlanPerformanceResponse['recent_trades']) =>
+  !(all.trade_count || all.open_count || all.pending_count || all.void_count || recent.length);
+
 // 스크리너 매매 계획을 그대로 따랐을 때의 가상 성과. 위의 8계좌와는 규칙과 비용이 다르다.
 export default function PlanLedger({ data }: { data: PlanPerformanceResponse | null }) {
   return (
@@ -42,15 +46,20 @@ export default function PlanLedger({ data }: { data: PlanPerformanceResponse | n
         {data.status === 'empty' ? <p>아직 정산한 계획이 없습니다. 첫 마감 정산 후 표시됩니다.</p> : <>
           <p>시작일 {data.started_at} · 마지막 정산일 {data.last_run_date}
             {!!data.missing_dates.length && ` · 판정 기록이 없어 빠진 날 ${data.missing_dates.length}일`}</p>
-          <Table title="계획 성과 요약" headers={headers}
-            rows={groups.map(([key, label]) => row(label, data.summary[key]))} />
-          <DecisionSummary data={data} />
-          <h3>최근 청산</h3>
-          <Table title="최근 계획 청산" headers={['종목', '구분', '계획일', '체결일', '청산일', '수익률', '청산 사유']}
-            rows={data.recent_trades.map(t => [
-              <>{t.name} <small>{t.code}</small></>, t.trade_allowed ? '허용' : '차단', t.signal_date, t.fill_date, t.exit_date,
-              <Change key="rate" value={t.return_pct} unit="%" />, reasons[t.reason],
-            ])} />
+          {isBlank(data.summary.all, data.recent_trades) ? <>
+            <p>아직 체결되거나 대기 중인 계획이 없습니다.</p>
+            {data.decision_status === 'malformed' && <DecisionSummary data={data} />}
+          </> : <>
+            <Table title="계획 성과 요약" headers={headers}
+              rows={groups.map(([key, label]) => row(label, data.summary[key]))} />
+            <DecisionSummary data={data} />
+            <h3>최근 청산</h3>
+            <Table title="최근 계획 청산" headers={['종목', '구분', '계획일', '체결일', '청산일', '수익률', '청산 사유']}
+              rows={data.recent_trades.map(t => [
+                <>{t.name} <small>{t.code}</small></>, t.trade_allowed ? '허용' : '차단', t.signal_date, t.fill_date, t.exit_date,
+                <Change key="rate" value={t.return_pct} unit="%" />, reasons[t.reason],
+              ])} />
+          </>}
         </>}
       </>}
     </section>

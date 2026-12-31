@@ -10,7 +10,7 @@
 
 ```
 scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge-screen
-  (네이버 수집 + 판정)        (원자적으로 교체)          (계획 가격을 빼고 반환)
+  (네이버 수집 + 판정)        (원자적으로 교체)          (투표 수를 빼고 반환)
 ```
 
 ## 응답 상태
@@ -19,7 +19,7 @@ scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge
 
 | 상황 | HTTP | 본문 |
 |---|---|---|
-| 정상 | 200 | 파일 내용 + `"status": "ok"`. `plan`의 `entry`·`stop`·`target`과 `algorithms[].exit`는 항상 `null`이며 투표 집계 숫자는 제외한다 |
+| 정상 | 200 | 파일 내용 + `"status": "ok"`. `algorithms[].exit`는 항상 `null`이며 투표 집계 숫자는 제외한다 |
 | 파일 없음 (배치가 아직 돌지 않음) | 200 | `{"status": "empty", "generated_at": null, "universe": null, "algorithms": [], "stocks": [], "failed": []}` |
 | 파일 손상 또는 읽기 실패 | 503 | `{"error": "judge_screen_malformed"}` |
 

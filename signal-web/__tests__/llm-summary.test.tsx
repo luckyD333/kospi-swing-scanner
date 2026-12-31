@@ -11,10 +11,11 @@ import Results from '@/app/screen/Results';
 import CatalogClient from '@/components/CatalogClient';
 import HomeCandidates from '@/components/HomeCandidates';
 import JudgeList from '@/components/JudgeList';
-import LlmVerdict from '@/components/LlmVerdict';
+import TickerCard from '@/components/TickerCard';
+import { LlmCell } from '@/components/LlmVerdict';
 import { fetchLlmSummaries } from '@/lib/api';
 import { homeCandidates } from '@/lib/home-candidates';
-import { homeMuse } from '@/lib/home-grid';
+import { homeMuse, mergeCards } from '@/lib/home-grid';
 import type { LlmStatus, LlmSummary } from '@/types/llm-judgment';
 import type { ScreenData, ScreenStock } from '@/types/judge-screen';
 import type { MusePick, MuseResultsResponse } from '@/types/muse-results';
@@ -41,7 +42,7 @@ const stocks: ScreenStock[] = names.map((name, i) => ({
 }));
 const screen: ScreenData = { ...(example as ScreenData), stocks };
 const picks: MusePick[] = names.map((name, i) => ({
-  rank: i + 1, code: codes[i], name, price: 10000, pct_change: 1, score: 80, stage: '상승', core_matches: [],
+  rank: i + 1, code: codes[i], name, price: 10000, pct_change: 1, entry: 9900, stop: 9500, target: 11000, score: 80, stage: '상승', core_matches: [],
   filter_passed: true, win_prob: 55, expert1_votes: null, expert2_votes: null, judges24: null, reason: '이유', counter: '',
 }));
 const generated_at = '2026-12-28T14:30:00+09:00';
@@ -75,28 +76,36 @@ function sortBy(value: string) {
 }
 
 it.each([
-  ['pending', 'AI 판정 대기 중'], ['excluded', '매매 제외'], ['skip', '계획 없음'], ['invalid', '안전 기준 미충족'],
+  ['pending', '판정 대기 중'], ['excluded', '매매 제외'], ['skip', '계획 없음'], ['invalid', '안전 기준 미충족'],
   ['valid', '통과'], ['expired', '판정 만료'], ['delayed', '갱신 지연'],
 ] as const)('%s 는 "%s"로 표시하고 통과일 때만 진입가를 보여 준다', (status, label) => {
   // 서버가 잘못 보내더라도 유효하지 않은 진입가는 표시하지 않는다
-  host.innerHTML = renderToStaticMarkup(<LlmVerdict summary={summary('000001', status, 72.5, 10100)} />);
+  host.innerHTML = renderToStaticMarkup(<LlmCell summary={summary('000001', status, 72.5, 10100)} />);
   expect(host.textContent).toContain('72.5%');
   expect(host.textContent).toContain(label);
   expect(host.textContent!.includes('10,100원')).toBe(status === 'valid');
 });
 
+it.each(['pending', 'excluded', 'valid', 'expired'] as const)('홈 카드는 판정이 %s 여도 추천이 저장한 가격을 신뢰도와 함께 표시한다', status => {
+  const [card] = mergeCards([], homeMuse(muse), null, { '000001': summary('000001', status, 72.5, 10100) });
+  host.innerHTML = renderToStaticMarkup(<TickerCard card={card} index={0} />);
+  expect(host.textContent).toMatch(/진입가9,900손절가9,500목표가11,000신뢰도72.5%/);
+  expect(host.textContent).not.toContain('10,100');
+});
+
 it('신뢰도가 없으면 —, 요약을 받지 못한 종목은 대기 중이 아니라 확인 불가로 표시한다', () => {
-  host.innerHTML = renderToStaticMarkup(<LlmVerdict summary={summary('000001', 'pending', null)} />);
-  expect(host.textContent).toMatch(/AI 매매 신뢰도—AI 판정 대기 중/);
-  host.innerHTML = renderToStaticMarkup(<LlmVerdict />);
-  expect(host.textContent).toContain('AI 판정 확인 불가');
+  const [card] = mergeCards([], homeMuse(muse), null, { '000001': summary('000001', 'pending', null) });
+  host.innerHTML = renderToStaticMarkup(<TickerCard card={card} index={0} />);
+  expect(host.textContent).toMatch(/신뢰도—판정 대기 중/);
+  host.innerHTML = renderToStaticMarkup(<TickerCard card={{ ...card, llm: undefined }} index={0} />);
+  expect(host.textContent).toContain('판정 확인 불가');
   expect(host.textContent).not.toContain('대기 중');
 });
 
 it.each([
-  ['홈', () => <CatalogClient cards={[]} muse={homeMuse(muse)} llm={llm} marketIndices={{}} generatedAtDisplay="" />],
-  ['후보', () => <HomeCandidates data={homeCandidates(screen, [])} llm={llm} />],
-])('%s는 기본 순서를 유지하고, 고르면 신뢰도순 정렬과 통과 종목 필터를 적용한다', (_, element) => {
+  ['홈', '9,900', () => <CatalogClient cards={[]} muse={homeMuse(muse)} llm={llm} marketIndices={{}} generatedAtDisplay="" />],
+  ['후보', '10,100원', () => <HomeCandidates data={homeCandidates(screen, [])} llm={llm} />],
+])('%s는 기본 순서를 유지하고, 고르면 신뢰도순 정렬과 통과 종목 필터를 적용한다', (_, price, element) => {
   mount(element());
   expect(host.textContent).toContain('모델이 추정한 값');
   expect(shown()).toEqual(names);
@@ -105,7 +114,7 @@ it.each([
   expect(shown()).toEqual(['나종목', '가종목', '다종목']);
   click(passedOnly());
   expect(shown()).toEqual(['가종목']);
-  expect(host.textContent).toContain('10,100원');
+  expect(host.textContent).toContain(price);
   click(passedOnly());
   sortBy(host.querySelector<HTMLOptionElement>('select[aria-label="정렬"] option')!.value);
   expect(shown()).toEqual(names);
@@ -115,7 +124,7 @@ it('스크리너는 점수순을 유지하고, 고르면 신뢰도순 정렬과 
   mount(<Results stocks={stocks} ids={[]} labels={new Map()} unknownCount={0} llm={llm} />);
   expect(host.textContent).toContain('모델이 추정한 값');
   expect(shown()).toEqual(names);
-  const header = [...host.querySelectorAll<HTMLButtonElement>('thead button')].find(b => b.textContent!.startsWith('AI 매매 신뢰도'))!;
+  const header = [...host.querySelectorAll<HTMLButtonElement>('thead button')].find(b => b.textContent!.startsWith('신뢰도'))!;
   click(header);
   expect(shown()).toEqual(['나종목', '가종목', '다종목']);
   click(header);
@@ -145,7 +154,7 @@ it('AI 추천은 추천 순위를 유지하며 판정을 붙이고, 판정 조�
   mount(<JudgeList data={muse} now={now} llm={llm} />);
   expect(shown()).toEqual(names);
   expect([...host.querySelectorAll('article')].slice(0, 3).map(a => a.textContent)).toEqual([
-    expect.stringMatching(/60%통과.*10,100원/), expect.stringMatching(/80%매매 제외/), expect.stringContaining('AI 판정 대기 중'),
+    expect.stringMatching(/9,900원.*60%통과/), expect.stringMatching(/80%매매 제외/), expect.stringContaining('판정 대기 중'),
   ]);
   flushSync(() => root!.render(<JudgeList data={muse} now={now} llm={null} />));
   expect(host.querySelector('[role="alert"]')!.textContent).toContain('AI 판정을 불러오지 못했습니다');
@@ -170,13 +179,14 @@ function mockApi(summaryStatus = 200) {
 }
 
 it.each([
-  ['홈', HomePage], ['후보', CandidatesPage], ['AI 추천', JudgePage], ['스크리너', ScreenPage],
-])('%s 화면은 판정을 종목별로 반복하지 않고 한 번에 조회하며, 실패해도 목록을 유지한다', async (_, page) => {
+  ['홈', '9,900', HomePage], ['후보', '10,100원', CandidatesPage],
+  ['AI 추천', '9,900원', JudgePage], ['스크리너', '10,100원', ScreenPage],
+])('%s 화면은 판정을 종목별로 반복하지 않고 한 번에 조회하며, 실패해도 목록을 유지한다', async (_, price, page) => {
   const calls = mockApi();
   host.innerHTML = renderToStaticMarkup(await page());
   expect(calls()).toHaveLength(1);
   expect(new URL(calls()[0]).searchParams.get('codes')!.split(',').sort()).toEqual(codes);
-  expect(host.textContent).toContain('10,100원');
+  expect(host.textContent).toContain(price);
 
   mockApi(503);
   host.innerHTML = renderToStaticMarkup(await page());

@@ -1,4 +1,4 @@
-"""공개 응답에 수식 진입·손절·목표 가격이 없고 저장 원본은 그대로인지."""
+"""화면이 쓰는 진입·손절·1차 목표 가격만 공개하고, 문장과 원장의 가격은 빼며, 저장 원본은 그대로인지."""
 from __future__ import annotations
 
 import json
@@ -16,9 +16,13 @@ from core.paper_trading import LABELS
 from .llm_helpers import TOKEN, get
 
 DAY = "2026-06-01"
-# 응답 어디에도 나오면 안 되는 계획 가격. 다른 값과 겹치지 않는 수를 쓴다
+# 다른 값과 겹치지 않는 수를 쓴다
 ENTRY, STOP, TARGET, TARGET_2, CHASE = 71230, 68410, 77650, 79990, 73360
-SECRETS = [form for price in (ENTRY, STOP, TARGET, TARGET_2, CHASE) for form in (str(price), f"{price:,}")]
+PRICES = (ENTRY, STOP, TARGET, TARGET_2, CHASE)
+# 문장에 쓰는 쉼표 표기는 모든 응답에서, 숫자 필드는 화면이 쓰지 않는 응답에서 나오면 안 된다
+SENTENCE_PRICES = [f"{price:,}" for price in PRICES]
+SECRETS = [*map(str, PRICES), *SENTENCE_PRICES]
+PLAN_KEYS = ("entry", "stop", "target")
 SENTENCE = f"진입 {ENTRY:,}원, 손절 {STOP:,}원, 목표 {TARGET:,}원이다."
 PLAN = {"entry": ENTRY, "stop": STOP, "target": TARGET}
 
@@ -40,14 +44,14 @@ def _save(root: Path, name: str, body: Any) -> Path:
     return path
 
 
-async def _public(url: str, source: Path) -> dict[str, Any]:
-    """두 번 읽어 캐시 뒤에도 가격이 없고, 원본 파일이 그대로인지 확인한 응답."""
+async def _public(url: str, source: Path, hidden: list[str] = SECRETS) -> dict[str, Any]:
+    """두 번 읽어 캐시 뒤에도 숨길 가격이 없고, 원본 파일이 그대로인지 확인한 응답."""
     before = source.read_bytes()
     assert any(secret.encode() in before for secret in SECRETS), "원본에 가격이 있어야 의미 있는 검사다"
     for _ in range(2):
         response = await get(url)
         assert response.status_code == 200
-        assert [secret for secret in SECRETS if secret in response.text] == []
+        assert [secret for secret in hidden if secret in response.text] == []
     assert source.read_bytes() == before
     return response.json()
 
@@ -84,11 +88,10 @@ async def test_signals(root: Path, signals: Path, with_market: bool) -> None:
             "generated_at": f"{DAY}T16:20:00+09:00", "market_indices": {},
             "tickers": {"000010": {"current_price": 70500, "change_pct": 1.5, "volume": 20}},
         })
-    signal = (await _public("signals", signals))["signals"][0]
+    signal = (await _public("signals", signals, [*SENTENCE_PRICES, str(TARGET_2), str(CHASE)]))["signals"][0]
     plan = signal["trade_plan"]
-    assert {key: plan[key] for key in ("entry", "stop", "target_1", "target_2", "max_chase", "derived")} == dict.fromkeys(
-        ("entry", "stop", "target_1", "target_2", "max_chase", "derived"),
-    )
+    assert (plan["entry"], plan["stop"], plan["target_1"]) == (ENTRY, STOP, TARGET)
+    assert (plan["target_2"], plan["max_chase"], plan["derived"]) == (None, None, None)
     assert (plan["rr_ratio"], plan["rsi_14"], signal["ranking"]["score"]) == (2.3, 41.5, 80.0)
     assert [c["value"] for c in signal["signal_components"]] == ["하락 → 상승", "28.0"]
     if with_market:
@@ -97,9 +100,9 @@ async def test_signals(root: Path, signals: Path, with_market: bool) -> None:
 
 
 async def test_signal_detail(signals: Path) -> None:
-    body = await _public("signals/000010", signals)
+    body = await _public("signals/000010", signals, [*SENTENCE_PRICES, str(TARGET_2), str(CHASE)])
     (match,) = body["matches"]
-    assert (match["trade_plan"]["entry"], match["trade_plan"]["derived"]) == (None, None)
+    assert (match["trade_plan"]["entry"], match["trade_plan"]["derived"]) == (ENTRY, None)
     assert match["trade_plan"]["rsi_1d"] == 41.5
     assert match["signal_freshness"]["price_drift_pct"] is body["signal_freshness"]["price_drift_pct"] is None
     assert match["signal_status"] and body["live_quote"]["current_price"] == 70000
@@ -116,15 +119,17 @@ async def test_judge_screen_and_etag(root: Path) -> None:
         ],
     }
     path = _save(root, "judge_screen.json", body)
-    public = await _public("judge-screen", path)
+    public = await _public("judge-screen", path, SENTENCE_PRICES)
     assert public["algorithms"][0]["exit"] is None
-    assert public["stocks"][0]["plan"] == {
-        "entry": None, "stop": None, "target": None, "rr": 2.3, "trade_allowed": True, "block_reasons": [],
-    }
+    assert public["stocks"][0]["plan"] == body["stocks"][0]["plan"]
     assert (public["stocks"][0]["supports"], public["stocks"][1]["plan"]) == ([{"price": 69000, "strength": 3}], None)
 
     tag = (await get("judge-screen")).headers["etag"]
     body["stocks"][0]["plan"]["entry"] = ENTRY + 10
+    _save(root, "judge_screen.json", body)
+    assert (await get("judge-screen")).headers["etag"] != tag, "진입가가 바뀌면 새 응답을 받아야 한다"
+    tag = (await get("judge-screen")).headers["etag"]
+    body["algorithms"][0]["exit"] = "공개하지 않는 값"
     _save(root, "judge_screen.json", body)
     assert (await get("judge-screen")).headers["etag"] == tag, "공개 내용이 같으면 ETag 도 같다"
     body["stocks"][0]["score"] = 71
@@ -150,14 +155,14 @@ async def test_muse_results(root: Path, view: str) -> None:
         }
 
     path = _save(root, "muse_results.json", {"history": [result("intraday", "16:00"), result("close", "15:45")]})
-    body = await _public(f"muse-results?view={view}", path)
+    body = await _public(f"muse-results?view={view}", path, SENTENCE_PRICES)
     assert body["history"] == []
     if view == "timestamp":
         assert body["latest"]["picks"] == []
         return
     (pick,) = body["latest"]["picks"]
     assert (pick["price"], pick["score"]) == (70000, 80)
-    assert (pick["entry"], pick["stop"], pick["target"]) == (None, None, None)
+    assert tuple(pick[key] for key in PLAN_KEYS) == (ENTRY, STOP, TARGET)
     if view == "full":
         assert (pick["reason"], pick["counter"]) == ("거래량이 늘었다.", "")
         assert pick["group_conclusions"] == {"expert": "찬성 우세.", "masters": None, "judges": None}
