@@ -269,14 +269,21 @@ async def test_expired_value_hides_prices_and_keeps_confidence(root: Path, monke
 async def test_recommendation_response_uses_valid_final_value(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     await _recommend()
     assert (_prices(await _pick()), (await _pick())["win_prob"]) == ((10050, 9500, 11001), 57)
-    _patch(root, stop=9700, confidence=61)
+    _patch(root, stop=9700, confidence=61, score=0)
     home, = (await get("muse-results?view=home")).json()["latest"]["picks"]
-    assert _prices(home) == _prices(await _pick()) == (10050, 9700, 11001)
-    assert (await _pick())["win_prob"] == 61
+    full = await _pick()
+    assert _prices(home) == _prices(full) == (10050, 9700, 11001)
+    assert home["score"] == full["score"] == 0
+    assert "filter_passed" not in home
+    assert full["win_prob"] == 61
     _patch(root, passed=False)
-    assert (_prices(await _pick()), (await _pick())["win_prob"]) == ((None,) * 3, 61)
+    failed = await _pick()
+    assert (_prices(failed), failed["win_prob"]) == ((None,) * 3, 61)
+    assert failed["filter_passed"] is False
     _clock(monkeypatch, NEXT_OPEN)
-    assert (_prices(await _pick()), (await _pick())["win_prob"]) == ((None,) * 3, 57)
+    original = await _pick()
+    assert (_prices(original), original["win_prob"]) == ((None,) * 3, 57)
+    assert original["filter_passed"] is True and original["score"] == 82.5
 
 
 @pytest.mark.parametrize("view", ["full", "home"])
