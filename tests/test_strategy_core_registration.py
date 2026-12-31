@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,6 +25,12 @@ from strategies import REGISTRY
 ROOT = Path(__file__).parent.parent
 FAMILY = "strategy_core"
 NAMES = {f"strategy_core_{d.id.lower()}": d.name for d in CORE_COMBOS}
+WEB_NAMES = {
+    "strategy_core_r1": "저점 급락 반전",
+    "strategy_core_r5": "신저가 반등",
+    "strategy_core_r3": "수렴 돌파+수급 확인",
+    "strategy_core_r4": "3일 하락 후 첫 상승+수급 확인",
+}
 REGIMES_7 = ("UPTREND_STRONG", "UPTREND_WEAK", "RANGE_TIGHT", "RANGE", "DOWNTREND_WEAK", "DOWNTREND_STRONG", "MIXED")
 
 each_sid = pytest.mark.parametrize("sid", list(NAMES))
@@ -138,8 +145,11 @@ def test_근거_칩(sid):
 
 @each_sid
 def test_웹_라벨_등록(sid):
-    labels = (ROOT / "signal-web/src/lib/strategy.ts").read_text(encoding="utf-8")
-    assert f"{sid}: '{NAMES[sid]}'" in labels
+    """웹은 labels.ts 의 CORE_NAMES 에 있는 화면용 이름을 쓴다. 서버 이름과 다른 것이 정상이다."""
+    lib = ROOT / "signal-web/src/lib"
+    block = re.search(r"CORE_NAMES[^{]*\{(.*?)\n\};", (lib / "labels.ts").read_text(encoding="utf-8"), re.DOTALL)
+    assert dict(re.findall(r"^  (\w+): '([^']+)',$", block[1], re.MULTILINE))[sid[-2:].upper()] == WEB_NAMES[sid]
+    assert "return CORE_NAMES[core]" in (lib / "strategy.ts").read_text(encoding="utf-8")
 
 
 # ── 신호 변환 ────────────────────────────────────────────────────────────────

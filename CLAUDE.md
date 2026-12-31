@@ -59,6 +59,10 @@ python scripts/plan_ledger.py --data-dir data --cache-root .cache
 python cli.py --strategy strategy_one_d_v2 --market KOSPI \
   --output-dir scan_results --format json --cache-root .cache
 
+# 두 코드의 마감 배치 결과 비교 (시작 커밋 1c812e1 과 작업 폴더). 시계를 고정하고 저장소 밖의 녹화한 외부 응답으로 실행한다.
+# 종료 코드: 0 차이 없음, 1 차이 있음, 2 비교할 수 없음. 새 녹화는 --record YYYY-MM-DD (외부 호출)
+python scripts/compare_close_batch.py
+
 # Phase 2: 가중치 인터뷰 → weights.yml 생성 (최초 1회)
 python cli.py --interview
 ```
