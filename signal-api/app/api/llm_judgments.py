@@ -57,7 +57,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.dates import _xkrx_calendar
 from core.engine.llm_delta import comparable_state
 from core.engine.llm_judgment import validate_judgment
-from core.llm_state import ensure_raw_state, latest_observations
+from core.llm_state import QuoteDocuments, ensure_raw_state, latest_observations, read_quote_documents
 from core.store import Store, StoreMalformedError, StoreNotFoundError
 from core.store.ticker_values import apply_judgment, expire_early, load_values
 
@@ -375,13 +375,14 @@ router.add_api_route(
 
 def observe_expiry(
     code: str, rows: list[StoredLlmJudgment], now: datetime, latest: dict[str, Any] | None = None,
+    documents: QuoteDocuments | None = None,
 ) -> list[StoredLlmJudgment]:
     """처음 조기 만료를 확인했을 때만 이력을 잠그고 저장한다. 색인의 캐시 객체는 바꾸지 않는다."""
     active = [row for row in rows if not is_expired(row, now)]
     if not active:
         return rows
     if latest is None:
-        latest = latest_observations(code, now, data_dir=_screen_path().parent)
+        latest = latest_observations(code, now, data_dir=_screen_path().parent, documents=documents)
     expired = {row.judgment.id for row in active if is_expired(row, now, latest)}
     if not expired:
         return rows
@@ -409,11 +410,17 @@ def observe_expiry(
 def summaries(codes: list[str], now: datetime) -> tuple[list[dict[str, Any]], list[str]]:
     """(요청한 순서의 최종 값 요약, 읽지 못한 종목)."""
     rows: dict[str, StoredLlmJudgment | None] = {}
+    try:
+        versions = _doc_store().versions("llm_judgments", codes)
+    except OSError:
+        logger.exception("판정 이력 조회 실패")
+        return [], codes
+    documents = read_quote_documents(_screen_path().parent)
     for code in codes:
         try:
-            row = load_representative(code)
+            row = _representative(_file(code), versions[code]) if code in versions else None
             if row is not None:
-                row, = observe_expiry(code, [row], now)
+                row, = observe_expiry(code, [row], now, documents=documents)
         except LlmJudgmentsMalformedError:
             logger.warning("판정 이력 손상: %s", code)
             continue
