@@ -63,7 +63,7 @@ echo "$UPDATED" | jq .
 | `passed` | `true` 또는 `false`. 처음 저장하거나 만료 뒤 다시 저장할 때 필수 |
 | `confidence`, `score` | 신뢰도와 점수. 각각 0~100 |
 | `stop`, `entry`, `target` | 1~10억 원 정수. 남아 있는 가격끼리도 손절가 < 진입가 < 목표가 순서 |
-| `reason` | 근거 500자 이내. 공개 금지 정보 제외 |
+| `reason` | 근거 500자 이내. 2차 목표가 등 공개 금지 문구가 있으면 422 |
 | `expires_at` | 시간대가 있는 미래 시각을 ISO 8601로 표시 |
 
 유효한 값을 고칠 때 생략한 항목은 유지한다. `null`은 그 항목을 비운다. `passed`와 `expires_at`은 비울 수 없다. 만료 뒤에도 버전은 이어진다. 처음 저장하거나 만료된 뒤에는 보낸 항목으로 값을 새로 구성한다. 이때 만료 시각을 생략하면 다음 거래일 08:10 KST가 된다. 대표 판정은 가격 변동이나 새 뉴스·공시로 더 일찍 만료될 수 있다.
@@ -77,9 +77,11 @@ patch_stock "{\"version\":$VERSION,\"confidence\":101}" | jq .
 patch_stock "{\"version\":$VERSION,\"confidence\":null}" | jq .
 ```
 
+[대표 LLM 판정](llm-judgments-api.md)과 [최신 AI 추천](muse-results-api.md)도 같은 종목의 최종 값을 갱신한다. 기존 `POST /api/external/information`은 별도의 추가 정보 이력을 남기므로 이 주소로 보낸 가격은 `final`과 다를 수 있다.
+
 ## 4. 종목 뉴스 전송과 조회
 
-`POST /api/stocks/{code}/news`는 쓰기 권한으로 한 번에 1~100건을 보낸다. 필수 항목은 제목(`title`, 200자), HTTP 또는 HTTPS 링크(`url`, 2,000자), 시간대가 있는 발행 시각(`published_at`)이다. 언론사(`publisher`, 200자)와 요약(`summary`, 2,000자)은 선택이다. 한 건이라도 잘못 보내면 전체를 거부한다.
+`POST /api/stocks/{code}/news`는 쓰기 권한으로 한 번에 1~100건을 보낸다. 필수 항목은 제목(`title`, 200자), 호스트가 있는 HTTP 또는 HTTPS 링크(`url`, 2,000자), 시간대가 있는 발행 시각(`published_at`)이다. 언론사(`publisher`, 200자)와 요약(`summary`, 2,000자)은 선택이다. 한 건이라도 잘못 보내면 전체를 거부한다.
 
 ```bash
 request "$BASE/stocks/$CODE/news" -H @- -H 'Content-Type: application/json' \

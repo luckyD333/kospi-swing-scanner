@@ -4,7 +4,7 @@ LLM이 낸 필터 판정과 가격 판정의 형식, 검증 규칙, 입력 상�
 
 | 코드 | 역할 |
 |---|---|
-| `core/llm_state.py` | `build_state(code, now, timeframe="1D")`가 저장된 파일로 원시 상태를 만든다 |
+| `core/llm_state.py` | `build_state(code, now, timeframe="1D")`가 DB의 판정·시장 스냅샷과 저장된 자료로 원시 상태를 만든다 |
 | `core/llm_judgment.py` | `validate_judgment(filter_raw, price_raw, style)`가 두 응답을 검증하고 가격을 보정한다 |
 | `tests/fixtures/llm_prices.json` | 다른 구현과 함께 쓰는 경계값 사례 |
 
