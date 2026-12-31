@@ -6,7 +6,10 @@ core/dates.py — 거래일 계산 헬퍼.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
+
+KST = timezone(timedelta(hours=9))
+PRE_OPEN = time(8, 10)
 
 
 def _now() -> datetime:
@@ -70,6 +73,12 @@ def trading_sessions(start: date, end: date) -> list[date]:
     if start > end:
         return []
     return [s.date() for s in _xkrx_calendar().sessions_in_range(pd.Timestamp(start), pd.Timestamp(end))]
+
+
+def next_pre_open(day: date) -> datetime:
+    """day 다음 거래일의 08:10 (KST). day 가 거래일이어도 그날은 제외한다."""
+    sessions = trading_sessions(day + timedelta(days=1), day + timedelta(days=20))
+    return datetime.combine(sessions[0], PRE_OPEN, KST)
 
 
 def is_same_trading_day(signal_date: date, today: date | None = None) -> bool:

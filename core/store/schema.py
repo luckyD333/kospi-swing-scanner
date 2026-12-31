@@ -132,6 +132,36 @@ CREATE INDEX IF NOT EXISTS idx_external_information_latest
     ON external_information (service_id, external_id, version DESC);
 CREATE INDEX IF NOT EXISTS idx_external_information_ticker
     ON external_information (ticker, kind, as_of DESC);
+CREATE TABLE IF NOT EXISTS ticker_values (
+    code TEXT PRIMARY KEY,
+    version INTEGER NOT NULL,
+    passed INTEGER NOT NULL,
+    confidence REAL,
+    score REAL,
+    entry INTEGER,
+    stop INTEGER,
+    target INTEGER,
+    reason TEXT,
+    judged_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ticker_news (
+    code TEXT NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    published_at TEXT NOT NULL,
+    publisher TEXT,
+    summary TEXT,
+    PRIMARY KEY (code, url)
+);
+CREATE INDEX IF NOT EXISTS idx_ticker_news_latest ON ticker_news (code, published_at DESC);
+CREATE TABLE IF NOT EXISTS ticker_list (
+    position INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    market TEXT,
+    type TEXT NOT NULL
+);
 """
 
 

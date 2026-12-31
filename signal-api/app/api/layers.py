@@ -30,6 +30,8 @@ ENDPOINT_LAYERS: dict[tuple[str, str], str] = {
     ("GET", "/api/catalog"): "web",
     ("GET", "/api/candidates"): "web",
     ("GET", "/api/information"): "web",
+    ("GET", "/api/stocks"): "web",
+    ("GET", "/api/stocks/{code}"): "web",
     # external: 외부 서비스 제공(인증 GET)
     ("GET", "/api/llm-state/{ticker}"): "external",
     ("GET", "/api/llm-judgments/targets"): "external",
@@ -41,6 +43,8 @@ ENDPOINT_LAYERS: dict[tuple[str, str], str] = {
     ("GET", "/api/external/stocks/{ticker}/candles"): "external",
     ("GET", "/api/external/stocks/{ticker}/inputs"): "external",
     ("GET", "/api/external/information"): "external",
+    ("GET", "/api/bars"): "external",
+    ("GET", "/api/stocks/{code}/news"): "external",
     # external: 외부 서비스 수신(인증 POST)
     ("POST", "/api/external/services"): "external",
     ("POST", "/api/external/services/{service_id}/token"): "external",
@@ -53,4 +57,6 @@ ENDPOINT_LAYERS: dict[tuple[str, str], str] = {
     ("POST", "/api/plan-judgments"): "external",
     ("POST", "/api/llm-judgments"): "external",
     ("POST", "/api/llm-judgments/batch"): "external",
+    ("PATCH", "/api/stocks/{code}"): "external",
+    ("POST", "/api/stocks/{code}/news"): "external",
 }

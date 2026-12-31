@@ -29,9 +29,14 @@ _VOTE_COUNTS = {"expert1_votes", "expert2_votes", "judges24"}
 
 
 def _published(pick: dict[str, Any]) -> dict[str, Any]:
-    """계획 가격과 투표 수는 저장만 하고 공개하지 않는다."""
+    """투표 수와 추천의 원래 가격은 저장만 하고 공개하지 않는다."""
     kept = {key: value for key, value in pick.items() if key not in _VOTE_COUNTS}
     return {**kept, "votes_detail": None, "group_conclusions": None, "entry": None, "stop": None, "target": None}
+
+
+def _published_final(pick: dict[str, Any]) -> dict[str, Any]:
+    """받은 가격이 유효한 최종 값이면 그 최종 가격을 공개한다."""
+    return {**_published(pick), **{name: pick[name] for name in ("entry", "stop", "target")}}
 
 
 def _pick(rank: int = 1, **overrides: Any) -> dict[str, Any]:
@@ -210,7 +215,7 @@ async def test_post_accepts_values_at_limits():
         response = await client.get(URL)
 
     assert stored.status_code == 201
-    assert response.json()["latest"]["picks"] == [_published(item) for item in payload["picks"]]
+    assert response.json()["latest"]["picks"] == [_published_final(item) for item in payload["picks"]]
 
 
 async def test_post_limits_body_size(results_path):
@@ -278,7 +283,7 @@ async def test_post_then_get_round_trip(results_path):
     # 기존 집계 전용 요청에는 새 필드의 기본값이 적용된다.
     assert all("votes_detail" not in pick for pick in second["picks"])
     assert body["latest"] == {
-        **second, "picks": [_published(pick) for pick in second["picks"]], "received_at": receipt["received_at"],
+        **second, "picks": [_published_final(pick) for pick in second["picks"]], "received_at": receipt["received_at"],
     }
     saved = json.loads(results_path.read_text(encoding="utf-8"))["history"][0]["picks"][0]
     assert {key: saved[key] for key in _VOTE_COUNTS} == {key: second["picks"][0][key] for key in _VOTE_COUNTS}

@@ -4,16 +4,18 @@
 
 | 메서드 | 경로 | 인증 | 용도 |
 |---|---|---|---|
-| `GET` | `/api/llm-state/{ticker}` | `X-Muse-Token` | 판정에 넣을 원시 상태 |
-| `GET` | `/api/llm-judgments/targets` | `X-Muse-Token` | 판정할 종목 목록 |
-| `POST` | `/api/llm-judgments` | `X-Muse-Token` | 판정 1건 저장 |
-| `POST` | `/api/llm-judgments/batch` | `X-Muse-Token` | 판정 여러 건 저장 |
+| `GET` | `/api/llm-state/{ticker}` | 토큰 | 판정에 넣을 원시 상태 |
+| `GET` | `/api/llm-judgments/targets` | 토큰 | 판정할 종목 목록 |
+| `POST` | `/api/llm-judgments` | 토큰 | 판정 1건 저장 |
+| `POST` | `/api/llm-judgments/batch` | 토큰 | 판정 여러 건 저장 |
 | `GET` | `/api/llm-judgments/summary` | 없음 | 종목별 대표 판정의 신뢰도·상태·진입가 |
 | `GET` | `/api/llm-judgments/{ticker}` | 없음 | 종목의 대표 판정과 최신 판정(공개 필드) |
 
 **대표 판정**은 `source`가 `universe`, `timeframe`이 `1D`, `style`이 `swing`인 판정 중 `judged_at`이 가장 늦은 1건이다.
 
-토큰은 [muse-results](./muse-results-api.md#서버-설정)와 같은 `MUSE_INGEST_TOKEN`이다.
+공용 토큰(`MUSE_INGEST_TOKEN`)이나 [서비스 토큰](./external-service-api.md)을 `X-Muse-Token` 또는 `Authorization: Bearer`로 보낸다. 서비스 토큰은 조회에 읽기 권한, 전송에 쓰기 권한이 필요하다. 서버에 공용 토큰이 없으면 서비스 토큰을 보내도 503이다.
+
+새 대표 판정을 저장하면 종목별 최종 값에서 점수만 유지한다. 다른 서비스가 수정한 값도 새 판정의 값으로 바뀌며 탈락하면 세 가격을 비운다. 중복 전송이나 대표가 되지 않은 판정은 최종 값을 바꾸지 않는다.
 
 ## GET /api/llm-state/{ticker}
 
@@ -107,6 +109,7 @@
 | 상태 | 본문 | 원인 |
 |---|---|---|
 | 401 | `{"error":"unauthorized"}` | 토큰 없음 또는 불일치 |
+| 403 | `{"error":"scope_forbidden"}` | 서비스 권한 부족 |
 | 409 | `{"error":"judgment_conflict"}` | 같은 `id`로 다른 본문을 보냄 |
 | 413 | `{"error":"payload_too_large"}` | 본문이 256KB 초과 |
 | 422 | `{"detail":[...]}` | 스키마 위반 |
@@ -161,17 +164,17 @@
 }
 ```
 
-`confidence`는 필터 응답의 `win_prob`이며 읽을 수 없으면 `null`이다. `entry`는 `valid`일 때만 값이 있다. 이력 파일이 손상된 종목은 `judgments`에서 빠지고 `unavailable`에 들어간다.
+요약과 상세의 `representative`는 종목별 최종 값을 쓴다. 대표 판정이 없어도 추천이나 외부 서비스의 수정으로 최종 값이 생길 수 있다. `confidence`는 최종 신뢰도다. `entry`는 통과했고 만료되지 않았으며 세 가격이 모두 있을 때만 값이 있다. 이력 파일이 손상된 종목은 `judgments`에서 빠지고 `unavailable`에 들어간다.
 
 | `status` | 의미 |
 |---|---|
-| `pending` | 대표 판정이 없음 |
-| `delayed` | 판정한 뒤 2거래일 이상 지남. 만료보다 먼저 본다 |
-| `expired` | [만료](#만료)됨. 다시 판정할 때까지 가격을 공개하지 않는다 |
-| `excluded` | 필터가 제외했거나 필터 승률이 기준 미만 |
+| `pending` | 대표 판정과 최종 값이 모두 없음 |
+| `delayed` | 최종 값이 만료됐고 대표 판정 뒤 2거래일 이상 지남 |
+| `expired` | 최종 값이 [만료](#만료)됨. 가격을 공개하지 않는다 |
+| `excluded` | 필터가 제외했거나 필터 승률이 기준 미만. 최종 값만 탈락한 경우도 포함 |
 | `skip` | 가격 응답이 `skip`이거나, 가격 승률 또는 손익비가 기준 미만 |
 | `invalid` | 응답 형식이나 가격 규칙이 틀렸거나 `state`가 없음 |
-| `valid` | 검증을 통과했고 아직 유효함 |
+| `valid` | 최종 값이 통과했고 만료되지 않음. 가격이 없을 수도 있음 |
 
 ### 만료
 
@@ -182,7 +185,7 @@
 - 현재가가 판정 때보다 2% 이상 움직였다. `price_move_2pct`와 같은 가격을 비교한다. 판정 이후 시세를 확인할 수 없으면 가격 변동으로 만료시키지 않는다.
 - 판정에 사용한 `state`에 없던 뉴스나 공시를 감지했다. 제목과 발행 시각을 함께 비교한다.
 
-요약·상세·판정 대상 조회에서 감지한 조기 만료 시각을 해당 판정 이력에 저장한다. 시세가 돌아오거나 문서가 목록에서 빠져도 새 판정을 받기 전까지 만료가 유지된다. 요약의 `expires_at`은 전송된 값이고, 상세의 `expires_at`은 실제 적용되는 기한이다.
+요약·상세·판정 대상, 종목과 AI 추천 조회에서 감지한 조기 만료 시각을 해당 판정 이력에 저장한다. 시세가 돌아오거나 문서가 목록에서 빠져도 새 판정을 받기 전까지 만료가 유지된다. 최종 값의 판정 시각이 해당 판정과 같으면 최종 값도 조기 만료된다. 요약은 판정 시각과 실제 만료 시각이 대표 판정과 같으면 전송된 `expires_at`을 주고 그 외에는 최종 값의 기한을 준다. 상세는 실제 적용되는 기한을 준다.
 
 홈, 후보, AI 추천, 스크리너가 이 응답으로 AI 매매 신뢰도, 상태, 진입가를 표시한다. 응답에 사유가 없으므로 제외와 `skip` 사유는 종목 상세에서만 보여 준다.
 
@@ -190,15 +193,15 @@
 
 `status`(`ok` 또는 `empty`), `code`, `name`, `representative`, `judgments`를 준다.
 
-`representative`는 대표 판정이 있을 때만 있다. 같은 판정을 `judgments`에는 넣지 않는다.
+대표 판정 없이 최종 값만 있어도 `status`는 `ok`이고 `representative`가 있다. 같은 판정을 `judgments`에는 넣지 않는다.
 
 | 필드 | 설명 |
 |---|---|
 | `status` | [summary](#get-apillm-judgmentssummary)와 같은 상태 |
-| `confidence`, `price_confidence` | 필터와 가격 응답의 `win_prob`. 읽을 수 없으면 `null` |
-| `reason` | 통과했으면 근거. 서버 규칙으로 탈락했으면 "손익비 1.5 미만" 같은 탈락 사유, LLM이 거부했으면 LLM의 사유. `valid`가 아니면 가격이 든 문장을 빼고, 거부 사유가 사라지면 `excludeCode`에 해당하는 문구를 표시한다 |
-| `prices` | `valid`일 때만 보정한 가격. 나머지는 `null` |
-| `judged_at`, `expires_at` | 판정 시각과 실제 기한. 전송한 기한, 다음 거래일 08:10 KST, 조기 만료 시각 중 가장 이른 시각을 적용한다 |
+| `confidence`, `price_confidence` | 최종 신뢰도와 가격 응답의 승률. 가격이 대표 판정과 다르면 가격 승률은 `null` |
+| `reason` | 외부 서비스가 근거를 바꾸면 수정한 값. 대표 판정에서 서버 규칙으로 탈락했으면 "손익비 1.5 미만" 같은 탈락 사유, LLM이 거부했으면 LLM의 사유. `prices`가 없으면 가격이 든 문장을 빼고, 거부 사유가 사라지면 `excludeCode`에 해당하는 문구를 표시한다 |
+| `prices` | 요약의 진입가와 같은 조건에서만 최종 가격을 준다. 가격이 대표 판정과 다르면 `chaseLimit`은 진입가다. 공개 조건을 충족하지 않으면 `prices`는 `null` |
+| `judged_at`, `expires_at` | 최종 값의 판정 시각과 실제 기한. 대표 판정은 전송한 기한, 다음 거래일 08:10 KST, 조기 만료 시각 중 가장 이른 시각을 적용한다 |
 
 `judgments`에는 출처·전략·시간봉·매매 유형마다 `judged_at`이 가장 늦은 1건이 있다. `final`이 먼저이고 나머지는 최신순이다.
 
@@ -241,8 +244,8 @@ cd signal-api
 
 - `/api/signals`, `/api/signals/{ticker}`
 - `/api/judge-screen`
-- `/api/muse-results`
+- `/api/muse-results`는 이 가공 뒤 [유효한 최종 가격](./muse-results-api.md#get-apimuse-results)을 채운다
 - `/api/plan-performance`, `/api/plan-judgments`
 - `/api/performance`
 
-`GET /api/plan-candidates`는 계획 판정의 입력이라 가격을 그대로 주며, `X-Muse-Token`이 있어야 조회할 수 있다.
+`GET /api/plan-candidates`는 계획 판정의 입력이라 가격을 그대로 주며, 읽기 권한이 있는 토큰이 필요하다.

@@ -57,23 +57,8 @@ def screen_body() -> dict[str, Any] | None:
 
 
 def llm_summaries(codes: list[str]) -> dict[str, dict[str, Any]]:
-    """대표 판정 요약. /api/llm-judgments/summary 와 같은 상태 판정을 쓴다."""
-    from ..api.llm_judgments import (
-        LlmJudgmentsMalformedError,
-        load_representative,
-        observe_expiry,
-    )
-    from .llm_representative import summary_view
+    """최종 값 요약. /api/llm-judgments/summary 와 같은 함수를 쓴다."""
+    from ..api.llm_judgments import summaries
 
-    now = datetime.now(KST)
-    out: dict[str, dict[str, Any]] = {}
-    for code in dict.fromkeys(c.upper() for c in codes):
-        try:
-            row = load_representative(code)
-            if row is not None:
-                row, = observe_expiry(code, [row], now)
-        except LlmJudgmentsMalformedError:
-            logger.warning("판정 이력 손상: %s", code)
-            continue
-        out[code] = summary_view(code, row, now)
-    return out
+    judgments, _ = summaries(list(dict.fromkeys(c.upper() for c in codes)), datetime.now(KST))
+    return {row["code"]: row for row in judgments}

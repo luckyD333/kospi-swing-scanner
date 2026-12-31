@@ -72,11 +72,21 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
   색인), plan_judgments, paper_trading·plan_ledger,
   fear_greed_peers·holding_recommendations. 외부 서비스·추가 정보는 문서가
   아니라 전용 테이블 `external_services`·`external_information`에 둔다
-  (서비스 토큰 해시와 추가 정보 버전 이력). 기본 DB는
+  (서비스 토큰 해시와 추가 정보 버전 이력). 종목별 최종 값(`ticker_values`),
+  종목과 링크별 뉴스(`ticker_news`), 수집한 종목 목록(`ticker_list`)도
+  같은 DB의 전용 표에 저장한다. 이 세 표에는 호환 JSON 파일이 없다. 기본 DB는
   `data/sigbora.sqlite3`이고 `SIGBORA_DB_PATH`로 고정한다. 배치와
   signal-api는 같은 DB를 써야 하며, 데이터 디렉터리가 다르면 이 값을 같은
   절대 경로로 맞춘다(deploy/signal-api.service 참고). 데이터·캐시
   디렉터리 자체는 각 호출부의 옵션·전용 환경변수가 정한다.
+- `scripts/collect.py`가 주식과 ETF 목록을 교체한다. 공개 목록은 최신 판정의
+  주식(실패 포함)에 `ticker_list`의 ETF를 합친다.
+- signal-api가 시작할 때 최종 값이 없는 종목만 대표 판정과 최신 AI 추천을
+  시각 순으로 반영해 채운다. 이후 새 대표 판정과 최신 추천은 각각 원본과
+  같은 DB 트랜잭션에서 최종 값을 갱신한다. 대표 판정은 점수를 유지하고
+  나머지를 바꾼다. 추천은 보낸 통과 여부·신뢰도·점수와 유효한 세 가격을
+  반영한다. 외부 서비스는 조회한 버전이 맞을 때만 같은 값을 수정한다.
+  LLM 요약·상세와 AI 추천 조회는 최종 값을 반영한다. 주문과 정산은 원본을 쓴다.
 - `core.store.Store`가 문서(kind+key) 단위로 호환 JSON 파일을 원자 교체한
   뒤 SQLite(WAL·트랜잭션)에 쓴다. payload 전체를 `documents`에 보존해 기존
   응답을 재현하고, 종목·이력 색인 테이블(snapshot_items, llm_judgments,
@@ -141,11 +151,16 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 - 서비스: 등록 때 1회 발급하는 서비스별 Bearer 토큰. 해시만 SQLite
   (`external_services`)에 저장하고, 교체하면 이전 토큰은 즉시 무효,
   폐기하면 인증이 거부된다. 서비스별 `scopes`(read/write)와
-  `allowed_kinds`(추가 정보 종류)를 검사한다. 이 토큰이 통하는 곳은
-  `/api/external/*`뿐이다.
+  `allowed_kinds`(추가 정보 종류)를 검사한다. 이 토큰은
+  `/api/external/*`와 종목·봉 API, 아래 기존 전용 API에 통하고 관리자 주소에는 통하지
+  않는다. 서버에서 `python scripts/register_external_service.py <이름>`으로도
+  등록하며, 같은 이름을 다시 등록하면 토큰을 새로 발급한다.
 - 기존 전용 API(판정 대상·원시 상태·계획 후보 조회와 LLM 판정·AI 추천·
-  시황·계획 판정 수신)는 서비스 토큰이 아니라 `X-Muse-Token` 공유 토큰
-  인증을 그대로 쓴다. 이 경로에서는 호출한 서비스가 구분되지 않는다.
+  시황·계획 판정 수신)는 공유 토큰(`MUSE_INGEST_TOKEN`)과 서비스 토큰을
+  모두 받는다. 헤더는 `X-Muse-Token`과 `Authorization: Bearer` 둘 다 된다.
+  기존 전용 API는 공유 토큰을 설정하지 않으면 서비스 토큰을 보내도 503이다.
+- [종목 수정·뉴스·봉 조회](./external-service-api.md)는 같은 두 헤더와 두 종류의
+  토큰을 받는다. 공유 토큰을 설정하지 않아도 서비스 토큰을 쓸 수 있다.
 
 | 방향 | 엔드포인트 | 내용 |
 |---|---|---|
@@ -153,6 +168,10 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 | 등록 | GET /api/external/services, /{service_id} (`me`=자기 정보) | 관리자 목록·상세, 자기 정보 |
 | 등록 | PATCH /api/external/services/{service_id} | 권한·허용 종류·활성 변경 |
 | 등록 | POST·DELETE /api/external/services/{service_id}/token | 토큰 교체·폐기 |
+| 제공 | GET /api/bars | 여러 종목의 1분·10분·1시간·일·주봉 조회 |
+| 조회 | GET /api/stocks/{code}/news | 종목 뉴스 최신순 조회 |
+| 수정 | PATCH /api/stocks/{code} | 종목별 최종 값 일부 수정 |
+| 수신 | POST /api/stocks/{code}/news | 종목 뉴스 저장, 같은 링크 교체 |
 | 제공 | GET /api/external/stocks, /{ticker} | 저장 종목 목록·검색, 상세·판정 요약(보유·투표 수·계획 가격 제외) |
 | 제공 | GET /api/external/stocks/{ticker}/candles | 저장된 일봉·분봉 기간 조회 |
 | 제공 | GET /api/external/stocks/{ticker}/inputs | 수급·재무·뉴스·공시 추가 입력(저장 데이터만) |
@@ -174,7 +193,7 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 재전송은 버전 이력으로 남긴다(`external_information` 테이블). 공개 금지
 정보(보유·평단·잔고·수량·투표 수)는 키와 문장 모두 수신 단계에서
 거부한다. 수신 정보는 종목 상세·시황에 출처와 기준 시각을 붙여 표시만
-하고 판정·정산에는 반영하지 않는다.
+하고 종목별 최종 값·판정·정산에는 반영하지 않는다.
 
 - **확장 지점**: 새 외부 서비스(뮤즈·피클 등)는 관리자 등록으로 토큰과
   권한을 발급받는다. 새 추가 정보 종류는
@@ -185,15 +204,19 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 토큰 없는 공개 GET. 라우터 모음 `signal-api/app/api/web.py`(일부 web GET은
 외부 라우터 파일에 함께 있다). 공개 가공(`public_prices.py`, 수식 가격과
 금지 문장 제거)은 signals·judge-screen·muse-results·performance·plan
-계열 응답에 적용된다. health·market·muse-market GET에는 이 가공이 없다
-(muse-market은 수신 단계의 금지 문장 검사를 거친 저장본을 주고,
-information은 공개용 변환을 거친다).
+계열 응답에 적용된다. health·market·muse-market GET에는 이 가공이 없다.
+muse-market은 수신할 때 형식을 검사하며 금지 문구를 검사하지 않는다.
+information은 공개용 변환을 거친다. muse-results는 가공 뒤 유효한 최종 가격을
+채운다. 종목 조회의 `final`에는 탈락한 종목의 가격이 남을 수 있으므로
+`prices_valid`가 true일 때만 쓴다.
 홈·스크리너·후보의 필터·정렬은 서버 API가 수행하고 프론트는 선택 상태와
 표시를 맡는다(요청 실패 시 기존 프론트 계산으로 표시를 유지한다).
 기본값에서는 기존 목록·순서와 같다.
 
 | 엔드포인트 | 화면 |
 |---|---|
+| GET /api/stocks | 주식·ETF 목록과 판정 요약, 최종 값 |
+| GET /api/stocks/{code} | 종목 정보와 전체 판정, 최종 값 |
 | GET /api/catalog | 홈 카드 출처·자산군·AI 통과·점수·차단·만료·목표 도달 필터와 6종 정렬 |
 | GET /api/judge-screen | 스크리너. 파라미터 없으면 기존 전체 응답, 있으면 조건식 AND/OR·프리셋·최소 점수·AI 통과 필터와 4종 정렬(조건별 ETag) |
 | GET /api/candidates | 후보 단계·AI 통과 필터와 점수·신뢰도 정렬 |
@@ -231,8 +254,8 @@ information은 공개용 변환을 거친다).
   signal-api와 signal-web은 systemd 서비스다.
 
 ## 남은 부채 (후속)
-- `signal-api`가 `sys.path`로 core를 import한다(signal-api/app 16파일,
-  scripts도 27파일이 같은 방식). 패키지 경계 정리는 후속.
+- `signal-api`가 `sys.path`로 core를 import한다(signal-api/app 20파일,
+  scripts도 29파일이 같은 방식). 패키지 경계 정리는 후속.
 - 전략 추가 시 정책 맵 여러 곳을 함께 고쳐야 한다.
-- 기존 전용 외부 API는 공유 토큰 1개라 서비스 구분이 없다. 서비스별
-  토큰은 `/api/external/*`에만 적용된다.
+- 기존 전용 외부 API는 공유 토큰과 서비스 토큰을 모두 받지만 어느
+  서비스가 보냈는지는 기록하지 않는다.
