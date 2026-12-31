@@ -27,7 +27,7 @@ SNAPSHOT_PATH = DATA_DIR / "market_snapshot.json"
 
 def _load_document(kind: str, data_dir: Path, compat_path: Path) -> dict:
     try:
-        payload = Store(data_dir).read(kind, compat_path=compat_path)
+        payload = Store(data_dir, batch=True).read(kind, compat_path=compat_path)
     except (StoreNotFoundError, StoreMalformedError):
         return {}
     return payload if isinstance(payload, dict) else {}
@@ -56,16 +56,17 @@ def _fetch_market_indices(today: str) -> dict[str, dict]:
         for market, key in [("KOSPI", "kospi"), ("KOSDAQ", "kosdaq")]:
             data = sources["index_quote"].get_market_index(market, today)
             if data:
-                result[key] = data
+                result[key] = {**data, "quoted_at": datetime.now(KST).isoformat()}
         macro = sources["macro"].get_macro_indices()
-        result.update(macro)
+        stamp = datetime.now(KST).isoformat()
+        result.update({key: {**item, "quoted_at": stamp} for key, item in macro.items()})
     except Exception as e:
         logger.warning(f"시장 지수 수집 실패: {e}")
         result = {}
 
     vix = fetch_vix()
     if vix:
-        result["vix"] = vix
+        result["vix"] = {**vix, "quoted_at": datetime.now(KST).isoformat()}
     return result
 
 
@@ -80,7 +81,7 @@ def _fetch_current_prices(tickers: list[str]) -> dict[str, dict]:
             quote = src.get_current_quote(ticker)
             if quote is None:
                 continue
-            result[ticker] = quote  # current_price, change_pct
+            result[ticker] = {**quote, "quoted_at": datetime.now(KST).isoformat()}
         except Exception as e:
             logger.warning(f"  {ticker} 현재가 수집 실패 (skip): {e}")
     return result
@@ -95,33 +96,11 @@ def main() -> None:
     tickers = _load_signal_tickers()
     prices = _fetch_current_prices(tickers)
 
-    def merge(snapshot: dict | None) -> dict | None:
-        if not snapshot:
-            return None
-        # collected_at 은 받지 못한 지수에도 적용되므로 지수별 시각을 따로 남긴다. 시각이 없던 지수는 전체 수집 시각이다
-        stored_indices = snapshot.setdefault("market_indices", {})
-        for index in stored_indices.values():
-            index.setdefault("quoted_at", snapshot.get("generated_at"))
-        if indices:
-            stored_indices.update({key: {**index, "quoted_at": now.isoformat()} for key, index in indices.items()})
-            logger.info(f"  시장 지수 갱신: {list(indices.keys())}")
-
-        existing_tickers = snapshot.setdefault("tickers", {})
-        updated = 0
-        for ticker, data in prices.items():
-            if ticker in existing_tickers:
-                # collected_at 은 갱신하지 않은 종목에도 적용되므로 종목별 시각을 따로 남긴다
-                existing_tickers[ticker].update(data, quoted_at=now.isoformat())
-                updated += 1
-            # full snapshot 없는 ticker는 skip — partial entry 생성 시 TickerSnapshot 검증 실패
-        logger.info(f"  현재가 갱신: {updated}/{len(tickers)}개 ({len(prices)-updated}개 full snapshot 없어 skip)")
-
-        snapshot.setdefault("source", {})["collected_at"] = now.isoformat()
-        return snapshot
-
+    now = datetime.now(KST)
     try:
-        merged = Store(DATA_DIR).update(
-            "market_snapshot", merge, compat_path=SNAPSHOT_PATH, indent=2,
+        merged = Store(DATA_DIR, batch=True).save_market(
+            {"market_indices": indices, "tickers": prices}, now.isoformat(), full=False,
+            compat_path=SNAPSHOT_PATH,
         )
     except StoreMalformedError:
         merged = None

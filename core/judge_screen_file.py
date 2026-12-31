@@ -31,7 +31,7 @@ def load_judge_screen(
     """판정 결과. 파일이 없거나 손상이면 경고를 남기고 None (예외를 던지지 않는다)."""
     resolved = resolve_judge_screen_path(path)
     try:
-        payload = Store(resolved.parent).read("judge_screen", compat_path=resolved)
+        payload = Store(resolved.parent, batch=True).read("judge_screen", compat_path=resolved)
     except StoreNotFoundError:
         logger.warning("판정 결과 파일 없음: %s (scripts/build_judge.py 실행 필요)", resolved)
         return None

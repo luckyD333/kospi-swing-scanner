@@ -16,10 +16,10 @@ class StoreError(OSError):
 def connect(path: str | Path) -> sqlite3.Connection:
     """DB 연결을 열고 스키마를 보장한다. 부모 디렉터리는 만든다."""
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
     try:
+        target.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(target, timeout=_BUSY_TIMEOUT_MS / 1000, isolation_level=None)
-    except sqlite3.Error as exc:
+    except (OSError, sqlite3.Error) as exc:
         raise StoreError(f"SQLite 연결 실패: {target} ({exc})") from exc
     conn.row_factory = sqlite3.Row
     try:

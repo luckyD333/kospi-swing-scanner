@@ -1,14 +1,16 @@
 """배치 생산자·소비자가 실제로 core.store(SQLite+호환 파일)를 쓰는지 확인한다."""
 from __future__ import annotations
 
-from datetime import datetime
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from core.judge_screen_file import load_judge_screen
-from core.store import Store
+from core.store import Store, StoreError
 
 KST = ZoneInfo("Asia/Seoul")
 SCREEN = {
@@ -93,3 +95,85 @@ def test_plan_ledger_마감본_DB만으로_읽기(tmp_path: Path) -> None:
     store.compat_path("judge_history", "2026-12-31").unlink()
     assert load_history(tmp_path / "data", date(2026, 12, 31)) == payload
     assert load_history(tmp_path / "data", date(2026, 12, 30)) is None
+
+
+def test_전체와_장중_동시_저장_100회(tmp_path: Path) -> None:
+    store = Store(tmp_path, batch=True)
+    signals = {"signals": [{"ticker": "005930"}]}
+    store.write("judge_screen", SCREEN)
+    store.write("signals", signals)
+    start = datetime(2026, 12, 30, 9, tzinfo=KST)
+
+    def market(price, per):
+        return {
+            "tickers": {"005930": {"current_price": price, "change_pct": price, "per": per}},
+            "market_indices": {"kospi": {"value": price}},
+        }
+
+    store.save_market(market(1, 0), start.isoformat(), full=True)
+    with ThreadPoolExecutor(2) as pool:
+        for i in range(1, 101):
+            full = start + timedelta(minutes=i)
+            live = (full + timedelta(seconds=1 if i % 2 else -1)).isoformat()
+            partial = market(20, 0)
+            partial["tickers"]["005930"].pop("per")
+            partial["tickers"]["000660"] = {"current_price": 3}
+            a = pool.submit(store.save_market, market(10, i), full.isoformat(), full=True)
+            b = pool.submit(Store(tmp_path, batch=True).save_market, partial, live, full=False)
+            a.result()
+            b.result()
+            snapshot = store.read("market_snapshot")
+            assert snapshot == json.loads((tmp_path / "market_snapshot.json").read_text())
+            value = 20 if i % 2 else 10
+            expected = {"current_price": value, "change_pct": value, "per": i}
+            if i % 2:
+                expected["quoted_at"] = live
+            assert snapshot["tickers"] == {"005930": expected}
+            assert snapshot["market_indices"]["kospi"]["value"] == value
+            assert store.read("judge_screen") == SCREEN
+            assert store.read("signals") == signals
+
+
+def test_손상_DB에서도_배치는_파일을_저장하고_수신은_실패(tmp_path, caplog):
+    store = Store(tmp_path, batch=True)
+    store.db_path.write_bytes(b"broken")
+    for kind in ("judge_screen", "signals", "paper_trading", "plan_ledger"):
+        path = store.write(kind, {"kind": kind})
+        assert store.read(kind) == json.loads(path.read_text()) == {"kind": kind}
+    snapshot = {"tickers": {"005930": {"current_price": 1}}, "market_indices": {}}
+    store.save_market(snapshot, "2026-12-30T10:00:00+09:00", full=True)
+    store.save_market({"tickers": {"005930": {"current_price": 2}}}, "2026-12-30T10:01:00+09:00", full=False)
+    assert store.read("market_snapshot")["tickers"]["005930"]["current_price"] == 2
+    assert "SQLite 기록 실패" in caplog.text
+    assert "SQLite 시세 저장 실패" in caplog.text
+    with pytest.raises(StoreError):
+        Store(tmp_path).write("muse_results", {"history": []})
+
+
+def test_전체_수집에서_빠진_지수는_같거나_늦게_받은_값만_유지(tmp_path):
+    store = Store(tmp_path)
+    start = "2026-12-30T09:02:00+09:00"
+    later = "2026-12-30T09:03:00+09:00"
+    store.save_market({"market_indices": {"old": {"value": 1}}}, "2026-12-30T09:00:00+09:00", full=True)
+    indices = {"kospi": {"value": 3, "quoted_at": later}, "kosdaq": {"value": 2, "quoted_at": start}}
+    store.save_market({"market_indices": indices}, later, full=False)
+    store.save_market({"market_indices": {}}, start, full=True)
+    assert store.read("market_snapshot")["market_indices"] == indices
+    with store._connect() as conn:
+        row = conn.execute("SELECT value FROM store_meta WHERE key='market_times'").fetchone()
+        assert json.loads(row[0])["market_indices"] == {"kospi": later, "kosdaq": start}
+
+
+@pytest.mark.parametrize("broken", ["{", "[]", '{"tickers": null}', '{"tickers": {"005930": "oops"}}'])
+def test_수신_시각_손상시_배치_파일_저장(tmp_path, caplog, broken):
+    store = Store(tmp_path, batch=True)
+    stamp = "2026-12-30T09:00:00+09:00"
+    store.save_market({"tickers": {}}, stamp, full=True)
+    with store._connect() as conn:
+        conn.execute("UPDATE store_meta SET value=? WHERE key='market_times'", (broken,))
+    snapshot = {"tickers": {"005930": {"current_price": 1}}, "market_indices": {}}
+    store.save_market(snapshot, stamp, full=True)
+    assert json.loads(store.compat_path("market_snapshot").read_text()) == snapshot
+    store.save_market({"tickers": {"005930": {"current_price": 2}}}, stamp, full=False)
+    assert json.loads(store.compat_path("market_snapshot").read_text())["tickers"]["005930"]["current_price"] == 2
+    assert caplog.text.count("SQLite 시세 저장 실패") == 2

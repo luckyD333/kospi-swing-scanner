@@ -88,7 +88,7 @@ def load_recommendations(path: str | Path) -> dict:
     """
     p = Path(path)
     try:
-        data = Store(p.parent).read("holding_recommendations", compat_path=p)
+        data = Store(p.parent, batch=True).read("holding_recommendations", compat_path=p)
     except StoreNotFoundError:
         return {}
     version = str(data.get("schema_version", "1.0"))
