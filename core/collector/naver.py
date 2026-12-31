@@ -588,3 +588,16 @@ class NaverCollector(NaverSource, NaverJudgeClient):
     def __init__(self, max_seconds: float = 600.0) -> None:
         NaverSource.__init__(self)
         NaverJudgeClient.__init__(self, max_seconds)
+
+    # DailyDataSource의 미지원 기본 구현이 MRO에서 먼저 잡히므로 판정 경로를 명시 위임한다.
+    def fetch_ranking(self, ranking: str, market: str, page: int) -> Any | None:
+        return NaverJudgeClient.fetch_ranking(self, ranking, market, page)
+
+    def fetch_basic(self, code: str) -> Any | None:
+        return NaverJudgeClient.fetch_basic(self, code)
+
+    def fetch_chart(self, chart_kind: str, code: str, start: str, end: str) -> Any | None:
+        return NaverJudgeClient.fetch_chart(self, chart_kind, code, start, end)
+
+    def fetch_item(self, item: str, code: str) -> Any | None:
+        return NaverJudgeClient.fetch_item(self, item, code)
