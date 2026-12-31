@@ -1,0 +1,430 @@
+"""종목 목록, 상세, 최종 값 수정, 종목 뉴스 API. 임시 데이터 폴더만 쓴다."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from app.main import app
+from app.models.muse import KST
+from core.dates import next_pre_open
+from core.store import connect, db_path
+from core.store.external import ExternalStore
+from core.store.ticker_info import replace_ticker_list
+from core.store.ticker_values import TickerValues, fill_values
+from fastapi.testclient import TestClient
+
+from .conftest import SAMPLE_SIGNALS, store_damage, store_write
+from .llm_helpers import FILTER, judgment
+
+JUDGED, FAILED, ETF, SIGNAL, HELD = "005930", "000660", "0000J0", "006340", "035720"
+client = TestClient(app, raise_server_exceptions=False)
+FIRST = {"passed": True, "confidence": 71.5, "entry": 70000, "stop": 67000, "target": 76000, "reason": "수급 개선"}
+
+
+@pytest.fixture(autouse=True)
+def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    for name in ("MUSE_DATA_DIR", "SIGBORA_DB_PATH", "SIGNAL_API_ADMIN_TOKEN", "MUSE_INGEST_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
+    store_write(tmp_path, "judge_screen", {
+        "generated_at": "2026-12-30T16:10:00+09:00", "universe": {"count": 2}, "algorithms": [],
+        "stocks": [{
+            "code": JUDGED, "name": "삼성전자", "market": "KOSPI", "price": 71200, "pct_change": 1.5,
+            "score": 88, "verdict": "매수", "stage": 3, "stage_name": "진입", "matched": ["R1"],
+            "plan": {"entry": 70123, "stop": 67123, "target": 76123, "trade_allowed": True},
+            "votes24": {"buy": 15, "neutral": 4, "sell": 5}, "masters": {"buy": 7, "sell": 2, "representative": "매수"},
+            "base_date": "2026-12-30",
+        }],
+        "failed": [{"code": FAILED, "name": "SK하이닉스", "reason": "일봉 없음"}],
+    })
+    store_write(tmp_path, "signals", SAMPLE_SIGNALS)
+    store_write(tmp_path, "market_snapshot", {"generated_at": "2026-12-30T16:20:00+09:00", "tickers": {
+        code: {"ticker": code, "name": "", "current_price": price, "change_pct": 0.5, "volume": 1000,
+               "market_cap_krw": 10**12, "fundamentals": {"per": 12.3}, "flow": {"foreign_ratio_pct": 55.1}}
+        for code, price in {JUDGED: 71000, FAILED: 0, ETF: 10500, SIGNAL: 17160, HELD: 40000}.items()
+    }})
+    with closing(connect(db_path(base_dir=tmp_path))) as conn:
+        replace_ticker_list(conn, [
+            {"code": "111111", "name": "지난 판정 종목", "market": "KOSPI", "type": "stock"},
+            {"code": ETF, "name": "KODEX 예시", "market": "KOSPI", "type": "etf"},
+        ])
+    return tmp_path
+
+
+def service(data: Path, name: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {ExternalStore(data).register_service(name)}"}
+
+
+@pytest.fixture
+def muse(data: Path) -> dict[str, str]:
+    return service(data, "muse-any")
+
+
+def patch(headers: dict[str, str], version: int, code: str = JUDGED, **changes: Any) -> Any:
+    return client.patch(f"/api/stocks/{code}", json={"version": version, **changes}, headers=headers)
+
+
+def final(code: str = JUDGED) -> dict[str, Any]:
+    return client.get(f"/api/stocks/{code}").json()["final"]
+
+
+def store_expired(data: Path, reason: str | None = None) -> None:
+    past = datetime.now(KST) - timedelta(days=10)
+    with closing(connect(db_path(base_dir=data))) as conn:
+        fill_values(conn, JUDGED, TickerValues(
+            passed=True, confidence=60, entry=70000, stop=67000, target=76000, reason=reason,
+            judged_at=past, expires_at=past + timedelta(days=1),
+        ))
+
+
+# -- 조회 ------------------------------------------------------------------
+def test_list_has_judged_failed_and_etf_only() -> None:
+    response = client.get("/api/stocks")
+    body = response.json()
+    assert response.headers["cache-control"] == "no-store"
+    assert body["generated_at"] == "2026-12-30T16:10:00+09:00" and body["total"] == 3
+    judged, failed, etf = body["items"]
+    empty = {
+        "version": 0, "passed": None, "confidence": None, "score": None, "entry": None, "stop": None, "target": None,
+        "reason": None, "judged_at": None, "expires_at": None, "expired": False, "prices_valid": False,
+    }
+    assert judged == {
+        "code": JUDGED, "name": "삼성전자", "market": "KOSPI", "type": "stock", "price": 71200, "pct_change": 1.5,
+        "judgment": {"score": 88, "verdict": "매수", "stage": 3, "stage_name": "진입", "base_date": "2026-12-30"},
+        "final": empty,
+    }
+    assert (failed["code"], failed["type"], failed["price"], failed["judgment"]) == (FAILED, "stock", None, None)
+    assert (etf["code"], etf["name"], etf["type"], etf["price"]) == (ETF, "KODEX 예시", "etf", 10500)
+
+
+@pytest.mark.parametrize(("query", "codes"), [
+    ("type=stock", [JUDGED, FAILED]), ("type=etf", [ETF]), (f"codes={ETF.lower()},{JUDGED},999999", [JUDGED, ETF]),
+    (f"type=etf&codes={JUDGED}", []), (f"codes={SIGNAL},{HELD}", []),
+])
+def test_list_filters_by_type_and_codes(query: str, codes: list[str]) -> None:
+    assert [item["code"] for item in client.get(f"/api/stocks?{query}").json()["items"]] == codes
+
+
+def test_detail_follows_public_rules() -> None:
+    response = client.get(f"/api/stocks/{JUDGED}")
+    body = response.json()
+    assert response.headers["cache-control"] == "no-store"
+    assert body["info"]["fundamentals"]["per"] == 12.3 and body["info"]["market_cap_krw"] == 10**12
+    assert body["judgment"]["matched"] == ["R1"] and body["judgment"]["plan"]["trade_allowed"] is True
+    assert body["judgment"]["plan"]["entry"] is None
+    assert body["judgment"]["votes24"] == {"buy_dominant": True}
+    assert not any(price in response.text for price in ("70123", "67123", "76123"))
+
+
+def test_detail_of_codes_outside_universe(data: Path) -> None:
+    signal = client.get(f"/api/stocks/{SIGNAL}")
+    assert (signal.status_code, signal.json()["name"], signal.json()["price"]) == (200, "대원전선", 17160)
+    assert not any(price in signal.text for price in ("15050", "14673", "15501", "15802"))
+    # 시세만 있는 종목은 보유 종목일 수 있다
+    for code in (HELD, "999999"):
+        response = client.get(f"/api/stocks/{code}")
+        assert (response.status_code, response.json()) == (404, {"error": "stock_not_found"})
+    now = datetime.now(KST)
+    with closing(connect(db_path(base_dir=data))) as conn:
+        fill_values(conn, "999999", TickerValues(passed=False, judged_at=now, expires_at=now + timedelta(days=1)))
+    assert final("999999")["version"] == 1
+
+
+def test_no_data_yet_and_damaged_data(data: Path, tmp_path_factory: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    store_damage(data, "judge_screen", "{")
+    response = client.get("/api/stocks")
+    assert (response.status_code, response.json()) == (503, {"error": "storage_failed"})
+    monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path_factory.mktemp("empty")))
+    assert client.get("/api/stocks").json() == {"generated_at": None, "total": 0, "items": []}
+
+
+# -- 최종 값 수정 ------------------------------------------------------------
+def test_two_unknown_services_share_one_final_value(data: Path, muse: dict[str, str]) -> None:
+    created = patch(muse, 0, **FIRST)
+    assert created.status_code == 200 and created.headers["cache-control"] == "no-store"
+    saved = created.json()["final"]
+    now = datetime.now(KST)
+    assert saved["expires_at"] == next_pre_open(now.date()).isoformat()
+
+    probe = service(data, "probe-svc")
+    edited = patch(probe, final()["version"], target=78000)
+    assert edited.status_code == 200
+    expected = {**saved, "version": 2, "target": 78000}
+    assert edited.json() == {"code": JUDGED, "final": expected}
+    assert final() == expected
+    assert client.get("/api/stocks").json()["items"][0]["final"] == expected
+
+
+def test_reregistered_service_loses_old_token(data: Path) -> None:
+    old = service(data, "probe-svc")
+    new = service(data, "probe-svc")
+    assert patch(old, 0, passed=True).status_code == 401
+    assert patch(new, 0, passed=True).status_code == 200
+
+
+def test_version_conflict_returns_current_value(muse: dict[str, str]) -> None:
+    patch(muse, 0, **FIRST)
+    patch(muse, 1, target=78000)
+    current = final()
+    response = patch(muse, 1, target=80000)
+    assert (response.status_code, response.json()) == (409, {"error": "version_conflict", "final": current})
+    assert final() == current
+
+
+def test_only_one_concurrent_first_write_wins(data: Path, muse: dict[str, str]) -> None:
+    other = service(data, "other")
+    with ThreadPoolExecutor(2) as pool:
+        responses = list(pool.map(lambda args: patch(args[0], 0, passed=True, confidence=args[1]),
+                                  [(muse, 10), (other, 20)]))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    winner = next(response for response in responses if response.status_code == 200)
+    assert final() == winner.json()["final"]
+
+
+def test_null_clears_only_that_element(muse: dict[str, str]) -> None:
+    before = patch(muse, 0, **FIRST).json()["final"]
+    after = patch(muse, 1, stop=None).json()["final"]
+    assert after == {**before, "version": 2, "stop": None, "prices_valid": False}
+
+
+@pytest.mark.parametrize("changes", [
+    {}, {"target": 69000}, {"entry": 0}, {"entry": -1}, {"entry": 70000.5}, {"entry": "70000"}, {"entry": True},
+    {"confidence": 100.1}, {"confidence": -1}, {"confidence": True}, {"score": 101}, {"passed": None},
+    {"expires_at": "2020-01-02T08:10:00+09:00"}, {"expires_at": "2099-01-02T08:10:00"}, {"expires_at": None},
+    {"unknown": 1}, {"reason": "가" * 501}, {"reason": "보유 수량 10주"},
+])
+def test_invalid_change_leaves_value_untouched(muse: dict[str, str], changes: dict[str, Any]) -> None:
+    before = patch(muse, 0, **FIRST).json()["final"]
+    response = patch(muse, 1, **changes)
+    assert response.status_code == 422 and response.json()["error"]
+    assert final() == before
+
+
+@pytest.mark.parametrize("body", [
+    '{"passed": true}', '{"version": null, "passed": true}', '{"version": -1, "passed": true}',
+    '{"version": 0, "passed": true, "confidence": NaN}', '{"version": 0, "passed": true, "score": 1e999}',
+    '{"version": 0, "passed": true, "\\ud800": 1}', '{"version": 0, "passed": true, "reason": "\\ud800"}',
+    '{"version": 0, "passed": true, "expires_at": "9999-12-31T23:59:59-10:00"}', "[]", "{",
+])
+def test_malformed_body_is_422(muse: dict[str, str], body: str) -> None:
+    response = client.patch(
+        f"/api/stocks/{JUDGED}", content=body, headers={**muse, "Content-Type": "application/json"},
+    )
+    assert (response.status_code, final()["version"]) == (422, 0)
+    assert response.json()["error"]
+
+
+def test_expired_value_is_treated_as_empty(data: Path, muse: dict[str, str]) -> None:
+    store_expired(data)
+    before = final()
+    assert (before["expired"], before["confidence"]) == (True, 60)
+    assert (before["entry"], before["stop"], before["target"]) == (None, None, None)
+    assert patch(muse, 1, target=78000).status_code == 422
+    assert final() == before
+    after = patch(muse, 1, passed=True, target=78000).json()["final"]
+    assert (after["version"], after["expired"], after["confidence"], after["entry"]) == (2, False, None, None)
+
+
+def test_price_sentence_is_hidden_when_prices_are_not_valid(data: Path) -> None:
+    store_expired(data, reason="수급이 좋아졌다. 70,000원에 매수한다.")
+    assert final()["reason"] == "수급이 좋아졌다."
+    assert client.get("/api/stocks").json()["items"][0]["final"]["reason"] == "수급이 좋아졌다."
+
+
+@pytest.mark.parametrize(("method", "path"), [("PATCH", ""), ("POST", "/news"), ("GET", "/news")])
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"X-Muse-Token": "wrong"}])
+def test_bad_token_is_401_before_body_is_read(method: str, path: str, headers: dict[str, str]) -> None:
+    response = client.request(method, f"/api/stocks/{JUDGED}{path}", content="{", headers=headers)
+    assert (response.status_code, response.json()) == (401, {"error": "unauthorized"})
+    assert final()["version"] == 0
+
+
+def test_shared_token_scope_size_and_unknown_code(
+    data: Path, muse: dict[str, str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert patch(muse, 0, HELD, passed=True).status_code == 404
+    assert patch(muse, 0, "12345", passed=True).status_code == 422
+    big = client.patch(f"/api/stocks/{JUDGED}", content=b" " * (1024 * 1024 + 1), headers=muse)
+    assert (big.status_code, big.json()) == (413, {"error": "payload_too_large"})
+    store = ExternalStore(data)
+    store.update_service(store.list_services()[0]["service_id"], {"scopes": ["read"]})
+    assert patch(muse, 0, passed=True).status_code == 403
+    monkeypatch.setenv("MUSE_INGEST_TOKEN", "shared-token-for-test")
+    assert patch({"X-Muse-Token": "shared-token-for-test"}, 0, passed=True).status_code == 200
+
+
+# -- 기존 LLM 판정과의 연결 ---------------------------------------------------
+@pytest.fixture
+def judging(muse: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """기존 수신 주소는 공용 토큰을 설정한 서버에서만 열린다."""
+    monkeypatch.setenv("MUSE_INGEST_TOKEN", "shared-token-for-test")
+    return muse
+
+
+def judge(headers: dict[str, str], **changes: Any) -> None:
+    now = datetime.now(KST)
+    quote = {"as_of": (now - timedelta(minutes=20)).isoformat(), "price": 71000}
+    body = judgment(JUDGED, **{
+        "judged_at": (now - timedelta(minutes=10)).isoformat(), "expires_at": (now + timedelta(days=30)).isoformat(),
+        "state": {"stock": {"code": JUDGED, "live_quote": quote, "news": [], "disclosures": []}}, **changes,
+    })
+    assert client.post("/api/llm-judgments", json=body, headers=headers).status_code == 201
+
+
+def change_market(data: Path, reason: str) -> None:
+    """판정 뒤에 시세가 2% 넘게 움직였거나 새 뉴스, 새 공시가 나온 상태로 만든다."""
+    now = datetime.now(KST)
+    if reason == "price":
+        store_write(data, "market_snapshot", {
+            "generated_at": now.isoformat(), "tickers": {JUDGED: {"ticker": JUDGED, "current_price": 73000}},
+        })
+        return
+    row = {"title": "새 소식", "datetime": (now - timedelta(minutes=1)).isoformat()}
+    stored = {"fetched_at": now.isoformat(), "data": [{"items": [row]}] if reason == "news" else [row]}
+    path = data / "judge_cache" / f"{JUDGED}.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({reason: stored}), encoding="utf-8")
+
+
+def listed() -> dict[str, Any]:
+    return client.get(f"/api/stocks?codes={JUDGED}").json()["items"][0]["final"]
+
+
+def summary() -> dict[str, Any]:
+    return client.get(f"/api/llm-judgments/summary?codes={JUDGED}").json()["judgments"][0]
+
+
+def representative() -> dict[str, Any]:
+    return client.get(f"/api/llm-judgments/{JUDGED}").json()["representative"]
+
+
+def test_target_patched_after_llm_judgment_is_the_same_everywhere(data: Path, judging: dict[str, str]) -> None:
+    pick = {"rank": 1, "code": JUDGED, "name": "삼성전자", "score": 82.5, "win_prob": 57, "reason": "거래량 증가"}
+    recommended = {"generated_at": (datetime.now(KST) - timedelta(minutes=30)).isoformat(), "picks": [pick]}
+    assert client.post("/api/muse-results", json=recommended, headers=judging).status_code == 201
+    judge(judging)
+    before = final()
+    response = patch(service(data, "probe-svc"), before["version"], target=11200)
+    assert response.status_code == 200
+    expected = {**before, "version": before["version"] + 1, "target": 11200}
+    assert response.json()["final"] == final() == listed() == expected
+    assert (expected["entry"], expected["stop"], expected["confidence"]) == (10000, 9600, 70)
+
+    assert (summary()["status"], summary()["confidence"], summary()["entry"]) == ("valid", 70, 10000)
+    assert representative()["confidence"] == 70
+    assert representative()["prices"] == {"entry": 10000, "stop": 9600, "target": 11200, "chaseLimit": 10000}
+    row, = client.get("/api/muse-results").json()["latest"]["picks"]
+    assert (row["entry"], row["stop"], row["target"], row["win_prob"]) == (10000, 9600, 11200, 70)
+
+
+def test_stock_rejected_by_llm_becomes_valid_after_patch(data: Path, judging: dict[str, str]) -> None:
+    judge(judging, filter={**FILTER, "passed": False, "win_prob": 20}, price=None)
+    assert (summary()["status"], final()["passed"]) == ("excluded", False)
+    prices = {"entry": 70000, "stop": 67000, "target": 76000}
+    assert patch(service(data, "probe-svc"), final()["version"], passed=True, **prices).status_code == 200
+    assert (summary()["status"], summary()["entry"]) == ("valid", 70000)
+    assert representative()["status"] == "valid"
+    assert representative()["prices"] == {**prices, "chaseLimit": 70000}
+    assert final()["prices_valid"] is True
+
+
+@pytest.mark.parametrize("reason", ["price", "news", "disclosure"])
+@pytest.mark.parametrize("read", [listed, final], ids=["목록", "상세"])
+def test_early_expiry_shows_before_old_address_is_called(
+    data: Path, judging: dict[str, str], read: Any, reason: str,
+) -> None:
+    judge(judging)
+    valid = read()
+    assert (valid["prices_valid"], valid["entry"]) == (True, 10000)
+    change_market(data, reason)
+    expired = read()
+    assert (expired["expired"], expired["prices_valid"], expired["confidence"]) == (True, False, 70)
+    assert (expired["entry"], expired["stop"], expired["target"]) == (None, None, None)
+    assert expired["version"] == valid["version"] + 1
+    assert (summary()["status"], representative()["status"]) == ("expired", "expired")
+    assert representative()["expires_at"] == expired["expires_at"]
+    assert final() == listed() == expired  # 기존 주소로 조회한 뒤에도 그대로다
+
+
+def test_patch_does_not_merge_into_early_expired_value(data: Path, judging: dict[str, str]) -> None:
+    judge(judging)
+    version = final()["version"]
+    change_market(data, "disclosure")
+    response = patch(judging, version, target=11200)
+    assert (response.status_code, response.json()["error"]) == (409, "version_conflict")
+    current = response.json()["final"]
+    assert (current["version"], current["expired"], current["target"]) == (version + 1, True, None)
+    assert final() == current
+    assert patch(judging, version + 1, target=11200).status_code == 422
+
+    prices = {"entry": 70000, "stop": 67000, "target": 76000}
+    assert patch(judging, version + 1, passed=True, **prices).status_code == 200
+    assert (final()["prices_valid"], summary()["status"], summary()["entry"]) == (True, "valid", 70000)
+
+
+# -- 뉴스 ------------------------------------------------------------------
+def news(n: int = 1, **changes: Any) -> dict[str, Any]:
+    return {"title": f"제목 {n}", "url": f"https://example.com/{n}",
+            "published_at": f"2026-12-30T09:{n % 60:02d}:00+09:00", **changes}
+
+
+def send(headers: dict[str, str], items: list[dict[str, Any]], code: str = JUDGED) -> Any:
+    return client.post(f"/api/stocks/{code}/news", json={"items": items}, headers=headers)
+
+
+def titles(headers: dict[str, str], query: str = "") -> list[str]:
+    return [row["title"] for row in client.get(f"/api/stocks/{JUDGED}/news{query}", headers=headers).json()["items"]]
+
+
+def test_news_is_latest_first_and_unique_by_url(muse: dict[str, str]) -> None:
+    # 시간대가 달라도 실제 발행 시각으로 정렬한다
+    late = news(3, published_at="2026-12-30T01:00:00Z", publisher="예시일보", summary="외국인 보유 비중과 증권 계좌 증가")
+    response = send(muse, [news(1), late, news(2)])
+    assert (response.status_code, response.json()) == (
+        201, {"status": "stored", "code": JUDGED, "received_count": 3})
+    assert titles(muse) == ["제목 3", "제목 2", "제목 1"] and titles(muse, "?limit=1") == ["제목 3"]
+    send(muse, [news(1, title="고친 제목")])
+    assert titles(muse) == ["제목 3", "제목 2", "고친 제목"]
+    first = client.get(f"/api/stocks/{JUDGED}/news", headers=muse)
+    assert first.headers["cache-control"] == "no-store"
+    assert first.json()["items"][0] == {
+        "title": "제목 3", "url": "https://example.com/3", "published_at": "2026-12-30T01:00:00.000000+00:00",
+        "publisher": "예시일보", "summary": "외국인 보유 비중과 증권 계좌 증가",
+    }
+
+
+@pytest.mark.parametrize("bad", [
+    {"url": "javascript:alert(1)"}, {"url": "ftp://example.com/1"}, {"url": "https://" + "a" * 2000},
+    {"title": ""}, {"title": " "}, {"title": "가" * 201}, {"summary": "가" * 2001}, {"unknown": 1},
+    {"published_at": "2026-12-30T09:00:00"}, {"published_at": "2026-12-30"},
+    {"published_at": "0001-01-01T00:00:00+09:00"},
+])
+def test_one_bad_news_item_rejects_all(muse: dict[str, str], bad: dict[str, Any]) -> None:
+    assert send(muse, [news(1), news(2, **bad)]).status_code == 422
+    assert titles(muse) == []
+
+
+def test_news_count_limits_and_unknown_code(muse: dict[str, str]) -> None:
+    items = [news(n, summary="가" * 2000) for n in range(100)]
+    body = json.dumps({"items": items}, ensure_ascii=False).encode()
+    json_type = {"Content-Type": "application/json"}
+    assert client.post(f"/api/stocks/{JUDGED}/news", content=body, headers=muse | json_type).status_code == 201
+    assert len(titles(muse)) == 100
+    assert send(muse, [news(n) for n in range(101)]).status_code == 422
+    assert send(muse, []).status_code == 422
+    assert client.get(f"/api/stocks/{JUDGED}/news?limit=101", headers=muse).status_code == 422
+    assert send(muse, [news(1)], HELD).status_code == 404
+
+
+def test_database_failure_is_503(data: Path, muse: dict[str, str]) -> None:
+    with closing(sqlite3.connect(db_path(base_dir=data))) as conn:
+        conn.execute("DROP TABLE ticker_values")
+        conn.execute("CREATE TABLE ticker_values (code TEXT)")
+    response = patch(muse, 0, passed=True)
+    assert (response.status_code, response.json()) == (503, {"error": "storage_failed"})
