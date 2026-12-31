@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import Any
 
 _BUSY_TIMEOUT_MS = 5000
 
@@ -57,3 +58,29 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         raise
     else:
         conn.execute("COMMIT")
+
+
+@contextmanager
+def write_transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """이미 연 트랜잭션이 있으면 그 안에서 쓰고, 없으면 새로 연다. SQLite 오류는 StoreError 로 바꾼다."""
+    try:
+        if conn.in_transaction:
+            yield conn
+        else:
+            with transaction(conn):
+                yield conn
+    except sqlite3.Error as exc:
+        raise StoreError(f"SQLite 저장 실패: {exc}") from exc
+
+
+def fetch_existing(path: str | Path, sql: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+    """조회만 한다. DB 나 표가 아직 없으면 만들지 않고 빈 목록을 준다."""
+    if not Path(path).exists():
+        return []
+    try:
+        with closing(connect_existing(path)) as conn:
+            return conn.execute(sql, params).fetchall()
+    except sqlite3.Error as exc:
+        if isinstance(exc, sqlite3.OperationalError) and "no such table" in str(exc):
+            return []
+        raise StoreError(f"SQLite 조회 실패: {path} ({exc})") from exc

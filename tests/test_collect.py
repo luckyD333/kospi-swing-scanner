@@ -15,6 +15,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from core.store.ticker_info import read_ticker_list
+
 
 @pytest.fixture(autouse=True)
 def _prevent_vkospi_network_call(monkeypatch):
@@ -839,3 +841,28 @@ def test_판정_전체를_수집하고_계좌_종목은_시세만_추가한다(t
     assert manifest["include_etf"]
     assert manifest["etf_tickers"] == ["069500"]
     client.get_tickers.assert_called_once_with("ETF", "20260430")
+    assert read_ticker_list(data / "sigbora.sqlite3") == [
+        {"code": "005930", "name": "005930", "market": None, "type": "stock"},
+        {"code": "000660", "name": "000660", "market": None, "type": "stock"},
+        {"code": "069500", "name": "종목069500", "market": "KOSPI", "type": "etf"},
+    ]
+
+
+def test_종목_목록_DB_저장이_실패해도_수집을_끝낸다(tmp_path, monkeypatch, caplog):
+    from scripts.collect import CollectConfig, run_collect
+
+    screen = tmp_path / "judge_screen.json"
+    monkeypatch.setenv("JUDGE_SCREEN_PATH", str(screen))
+    screen.write_text(json.dumps({
+        "generated_at": "2026-04-30T16:15:00+09:00",
+        "stocks": [{"code": "005930", "name": "삼성전자", "market": "KOSPI"}], "failed": [],
+    }))
+    monkeypatch.setenv("SIGBORA_DB_PATH", str(tmp_path))  # 폴더라서 DB 로 열 수 없다
+    client = _make_mock_client()
+    client.get_tickers.return_value = ["069500"]
+    cfg = CollectConfig(market="ALL", base_tfs=["1D"], min_etf_volatility_pct=0)
+    with patch("scripts.collect.DataClient", return_value=client):
+        run_collect(cfg, target_date="20260430")
+    assert "종목 목록 DB 저장 실패" in caplog.text
+    assert json.loads((cfg.cache_root / "manifest.json").read_text())["etf_tickers"] == ["069500"]
+    assert (tmp_path / "data" / "market_snapshot.json").exists()
