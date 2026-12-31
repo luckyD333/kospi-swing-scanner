@@ -134,6 +134,11 @@ if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
 fi
 popd >/dev/null
 
+# API 서비스(www-data)가 SQLite DB와 호환 파일에 쓸 수 있게 데이터 소유권을 맞춘다.
+if [[ "${EUID:-$(id -u)}" -eq 0 && -d data ]]; then
+  chown -R "$WEB_USER" data
+fi
+
 log "systemd 서비스 재시작"
 if [[ "$SYSTEMD_DAEMON_RELOAD" == "1" ]]; then
   run_systemctl daemon-reload
