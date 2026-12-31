@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from core.judge_screen_file import load_judge_screen
-from core.store import Store, StoreError
+from core.store import Store, StoreError, StoreNotFoundError
 
 KST = ZoneInfo("Asia/Seoul")
 SCREEN = {
@@ -104,21 +104,24 @@ def test_전체와_장중_동시_저장_100회(tmp_path: Path) -> None:
     store.write("signals", signals)
     start = datetime(2026, 12, 30, 9, tzinfo=KST)
 
-    def market(price, per):
+    def market(price, per, quoted):
+        """실제 수집처럼 지수마다 받은 시각 quoted_at 을 붙인다(scripts/collect.py 의 _fetch_market_indices)."""
         return {
             "tickers": {"005930": {"current_price": price, "change_pct": price, "per": per}},
-            "market_indices": {"kospi": {"value": price}},
+            "market_indices": {"kospi": {"value": price, "quoted_at": quoted}},
         }
 
-    store.save_market(market(1, 0), start.isoformat(), full=True)
+    store.save_market(market(1, 0, start.isoformat()), start.isoformat(), full=True)
     with ThreadPoolExecutor(2) as pool:
         for i in range(1, 101):
             full = start + timedelta(minutes=i)
             live = (full + timedelta(seconds=1 if i % 2 else -1)).isoformat()
-            partial = market(20, 0)
+            # 전체 수집은 봉 수집을 시작한 뒤에 지수를 받으므로 장중 값보다 늘 늦다.
+            quoted = (full + timedelta(seconds=2)).isoformat()
+            partial = market(20, 0, live)
             partial["tickers"]["005930"].pop("per")
             partial["tickers"]["000660"] = {"current_price": 3}
-            a = pool.submit(store.save_market, market(10, i), full.isoformat(), full=True)
+            a = pool.submit(store.save_market, market(10, i, quoted), full.isoformat(), full=True)
             b = pool.submit(Store(tmp_path, batch=True).save_market, partial, live, full=False)
             a.result()
             b.result()
@@ -129,7 +132,8 @@ def test_전체와_장중_동시_저장_100회(tmp_path: Path) -> None:
             if i % 2:
                 expected["quoted_at"] = live
             assert snapshot["tickers"] == {"005930": expected}
-            assert snapshot["market_indices"]["kospi"]["value"] == value
+            # 지수는 현재가와 달리 받은 시각으로 비교하므로 늘 전체 수집 값이 남는다.
+            assert snapshot["market_indices"]["kospi"] == {"value": 10, "quoted_at": quoted}
             assert store.read("judge_screen") == SCREEN
             assert store.read("signals") == signals
 
@@ -148,6 +152,52 @@ def test_손상_DB에서도_배치는_파일을_저장하고_수신은_실패(tm
     assert "SQLite 시세 저장 실패" in caplog.text
     with pytest.raises(StoreError):
         Store(tmp_path).write("muse_results", {"history": []})
+
+
+def test_전체_수집_지수는_받은_시각으로_비교한다(tmp_path):
+    """봉 수집을 시작한 뒤에 받은 전체 수집 지수는 그 사이의 장중 지수에 밀리지 않는다."""
+    store = Store(tmp_path)
+    day = "2026-12-30T"
+    store.save_market({
+        "market_indices": {"kospi": {"value": 100, "quoted_at": f"{day}09:00:00+09:00"}},
+        "tickers": {"005930": {"current_price": 1000}},
+    }, f"{day}09:00:00+09:00", full=True)
+    # 전체 수집이 10:00 에 봉 수집을 시작한 사이 장중 수집이 10:05 값을 저장한다.
+    store.save_market({
+        "market_indices": {"kospi": {"value": 105, "quoted_at": f"{day}10:05:00+09:00"}},
+        "tickers": {"005930": {"current_price": 1050, "change_pct": 5.0}},
+    }, f"{day}10:05:00+09:00", full=False)
+    store.save_market({
+        "market_indices": {"kospi": {"value": 110, "quoted_at": f"{day}10:10:00+09:00"}},
+        "tickers": {"005930": {"current_price": 1100, "change_pct": 10.0}},
+    }, f"{day}10:00:00+09:00", full=True)
+    snapshot = store.read("market_snapshot")
+    assert snapshot["market_indices"]["kospi"]["value"] == 110
+    # 전체 수집의 현재가는 봉 수집 시작 시각(10:00)으로 비교하므로 10:05 장중 값이 남는다.
+    assert snapshot["tickers"]["005930"]["current_price"] == 1050
+
+    # 전체 수집보다 먼저 받은 장중 지수가 뒤늦게 저장돼도 110 을 밀어내지 못한다.
+    store.save_market({
+        "market_indices": {"kospi": {"value": 109, "quoted_at": f"{day}10:09:50+09:00"}},
+    }, f"{day}10:09:50+09:00", full=False)
+    assert store.read("market_snapshot")["market_indices"]["kospi"]["value"] == 110
+
+
+def test_DB도_파일도_못_읽으면_배치가_자료_없음으로_보지_않는다(tmp_path, caplog):
+    """조회 실패를 자료 없음으로 바꾸면 배치가 가상 계좌와 원장을 새로 만들어 이력을 덮어쓴다."""
+    store = Store(tmp_path, batch=True)
+    store.write("paper_trading", {"last_run_date": "2026-12-01"}, indent=None)
+    store.db_path.write_bytes(b"broken")
+    assert store.read("paper_trading") == {"last_run_date": "2026-12-01"}
+    assert "SQLite 조회 실패" in caplog.text
+
+    store.compat_path("paper_trading").unlink()
+    with pytest.raises(StoreError):
+        store.read("paper_trading")
+    # 첫 실행(DB 파일 자체가 없음)은 지금처럼 자료 없음이다.
+    store.db_path.unlink()
+    with pytest.raises(StoreNotFoundError):
+        store.read("paper_trading")
 
 
 def test_전체_수집에서_빠진_지수는_같거나_늦게_받은_값만_유지(tmp_path):

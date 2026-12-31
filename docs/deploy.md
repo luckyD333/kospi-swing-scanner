@@ -42,9 +42,9 @@ signal-web은 signal-api를 통해 신호, 시장 데이터, 판정 결과와 �
 [cron Job C] */2 09-15   scripts/collect_live.py        → data/market_snapshot.json    (현재가 + 시장지수 부분 갱신)
                                           ↓
 [signal-api  :8000]   FastAPI 응답 시점 조인 (signal-api/app/services/join.py)
-                       - signals.json (trade_plan / signal_date — freeze)
-                       - market_snapshot.json (fundamentals / flow / external_links — fresh override)
-                       - market_snapshot.json (live_quote.current_price — Job C 갱신분 override)
+                       - DB의 신호 문서 (trade_plan / signal_date — freeze)
+                       - DB의 market_snapshot 문서 (fundamentals / flow / external_links — fresh override)
+                       - DB의 market_snapshot 문서 (live_quote.current_price — Job C 갱신분 override)
                        - merge_rsi_by_timeframe(rsi_1d/1h)
                        → /api/signals, /api/signals/{ticker}
                               (SIGNAL_API_DATA_DIR 환경변수)
@@ -471,7 +471,7 @@ tail -f /opt/apps/logs/kospi-scanner/live.log              # Job C 실시간 현
 | 증상 | 원인 | 해결 |
 |------|------|------|
 | `502 Bad Gateway` | signal-api 또는 signal-web 미실행 | `systemctl restart signal-api signal-web` |
-| `curl /api/signals` → `503 signals_not_generated` | `data/signals.json` 미생성 | `cd /opt/apps/kospi-scanner && .venv/bin/python cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui` 수동 실행 |
+| `curl /api/signals` → `503 signals_not_generated` | DB에 신호 문서 미존재 (`data/signals.json` 이 남아 있어도 503) | `cd /opt/apps/kospi-scanner && .venv/bin/python cli.py --market ALL --strategy all --cache-root .cache --output-dir data --format signals_ui` 수동 실행 |
 | `/_next/static/` JS 청크 400 Bad Request | standalone 빌드 후 정적 파일 미복사 — `.next/standalone/.next/static/` 가 비어 있음 | `NEXT_PUBLIC_API_URL=https://sigbora.com bash deploy/deploy.sh` 실행 |
 | Next.js 빌드 실패 (메모리 부족) | Droplet RAM 부족 | swap 추가: `fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile` |
 | cron 미실행 | 시간대 불일치 | `timedatectl set-timezone Asia/Seoul` 후 재설정 |

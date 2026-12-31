@@ -168,8 +168,11 @@ class Store:
     def _connect(self) -> sqlite3.Connection:
         return connect(self.db_path)
 
-    def _db_row(self, kind: str, key: str) -> sqlite3.Row | None:
-        """DB가 아직 없으면 만들지 않고 None. 읽기만으로 DB 파일을 만들지 않는다."""
+    def _db_row(self, kind: str, key: str, *, strict: bool = False) -> sqlite3.Row | None:
+        """DB가 아직 없으면 만들지 않고 None. 읽기만으로 DB 파일을 만들지 않는다.
+
+        ``strict=True`` 면 배치에서도 조회 실패를 자료 없음으로 바꾸지 않고 StoreError 를 낸다.
+        """
         if self.mode == "file" or not self.db_path.exists():
             return None
         try:
@@ -183,7 +186,7 @@ class Store:
                 if isinstance(exc, sqlite3.OperationalError) and "no such table" in str(exc):
                     return None
                 raise StoreMalformedError(f"SQLite 조회 실패: {kind}/{key} ({exc})") from exc
-            if not self.batch:
+            if not self.batch or strict:
                 raise StoreError(f"SQLite 조회 실패: {kind}/{key} ({exc})") from exc
             logger.error("SQLite 조회 실패, 배치에서 파일 사용: %s/%s (%s)", kind, key, exc)
             return None
@@ -348,7 +351,14 @@ class Store:
         compat = self.compat_path(kind, key, compat_path)
         if self.mode == "file":
             return self._read_file(kind, key, compat)
-        row = self._db_row(kind, key)
+        try:
+            row = self._db_row(kind, key, strict=True)
+        except StoreError:
+            # 호환 파일까지 없으면 자료 없음과 구분할 수 없다. 배치가 기존 자료를 덮어쓰지 않게 알린다.
+            if not self.batch or not compat.exists():
+                raise
+            logger.error("SQLite 조회 실패, 배치에서 호환 파일 사용: %s/%s", kind, key)
+            return self._read_file(kind, key, compat)
         if self._db_only(kind):
             if row is None:
                 raise StoreNotFoundError(f"{kind}/{key} 없음")
@@ -493,7 +503,9 @@ class Store:
                     old = previous.get(code)
                     if not full and section == "tickers" and old is None:
                         continue
-                    stamp = received_at if full else item.get("quoted_at") or received_at
+                    # 전체 수집의 현재가는 봉 수집 시작 시각으로, 지수는 응답의 받은 시각으로 비교한다.
+                    stamp = (received_at if full and section == "tickers"
+                             else item.get("quoted_at") or received_at)
                     prior = stamps.get(code) or (old or {}).get("quoted_at")
                     if old is not None and prior and stamp <= prior:
                         times[section][code] = prior

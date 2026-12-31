@@ -153,6 +153,21 @@ async def test_full_is_union_of_exposed_stocks_without_duplicates(root: Path) ->
     assert all(len(t["input_hash"]) == 64 for t in targets.values())
 
 
+async def test_노출_종목은_다른_호환_파일이_남아도_DB_값으로_응답(root: Path) -> None:
+    """목록은 DB 만 읽는다. 뒤처진 호환 파일이 남아도 거기서 종목을 가져오지 않는다."""
+    data = root / "data"
+    _write(data / "signals.json", {"signals": [{"ticker": CODE, "name": "가나"}]})
+    for name, body in (
+        ("signals.json", {"signals": [{"ticker": "000098", "name": "파일"}]}),
+        ("judge_screen.json", {"generated_at": SAVED, "failed": [],
+                               "stocks": [{"code": "000099", "name": "파일"}]}),
+    ):
+        (data / name).write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+    assert {code: t["sources"] for code, t in (await _targets("full")).items()} == {
+        CODE: ["universe", "strategy"], OTHER: ["universe"],
+    }
+
+
 async def test_unjudged_stocks(root: Path) -> None:
     """처음 보는 종목은 new_member, 다른 출처의 판정만 있으면 missing 이다."""
     await post_batch(judgment(source="final", timeframe=None))

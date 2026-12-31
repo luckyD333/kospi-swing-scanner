@@ -114,12 +114,12 @@ LLM이 낸 필터 판정과 가격 판정의 형식, 검증 규칙, 입력 상�
 | `timeframe` | 요청한 시간봉. `1D` 또는 `10m` |
 | `calendar` | XKRX 캘린더. `session`은 `pre_open`, `regular`, `after_close`, `holiday` |
 | `market.indices.KOSPI`, `market.indices.KOSDAQ` | `data/judge_cache/index_bars.json`의 최근 일봉 5개. [지수 봉](#지수-봉) 참고 |
-| `market.live_indices` | `data/market_snapshot.json`의 KOSPI·KOSDAQ 현재값. 장중에는 2분마다 갱신된다. `as_of`는 지수마다 실제로 받은 시각(`quoted_at`)이다 |
-| `market.breadth` | `data/market_snapshot.json`의 상승 종목 비율과 20일선 상회 비율 |
-| `market.macro` | `data/market_snapshot.json`의 원·달러 환율, VIX, VKOSPI |
-| `stock.quote`, `stock.levels`, `stock.ranks` | `data/judge_screen.json`의 판정 시점 가격, 지지·저항·돌파선, 거래량·시가총액 순위 |
-| `stock.live_quote` | `data/market_snapshot.json`의 현재가. 전략 신호나 모의 계좌에 있는 종목만 2분마다 갱신되므로 `as_of`를 확인한다 |
-| `stock.range_52w` | `data/market_snapshot.json` |
+| `market.live_indices` | DB의 market_snapshot 문서에 있는 KOSPI·KOSDAQ 현재값. 장중에는 2분마다 갱신된다. `as_of`는 지수마다 실제로 받은 시각(`quoted_at`)이다 |
+| `market.breadth` | DB의 market_snapshot 문서에 있는 상승 종목 비율과 20일선 상회 비율 |
+| `market.macro` | DB의 market_snapshot 문서에 있는 원·달러 환율, VIX, VKOSPI |
+| `stock.quote`, `stock.levels`, `stock.ranks` | DB의 judge_screen 문서에 있는 판정 시점 가격, 지지·저항·돌파선, 거래량·시가총액 순위 |
+| `stock.live_quote` | DB의 market_snapshot 문서에 있는 현재가. 전략 신호나 모의 계좌에 있는 종목만 2분마다 갱신되므로 `as_of`를 확인한다 |
+| `stock.range_52w` | DB의 market_snapshot 문서 |
 | `stock.candles` | 최근 60봉. [봉](#봉) 참고 |
 | `stock.flow` | `data/judge_cache/<코드>.json`의 최근 5일 투자자별 순매수 수량. 단위는 주 |
 | `stock.trading_value` | 같은 파일의 integration 응답. 단위가 붙은 원문 문자열 |

@@ -6,9 +6,11 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import app.api.market as market_module
 import app.api.signals as signals_module
 import pytest
 from app.main import app
+from app.services.market_loader import MarketLoader
 from app.services.signal_loader import SignalLoader
 from httpx import ASGITransport, AsyncClient
 
@@ -104,6 +106,30 @@ async def test_빈_DB는_자료_없음과_같다(
     assert (screen_status, screen_body) == (200, _EMPTY_SCREEN)
     assert (signal_status, signal_body["detail"]["error"]) == (503, "signals_not_generated")
     assert db.stat().st_size == 0, "조회가 빈 DB에 스키마를 쓰지 않는다"
+
+
+MARKET = {
+    "generated_at": "2026-12-28T16:45:00+09:00",
+    "source": {"collected_at": "2026-12-28T16:45:00+09:00"},
+    "market_indices": {"kospi": {"value": 4000.0, "change_pct": 0.1}},
+    "tickers": {},
+}
+
+
+async def test_시장_스냅샷은_다른_호환_파일이_남아도_DB_값으로_응답(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(data_dir)
+    store.write("market_snapshot", MARKET, indent=None)
+    store.compat_path("market_snapshot").write_text(
+        json.dumps({**MARKET, "market_indices": {"kospi": {"value": 1.0, "change_pct": -9.9}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(market_module, "_loader", MarketLoader(data_dir / "market_snapshot.json"))
+    async with await _client() as client:
+        response = await client.get("/api/market")
+    assert response.status_code == 200
+    assert response.json() == {"market_indices": MARKET["market_indices"]}
 
 
 async def test_llm_판정_수신이_DB와_파일에_함께(

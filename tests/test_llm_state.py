@@ -657,6 +657,19 @@ def test_replaced_files_are_read_again(store: Path) -> None:
     assert "quote" not in state["stock"] and "breadth" not in state["market"]
 
 
+def test_다른_호환_파일이_남아도_DB_값만_읽는다(store: Path) -> None:
+    """원시 상태는 DB 만 읽는다. 배치가 아닌 곳에서 바뀐 호환 파일을 다시 읽으면 안 된다."""
+    screen, snapshot = _screen(), _snapshot()
+    screen["stocks"][0]["price"] = 10500
+    snapshot["market_breadth"]["1d"]["up_ratio"] = 0.7
+    for name, payload in (("judge_screen", screen), ("market_snapshot", snapshot)):
+        (store / f"data/{name}.json").write_text(
+            json.dumps(payload, ensure_ascii=False), encoding="utf-8",
+        )
+    state = _build(store)
+    assert (state["stock"]["quote"]["price"], state["market"]["breadth"]["up_ratio"]) == (10000, 0.6)
+
+
 def test_input_hash_ignores_time_market_and_quotes(store: Path) -> None:
     before = input_hash(_build(store))
     screen, snapshot = _screen(), _snapshot()
