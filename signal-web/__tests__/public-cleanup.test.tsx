@@ -13,6 +13,7 @@ import type { JudgeScreenResponse, ScreenData } from '@/types/judge-screen';
 import type { MusePick } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import example from './fixtures/judge-screen.json';
+import { resultsProps, screenList } from './fixtures/screen-list';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -58,7 +59,7 @@ it('투표 수가 섞여 와도 표시하지 않고, 보여 줄 내용이 없으
 });
 
 it('스크리너 표에 투표 수를 표시하지 않는다', () => {
-  const html = renderToStaticMarkup(<Results stocks={data.stocks} ids={[]} labels={new Map()} unknownCount={0} />);
+  const html = renderToStaticMarkup(<Results data={screenList()} {...resultsProps} />);
   expect(html).toContain('거장 판정');
   expect(html).toContain(data.stocks[0].masters.representative);
   expect(html).not.toMatch(/매수 \d+ · 중립|매도 \d+ · 유보/);

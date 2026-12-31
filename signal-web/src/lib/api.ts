@@ -1,5 +1,5 @@
 import type { MuseMarketResponse } from '@/types/muse-market';
-import type { JudgeScreenResponse } from '@/types/judge-screen';
+import type { JudgeScreenResponse, ScreenListResponse, ScreenStock } from '@/types/judge-screen';
 import type { LlmJudgmentsResponse, LlmSummaries, LlmSummary } from '@/types/llm-judgment';
 import type { MusePreview, MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
@@ -105,6 +105,27 @@ export async function fetchJudgeScreen(): Promise<JudgeScreenResponse> {
   return data;
 }
 
+const within5s = (signal?: AbortSignal) =>
+  AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])]);
+
+// 스크리너 목록. 거르기와 정렬은 서버가 하고 query 는 lib/judge-screen.ts 의 listQuery 로 만든다.
+export async function fetchScreenList(query: string, signal?: AbortSignal): Promise<ScreenListResponse> {
+  const path = '/api/judge-screen?view=list' + (query && '&' + query);
+  const res = await fetch(API_BASE_URL + path, { cache: 'no-store', signal: within5s(signal) });
+  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
+  return res.json() as Promise<ScreenListResponse>;
+}
+
+// 스크리너에서 펼친 종목의 판정 전체
+export async function fetchScreenStock(code: string, signal?: AbortSignal): Promise<ScreenStock> {
+  const path = `/api/stocks/${encodeURIComponent(code)}`;
+  const res = await fetch(API_BASE_URL + path, { cache: 'no-store', signal: within5s(signal) });
+  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
+  const { judgment } = await res.json() as { judgment: ScreenStock | null };
+  if (!judgment) throw new Error(`판정 없음: ${path}`);
+  return judgment;
+}
+
 export async function fetchMuseMarket(id?: string, signal?: AbortSignal, date?: string): Promise<MuseMarketResponse> {
   const query = id ? `?id=${encodeURIComponent(id)}` : date ? `?date=${encodeURIComponent(date)}` : '';
   const res = await fetch(`${API_BASE_URL}/api/muse-market${query}`, { cache: 'no-store', signal });
@@ -158,35 +179,6 @@ export async function fetchCandidates(params: CandidatesParams = {}): Promise<Ca
   if (params.sort) query.set('sort', params.sort);
   const data = await fetchJson<CandidatesResponse>(`/api/candidates${query.size ? `?${query}` : ''}`);
   return data && data.stages && typeof data.stages === 'object' ? data : null;
-}
-
-export interface JudgeScreenParams {
-  ids?: string[];
-  mode?: 'and' | 'or';
-  preset?: string;
-  sort?: string;
-  descending?: boolean;
-  aiPass?: boolean;
-}
-
-export type FilteredJudgeScreen = JudgeScreenResponse & {
-  total?: number;
-  filtered?: number;
-  unknown_count?: number;
-};
-
-export async function fetchJudgeScreenFiltered(
-  params: JudgeScreenParams,
-): Promise<FilteredJudgeScreen | null> {
-  const query = new URLSearchParams();
-  if (params.ids?.length) query.set('a', params.ids.join(','));
-  if (params.mode === 'or') query.set('mode', 'or');
-  if (params.preset) query.set('preset', params.preset);
-  if (params.sort) query.set('sort', params.sort);
-  if (params.descending === false) query.set('direction', 'asc');
-  if (params.aiPass) query.set('ai_pass', 'true');
-  const data = await fetchJson<FilteredJudgeScreen>(`/api/judge-screen?${query}`);
-  return data && Array.isArray(data.stocks) ? data : null;
 }
 
 // ── 외부 추가 정보 공개 조회 (이슈 4) ────────────────────────────────────

@@ -1,23 +1,50 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { formatChange, formatPrice } from '@/lib/judge';
-import { compareStocks, type SortKey } from '@/lib/judge-screen';
+import { fetchScreenStock } from '@/lib/api';
+import type { Sort, SortKey } from '@/lib/judge-screen';
 import { marketLabel } from '@/lib/labels';
-import { isPassed, llmNotice, summaryFor } from '@/lib/llm-judgments';
+import { isPassed, llmNotice } from '@/lib/llm-judgments';
 import { decisionLabels, judgmentFor } from '@/lib/plan-judgments';
 import { ts } from '@/lib/typography';
 import LlmVerdict, { PassedOnlyButton } from '@/components/LlmVerdict';
-import type { ScreenStock } from '@/types/judge-screen';
-import type { LlmSummaries, LlmSummary } from '@/types/llm-judgment';
-import type { PlanJudgment, PlanJudgmentsResponse } from '@/types/plan-judgments';
+import type { ScreenList, ScreenListStock, ScreenStock } from '@/types/judge-screen';
+import type { PlanJudgmentsResponse } from '@/types/plan-judgments';
 import StockReport from './StockReport';
 import styles from './screen.module.css';
 
-type Tags = { ids: string[]; labels: Map<string, string> };
+type Shared = { labels: Map<string, string>; generatedAt: string; judgments?: PlanJudgmentsResponse | null };
 
-export function StockRow({ stock: s, ids, labels, expanded, toggle, judgment, llm }: Tags & {
-  stock: ScreenStock; expanded: boolean; toggle: () => void; judgment?: PlanJudgment; llm?: LlmSummary;
+// 펼친 행의 상세. 펼칠 때와 새 배치 결과가 나왔을 때 받는다.
+function StockDetail({ code, labels, generatedAt, judgments }: Shared & { code: string }) {
+  const [stock, setStock] = useState<ScreenStock | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetchScreenStock(code, signal).then(next => {
+      if (signal.aborted) return;
+      setStock(next);
+      setFailed(false);
+    }, () => {
+      if (!signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [code, generatedAt]);
+  return (
+    <>
+      {failed ? <p role="alert">상세를 불러오지 못했습니다. 행을 접었다가 다시 펼쳐 주세요.</p>
+        : !stock && <p className={styles.meta}>상세를 불러오는 중입니다.</p>}
+      {stock && <StockReport stock={stock} labels={labels} judgment={judgmentFor(judgments, stock)} />}
+    </>
+  );
+}
+
+export function StockRow({ stock: s, ids, expanded, toggle, ...shared }: Shared & {
+  stock: ScreenListStock; ids: string[]; expanded: boolean; toggle: () => void;
 }) {
+  const { labels, judgments } = shared;
+  const judgment = judgmentFor(judgments, s);
   const change = s.pct_change ?? 0;
   // 표에는 선택한 조건부터 3개만 보여 주고 전체 이름은 펼친 상세에 둔다.
   const shown = [...s.matched].sort((a, b) => Number(ids.includes(b)) - Number(ids.includes(a))).slice(0, 3);
@@ -36,7 +63,7 @@ export function StockRow({ stock: s, ids, labels, expanded, toggle, judgment, ll
         <td style={{ color: change > 0 ? 'var(--gain)' : change < 0 ? 'var(--loss)' : 'var(--flat)' }}>
           {formatChange(s.pct_change)}
         </td>
-        <td className={styles.verdict}><LlmVerdict summary={llm} /></td>
+        <td className={styles.verdict}><LlmVerdict summary={s.llm ?? undefined} /></td>
         <td style={ts('numeric-md')}>{s.score ?? '-'}</td>
         <td>{s.stage_name}{s.stage_sub && <p>{s.stage_sub}</p>}</td><td>{s.verdict}</td>
         <td><div className={styles.tags}>
@@ -53,34 +80,20 @@ export function StockRow({ stock: s, ids, labels, expanded, toggle, judgment, ll
       </tr>
       {expanded && <tr><td colSpan={10}>
         <section className={styles.detail} aria-label={s.name + ' 상세'}>
-          <StockReport stock={s} labels={labels} judgment={judgment} />
+          <StockDetail code={s.code} {...shared} />
         </section>
       </td></tr>}
     </>
   );
 }
 
-export default function Results({ stocks, ids, labels, unknownCount, judgments, llm,
-  sort: controlledSort, passedOnly: controlledPassed, onSort, onPassedOnly, serverOrdered,
-}: Tags & {
-  stocks: ScreenStock[]; unknownCount: number; judgments?: PlanJudgmentsResponse | null; llm?: LlmSummaries | null;
-  sort?: { key: SortKey; desc: boolean }; passedOnly?: boolean;
-  onSort?: (sort: { key: SortKey; desc: boolean }) => void;
-  onPassedOnly?: (value: boolean) => void;
-  // 서버가 필터·정렬한 결과면 그대로 표시한다.
-  serverOrdered?: boolean;
+export default function Results({ data, ids, labels, judgments, sort, onSort, passedOnly, onPassedOnly }: {
+  data: ScreenList; ids: string[]; labels: Map<string, string>; judgments?: PlanJudgmentsResponse | null;
+  sort: Sort; onSort: (sort: Sort) => void; passedOnly: boolean; onPassedOnly: (value: boolean) => void;
 }) {
-  const [internalPassed, setInternalPassed] = useState(false);
-  const passedOnly = controlledPassed ?? internalPassed;
-  const setPassedOnly = onPassedOnly ?? setInternalPassed;
-  const passed = stocks.filter(s => isPassed(summaryFor(llm, s.code)));
-  const shown = serverOrdered || !passedOnly ? stocks : passed;
+  const { stocks } = data;
   const [open, setOpen] = useState<string | null>(null);
   const [atEnd, setAtEnd] = useState(false);
-  const [internalSort, setInternalSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'score', desc: true });
-  const sort = controlledSort ?? internalSort;
-  const setSort = onSort ?? setInternalSort;
-
   const scrollRef = useRef<HTMLDivElement>(null);
   function syncAtEnd() {
     const el = scrollRef.current;
@@ -96,7 +109,7 @@ export default function Results({ stocks, ids, labels, unknownCount, judgments, 
   function header(key: SortKey, title: string) {
     const active = key === sort.key;
     return <th aria-sort={active ? sort.desc ? 'descending' : 'ascending' : undefined}>
-      <button onClick={() => setSort({ key, desc: !active || !sort.desc })}>
+      <button onClick={() => onSort({ key, desc: !active || !sort.desc })}>
         {title} {active ? sort.desc ? '↓' : '↑' : '↕'}
       </button>
     </th>;
@@ -104,14 +117,14 @@ export default function Results({ stocks, ids, labels, unknownCount, judgments, 
 
   return (
     <section>
-      <h2 aria-live="polite" style={ts('title-md')}>결과 {shown.length}종목</h2>
-      {llm === null && <p role="alert">AI 판정을 불러오지 못했습니다.</p>}
-      {stocks.length > 0 && <div className={styles.row}>
-        <PassedOnlyButton active={passedOnly} available={passed.length > 0} onChange={setPassedOnly} />
+      <h2 aria-live="polite" style={ts('title-md')}>결과 {stocks.length}종목</h2>
+      {!data.llm_available && <p role="alert">AI 판정을 불러오지 못했습니다.</p>}
+      {(stocks.length > 0 || passedOnly) && <div className={styles.row}>
+        <PassedOnlyButton active={passedOnly} available={stocks.some(s => isPassed(s.llm ?? undefined))} onChange={onPassedOnly} />
         <span className={styles.meta}>{llmNotice}</span>
       </div>}
-      {!stocks.length ? <p>선택한 조건을 충족하는 종목이 없습니다. 확인 불가로 제외된 종목은 {unknownCount}개입니다.</p>
-        : !shown.length ? <p>AI 판정을 통과한 종목이 없습니다.</p> :
+      {!stocks.length ? <p>{passedOnly ? 'AI 판정을 통과한 종목이 없습니다.'
+        : `선택한 조건을 충족하는 종목이 없습니다. 확인 불가로 제외된 종목은 ${data.unknown_count}개입니다.`}</p> :
         <>
           <p className={styles.hint}>옆으로 밀어 보기</p>
           <div ref={scrollRef} className={styles.scroll} data-at-end={atEnd} onScroll={syncAtEnd}>
@@ -122,9 +135,9 @@ export default function Results({ stocks, ids, labels, unknownCount, judgments, 
                 <th>거장 판정</th><th>계획 상태</th>
               </tr></thead>
               <tbody>
-                {(serverOrdered ? shown : [...shown].sort(compareStocks(sort.key, sort.desc, llm))).map(s =>
+                {stocks.map(s =>
                   <StockRow key={s.code} stock={s} ids={ids} labels={labels} expanded={open === s.code}
-                    judgment={judgmentFor(judgments, s)} llm={summaryFor(llm, s.code)}
+                    judgments={judgments} generatedAt={data.generated_at}
                     toggle={() => setOpen(open === s.code ? null : s.code)} />)}
               </tbody>
             </table>

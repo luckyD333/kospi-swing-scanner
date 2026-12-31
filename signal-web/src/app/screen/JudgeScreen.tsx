@@ -1,14 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { fetchJudgeScreenFiltered } from '@/lib/api';
+import { useEffect, useState, type ReactNode } from 'react';
+import { fetchScreenList } from '@/lib/api';
 import { useSearchParams } from 'next/navigation';
 import { formatKST, timestamp } from '@/lib/judge';
-import { conditionName, evaluate, isBatchStale, parseSelection, presets, serializeSelection, type Selection, type SortKey } from '@/lib/judge-screen';
+import {
+  conditionName, defaultSort, isBatchStale, listQuery, parseSelection, presets, serializeSelection, type Selection, type Sort,
+} from '@/lib/judge-screen';
 import { expandTerms } from '@/lib/labels';
 import { ts } from '@/lib/typography';
-import type { Algorithm, JudgeScreenResponse, ScreenData } from '@/types/judge-screen';
-import type { LlmSummaries } from '@/types/llm-judgment';
+import type { Algorithm, ScreenList, ScreenListResponse } from '@/types/judge-screen';
 import type { PlanJudgmentsResponse } from '@/types/plan-judgments';
 import Results from './Results';
 import styles from './screen.module.css';
@@ -21,52 +22,18 @@ function criteria({ kind, name, desc }: Algorithm) {
   return expandTerms(kind === 'condition' ? name + ' · ' + desc : desc);
 }
 
-function Scanner({ data, judgments, llm }: {
-  data: ScreenData; judgments?: PlanJudgmentsResponse | null; llm?: LlmSummaries | null;
+function Scanner({ data, search, judgments, children, ...results }: {
+  data: ScreenList; search: string; judgments?: PlanJudgmentsResponse | null; children: ReactNode;
+  sort: Sort; onSort: (sort: Sort) => void; passedOnly: boolean; onPassedOnly: (value: boolean) => void;
 }) {
-  const { algorithms, universe, failed, stocks } = data;
-  const query = useSearchParams();
-  const selection = parseSelection(query.toString(), algorithms);
+  const { algorithms, universe, failed } = data;
+  const selection = parseSelection(search, algorithms);
   const { ids, mode, preset } = selection;
   const [group, setGroup] = useState<Algorithm['kind']>(
     () => algorithms.find(a => a.id === ids[0])?.kind ?? 'core'
   );
   const labels = new Map(algorithms.map(a => [a.id, conditionName(a)]));
   const selected = algorithms.filter(a => ids.includes(a.id));
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'score', desc: true });
-  const [passedOnly, setPassedOnly] = useState(false);
-  // 조건·프리셋·AI 통과 필터와 정렬은 서버가 수행한다. 실패하면 기존 계산을 유지한다.
-  const orderKey = [ids.join(','), mode, preset ?? '', sort.key, sort.desc, passedOnly].join('|');
-  const isDefault = !ids.length && !preset && sort.key === 'score' && sort.desc && !passedOnly;
-  const [serverResult, setServerResult] = useState<{
-    key: string; stocks: typeof stocks; unknownCount: number;
-  } | null>(null);
-  useEffect(() => {
-    if (isDefault) return;
-    let cancelled = false;
-    fetchJudgeScreenFiltered({
-      ids, mode, preset, sort: sort.key, descending: sort.desc, aiPass: passedOnly,
-    }).then(data => {
-      if (cancelled || !data) return;
-      setServerResult({
-        key: orderKey,
-        stocks: data.stocks as typeof stocks,
-        unknownCount: data.unknown_count ?? 0,
-      });
-    });
-    return () => { cancelled = true; };
-    // ids 배열 identity 가 매 렌더 바뀌므로 orderKey 로만 다시 요청한다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderKey]);
-  let unknownCount = 0;
-  const clientResults = stocks.filter(stock => {
-    const result = evaluate(stock, selection);
-    if (result === null) unknownCount++;
-    return result === true;
-  });
-  const fromServer = serverResult?.key === orderKey ? serverResult : null;
-  const results = fromServer ? fromServer.stocks : clientResults;
-  if (fromServer) unknownCount = fromServer.unknownCount;
 
   function update(next: Selection) {
     const search = serializeSelection(next);
@@ -126,18 +93,38 @@ function Scanner({ data, judgments, llm }: {
         {a.kind === 'core' && a.evidence && <><br />근거 · {a.evidence}</>}
         {a.kind === 'core' && a.exit && <><br />청산 · {a.exit}</>}
       </p>)}
-      <Results stocks={results} unknownCount={unknownCount} ids={ids} labels={labels} judgments={judgments} llm={llm}
-        sort={sort} passedOnly={passedOnly} onSort={setSort} onPassedOnly={setPassedOnly}
-        serverOrdered={Boolean(fromServer)} />
+      {children}
+      <Results data={data} ids={ids} labels={labels} judgments={judgments} {...results} />
     </>
   );
 }
 
-export default function JudgeScreen({ data, now, museAt, judgments, llm }: {
-  data: JudgeScreenResponse | null; now: number; museAt?: string; judgments?: PlanJudgmentsResponse | null;
-  llm?: LlmSummaries | null;
+// data 는 서버 렌더가 query 로 받은 목록이다. 고른 조건이 query 와 다르면 브라우저가 다시 받는다.
+export default function JudgeScreen({ data, query, now, museAt, judgments }: {
+  data: ScreenListResponse | null; query: string; now: number; museAt?: string; judgments?: PlanJudgmentsResponse | null;
 }) {
-  const screenAt = data?.generated_at;
+  const search = useSearchParams().toString();
+  const [sort, setSort] = useState(defaultSort);
+  const [passedOnly, setPassedOnly] = useState(false);
+  const wanted = listQuery(parseSelection(search), sort, passedOnly);
+  const [list, setList] = useState(data);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // data 는 2분마다 새로 고칠 때 바뀐다. 그때도 지금 고른 조건으로 다시 받는다.
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const request = data && wanted === query ? Promise.resolve(data) : fetchScreenList(wanted, signal);
+    request.then(next => {
+      if (signal.aborted) return;
+      setList(next);
+      setFailed(false);
+    }, () => {
+      if (!signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [data, query, wanted, attempt]);
+  const screenAt = list?.generated_at;
   const stale = screenAt && isBatchStale(timestamp(screenAt), now);
   return (
     <main className={styles.main}>
@@ -147,9 +134,15 @@ export default function JudgeScreen({ data, now, museAt, judgments, llm }: {
         {stale && <> · <span className={styles.warn}>오래된 데이터 · 최근 갱신 누락</span></>}
         {' · '}거장·판정단 {museAt ? formatKST(museAt) + ' 갱신' : '아직 없음'}
       </p>
-      {!data ? <p role="alert">판정 결과를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
-        : data.status === 'empty' ? <p>아직 배치가 실행되지 않았습니다. 첫 실행 후 판정 결과가 표시됩니다.</p>
-        : <Scanner data={data} judgments={judgments} llm={llm} />}
+      {!list ? <p role="alert">판정 결과를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
+        : list.status === 'empty' ? <p>아직 배치가 실행되지 않았습니다. 첫 실행 후 판정 결과가 표시됩니다.</p>
+        : <Scanner data={list} search={search} judgments={judgments}
+            sort={sort} onSort={setSort} passedOnly={passedOnly} onPassedOnly={setPassedOnly}>
+            {failed && <p role="alert">
+              목록을 불러오지 못해 이전 결과를 표시합니다. 다시 시도해 주세요.{' '}
+              <button onClick={() => setAttempt(attempt + 1)}>다시 시도</button>
+            </p>}
+          </Scanner>}
     </main>
   );
 }

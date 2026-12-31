@@ -16,8 +16,8 @@ import DetailClient from '@/components/DetailClient';
 import FearGreedGauge from '@/components/FearGreedGauge';
 import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
 import type { Signal } from '@/types/signal';
-import type { ScreenData } from '@/types/judge-screen';
-import example from './fixtures/judge-screen.json';
+import type { ScreenList } from '@/types/judge-screen';
+import { resultsProps, screenData, screenList } from './fixtures/screen-list';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/api', () => ({
@@ -26,7 +26,7 @@ vi.mock('@/lib/api', () => ({
   fetchJudgeScreen: async () => null, fetchPlanPerformance: async () => null,
   fetchPlanJudgments: async () => null, fetchLlmSummaries: async () => ({}),
   fetchCatalog: async () => null, fetchCandidates: async () => null,
-  fetchJudgeScreenFiltered: async () => null, fetchInformation: async () => [],
+  fetchScreenList: async () => null, fetchScreenStock: async () => screenData.stocks[0], fetchInformation: async () => [],
 }));
 
 const host = document.createElement('div');
@@ -62,7 +62,7 @@ it.each([
   ['/judge', JudgePage],
   ['/candidates', CandidatesPage],
   ['/market', () => MarketPage({ searchParams: Promise.resolve({}) })],
-  ['/screen', ScreenPage],
+  ['/screen', () => ScreenPage({ searchParams: Promise.resolve({}) })],
   ['/performance', PerformancePage],
 ] as const)('%s 메뉴는 해당 탭만 활성화하고 전략 필터를 표시하지 않는다', async (href, page) => {
   host.innerHTML = render(await page());
@@ -162,15 +162,15 @@ it('거래량만 있어도 참고 지표를 표시하고 아무 값도 없으면
   expect(host.textContent).not.toContain('주가 참고 지표');
 });
 
-it('스크리너 행은 상세로 연결하고, 링크를 눌러도 행을 펼치지 않는다', () => {
-  mount(<Results stocks={(example as ScreenData).stocks} ids={[]} labels={new Map()} unknownCount={0} />);
+it('스크리너 행은 상세로 연결하고, 링크를 눌러도 행을 펼치지 않는다', async () => {
+  mount(<Results data={screenList()} {...resultsProps} />);
   const link = host.querySelector<HTMLAnchorElement>('tbody a')!;
   expect([link.getAttribute('href'), link.getAttribute('aria-label')]).toEqual(['/signals/000010', '가나 상세 보기']);
   const row = host.querySelector('tbody button')!;
   link.addEventListener('click', event => event.preventDefault());
   act(() => { link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
   expect(row.getAttribute('aria-expanded')).toBe('false');
-  act(() => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   expect(row.getAttribute('aria-expanded')).toBe('true');
   expect(host.textContent).toContain('규칙 판정 24명');
   expect(host.textContent).not.toContain('매수 15');
@@ -205,9 +205,8 @@ it('없는 페이지에서 첫 화면으로 이동할 수 있다', () => {
 it('표 스크롤과 데이터 변경, 0건 후 재표시 시 오른쪽 흐림을 갱신한다', () => {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390);
   const width = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(1200);
-  const stocks = (example as ScreenData).stocks;
-  const results = (rows: ScreenData['stocks']) =>
-    <Results stocks={rows} ids={[]} labels={new Map()} unknownCount={0} />;
+  const { stocks } = screenList();
+  const results = (rows: ScreenList['stocks']) => <Results data={screenList(rows)} {...resultsProps} />;
   mount(results(stocks));
   expect(host.textContent).toContain('옆으로 밀어 보기');
   const scroller = host.querySelector('table')!.parentElement!;
