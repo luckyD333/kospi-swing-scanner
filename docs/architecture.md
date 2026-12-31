@@ -83,11 +83,18 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
   plan_judgments 등)을 같은 트랜잭션에서 갱신한다. 중간에 실패하면 파일이
   더 새것으로 남고 읽기가 그 파일 값을 쓰므로 결과가 누락되지 않으며,
   DB 반영은 다음 쓰기나 이관이 한다. 실시간 부분 갱신(collect_live)은
-  `Store.update` 트랜잭션 안에서 병합한다.
+  `Store.save_market` 트랜잭션 안에서 병합한다.
 - 읽기 모드는 `SIGBORA_STORE_MODE`(기본 `sqlite`): `file`은 파일만, `dual`은
   파일 기준 읽기+이중 기록, `sqlite`는 DB 기준 읽기+이중 기록이다. 호환
   파일이 DB 기록 이후 외부에서 바뀌었으면 그 파일 값을 읽는다. 읽기는
   파일을 만들거나 바꾸지 않는다.
+- 기본 `sqlite` 모드에서 signal-api와 `core.llm_state`는 신호(signals),
+  시장 스냅샷(market_snapshot), 판정(judge_screen) 세 문서를 `Store(api=True)`로
+  DB에서만 읽는다. 호환 JSON이 남아 있어도 읽지 않으므로, DB가 없거나 비어
+  있으면 그 JSON이 없을 때와 같은 응답(판정은 `status: empty`, 신호는 503
+  `signals_not_generated`, 시장은 빈 `market_indices`)을 준다. DB를 읽을 수
+  없으면 JSON이 손상됐을 때와 같은 응답이다. 이 조회는 DB 파일을 만들지 않고
+  빈 DB에 스키마도 쓰지 않는다. 다른 종류와 배치의 읽기는 위 규칙 그대로다.
 - 파일로 유지하는 대상: parquet `.cache/{1D,1m}`·`.cache_wf`·
   `.cache/macro`·`.cache/factor_records.parquet`, judge_cache,
   `.cache/universe`, manifest·collect_timestamps·regime·dynamic_weights,

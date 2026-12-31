@@ -29,11 +29,10 @@ def evaluate(stock: dict[str, Any], ids: list[str], mode: str, preset: str | Non
     unknown = stock.get("unknown") or []
     if not ids:
         return True
-    hit = lambda i: i in matched
-    if all(hit(i) for i in ids) if mode == "and" else any(hit(i) for i in ids):
+    check = all if mode == "and" else any
+    if check(i in matched for i in ids):
         return True
-    possible = lambda i: hit(i) or i in unknown
-    if all(possible(i) for i in ids) if mode == "and" else any(possible(i) for i in ids):
+    if check(i in matched or i in unknown for i in ids):
         return None
     return False
 

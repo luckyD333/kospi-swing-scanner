@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 import requests
 
+from .conftest import store_delete, store_write
 from .llm_helpers import CODE, NOW, TOKEN, get, judgment, post_batch, set_now
 
 SAVED = "2026-12-28T16:20:00+09:00"
@@ -19,7 +20,16 @@ OTHER = "000020"
 BUILT = "2026-12-28T16:30:00+09:00"
 
 
+# API 가 DB 에서만 읽는 문서는 배치와 같은 저장 함수로 넣는다.
+_STORE_KINDS = {"judge_screen.json": "judge_screen", "market_snapshot.json": "market_snapshot",
+                "signals.json": "signals"}
+
+
 def _write(path: Path, body: Any) -> None:
+    kind = _STORE_KINDS.get(path.name)
+    if kind is not None:
+        store_write(path.parent, kind, body)
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
 
@@ -143,6 +153,21 @@ async def test_full_is_union_of_exposed_stocks_without_duplicates(root: Path) ->
     assert all(len(t["input_hash"]) == 64 for t in targets.values())
 
 
+async def test_노출_종목은_다른_호환_파일이_남아도_DB_값으로_응답(root: Path) -> None:
+    """목록은 DB 만 읽는다. 뒤처진 호환 파일이 남아도 거기서 종목을 가져오지 않는다."""
+    data = root / "data"
+    _write(data / "signals.json", {"signals": [{"ticker": CODE, "name": "가나"}]})
+    for name, body in (
+        ("signals.json", {"signals": [{"ticker": "000098", "name": "파일"}]}),
+        ("judge_screen.json", {"generated_at": SAVED, "failed": [],
+                               "stocks": [{"code": "000099", "name": "파일"}]}),
+    ):
+        (data / name).write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+    assert {code: t["sources"] for code, t in (await _targets("full")).items()} == {
+        CODE: ["universe", "strategy"], OTHER: ["universe"],
+    }
+
+
 async def test_unjudged_stocks(root: Path) -> None:
     """처음 보는 종목은 new_member, 다른 출처의 판정만 있으면 missing 이다."""
     await post_batch(judgment(source="final", timeframe=None))
@@ -249,7 +274,7 @@ async def test_unreadable_sources_are_reported(root: Path) -> None:
 
 
 async def test_missing_universe_is_an_error(root: Path) -> None:
-    (root / "data/judge_screen.json").unlink()
+    store_delete(root / "data", "judge_screen")
     response = await get("llm-judgments/targets", TOKEN)
     assert (response.status_code, response.json()) == (503, {"error": "stock_universe_unavailable"})
 

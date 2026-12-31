@@ -134,22 +134,21 @@ def _as_of(value: Any, now: datetime) -> str:
 
 
 # 판정 대상 전체의 상태를 만들 때 종목마다 같은 문서를 다시 읽지 않는다. 돌려준 값은 읽기만 한다.
-# 캐시 키는 store 버전(호환 파일·DB 어느 쪽이 바뀌어도 달라진다)이다.
 @lru_cache(maxsize=2)
 def _parse_snapshot(data_dir: Path, _version: tuple[int, ...]) -> Mapping[str, Any]:
-    return _dict(Store(data_dir).read("market_snapshot"))
+    return _dict(Store(data_dir, api=True).read("market_snapshot"))
 
 
 @lru_cache(maxsize=2)
 def _parse_screen(data_dir: Path, _version: tuple[int, ...]) -> Mapping[str, Any] | None:
-    return load_judge_screen(data_dir / "judge_screen.json")
+    return load_judge_screen(data_dir / "judge_screen.json", api=True)
 
 
 def _read_snapshot(data_dir: Path) -> Mapping[str, Any]:
-    version = Store(data_dir).version("market_snapshot")
-    if version is None:
-        raise _Unavailable("market_snapshot.json 없음")
     try:
+        version = Store(data_dir, api=True).version("market_snapshot")
+        if version is None:
+            raise _Unavailable("market_snapshot.json 없음")
         return _parse_snapshot(data_dir, version)
     except StoreNotFoundError:
         raise _Unavailable("market_snapshot.json 없음") from None
@@ -282,8 +281,11 @@ def _vkospi(snapshot: Mapping[str, Any], now: datetime) -> dict[str, Any]:
 
 
 def _screen_stock(data_dir: Path, code: str, now: datetime) -> tuple[Mapping[str, Any], str]:
-    version = Store(data_dir).version("judge_screen")
-    screen = None if version is None else _parse_screen(data_dir, version)
+    try:
+        version = Store(data_dir, api=True).version("judge_screen")
+        screen = None if version is None else _parse_screen(data_dir, version)
+    except StoreMalformedError:
+        screen = None
     if screen is None:
         raise _Unavailable("judge_screen.json 없음 또는 손상")
     as_of = _as_of(screen.get("generated_at"), now)

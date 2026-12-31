@@ -1,6 +1,41 @@
-import json
+import sqlite3
+import sys
 from pathlib import Path
+from typing import Any
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from core.store import Store
+
+
+def store_write(data_dir: Path, kind: str, payload: Any, key: str = "current") -> Path:
+    """배치와 같은 저장 함수로 DB와 호환 파일에 함께 쓴다. API 는 DB 에서 읽는다."""
+    return Store(data_dir).write(kind, payload, key, indent=None)
+
+
+def store_damage(data_dir: Path, kind: str, payload_json: bytes | str, key: str = "current") -> None:
+    """저장된 문서의 본문만 손상시킨다. 호환 파일이 손상됐을 때와 같은 응답인지 확인한다."""
+    with sqlite3.connect(Store(data_dir).db_path) as conn:
+        conn.execute(
+            "UPDATE documents SET payload_json = ? WHERE kind = ? AND doc_key = ?",
+            (payload_json, kind, key),
+        )
+
+
+def store_delete(data_dir: Path, kind: str, key: str = "current") -> None:
+    """저장된 문서를 지운다. 배치가 아직 돌지 않은 상태와 같다."""
+    Store(data_dir).compat_path(kind, key).unlink(missing_ok=True)
+    with sqlite3.connect(Store(data_dir).db_path) as conn:
+        conn.execute("DELETE FROM documents WHERE kind = ? AND doc_key = ?", (kind, key))
+
+
+def store_payload(data_dir: Path, kind: str, key: str = "current") -> Any:
+    """손상시킨 본문을 그대로 돌려준다(읽기가 저장된 값을 바꾸지 않는지 확인용)."""
+    with sqlite3.connect(Store(data_dir).db_path) as conn:
+        row = conn.execute(
+            "SELECT payload_json FROM documents WHERE kind = ? AND doc_key = ?", (kind, key),
+        ).fetchone()
+    return None if row is None else row[0]
 
 
 SAMPLE_SIGNALS = {
@@ -104,9 +139,7 @@ SAMPLE_MARKET = {
 
 @pytest.fixture
 def signals_file(tmp_path: Path) -> Path:
-    p = tmp_path / "signals.json"
-    p.write_text(json.dumps(SAMPLE_SIGNALS, ensure_ascii=False), encoding="utf-8")
-    return p
+    return store_write(tmp_path, "signals", SAMPLE_SIGNALS)
 
 
 def _make_entry(strategy_id: str, label: str, timeframe: str, score: float, rsi_14: float) -> dict:
@@ -146,9 +179,7 @@ SAMPLE_SIGNALS_MULTI_TF = {
 
 @pytest.fixture
 def signals_multi_tf_file(tmp_path: Path) -> Path:
-    p = tmp_path / "signals.json"
-    p.write_text(json.dumps(SAMPLE_SIGNALS_MULTI_TF, ensure_ascii=False), encoding="utf-8")
-    return p
+    return store_write(tmp_path, "signals", SAMPLE_SIGNALS_MULTI_TF)
 
 
 SAMPLE_SIGNALS_WITH_ALL = {
@@ -165,13 +196,9 @@ SAMPLE_SIGNALS_WITH_ALL = {
 
 @pytest.fixture
 def signals_with_all_file(tmp_path: Path) -> Path:
-    p = tmp_path / "signals.json"
-    p.write_text(json.dumps(SAMPLE_SIGNALS_WITH_ALL, ensure_ascii=False), encoding="utf-8")
-    return p
+    return store_write(tmp_path, "signals", SAMPLE_SIGNALS_WITH_ALL)
 
 
 @pytest.fixture
 def market_file(tmp_path: Path) -> Path:
-    p = tmp_path / "market_snapshot.json"
-    p.write_text(json.dumps(SAMPLE_MARKET, ensure_ascii=False), encoding="utf-8")
-    return p
+    return store_write(tmp_path, "market_snapshot", SAMPLE_MARKET)

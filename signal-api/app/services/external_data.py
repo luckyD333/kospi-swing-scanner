@@ -29,7 +29,7 @@ _TICKER = re.compile(r"^[0-9A-Za-z]{6}$")
 
 def _read(kind: str) -> dict[str, Any]:
     try:
-        body = Store(data_dir()).read(kind)
+        body = Store(data_dir(), api=True).read(kind)
     except (StoreNotFoundError, OSError, ValueError):
         return {}
     return body if isinstance(body, dict) else {}

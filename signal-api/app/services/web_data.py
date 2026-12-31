@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 def read_doc(kind: str) -> dict[str, Any] | None:
     try:
-        body = Store(data_dir()).read(kind)
+        body = Store(data_dir(), api=True).read(kind)
     except (StoreNotFoundError, OSError, ValueError):
         return None
     return body if isinstance(body, dict) else None

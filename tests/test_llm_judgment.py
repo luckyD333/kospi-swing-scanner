@@ -22,6 +22,7 @@ from core.llm_judgment import (
     round_krx_tick,
     validate_judgment,
 )
+from core.store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads((Path(__file__).parent / "fixtures" / "llm_prices.json").read_text(encoding="utf-8"))
@@ -500,10 +501,9 @@ def test_muse_results_hide_vote_counts_but_store_them(
         "judges24": {"buy": 15, "neutral": 5, "sell": 2, "hold": 2},
     }
     members = {"judges24": [{"name": "최위원", "stance": "buy", "reason": None}]}
-    path = tmp_path / "judge_screen.json"
-    path.write_text(json.dumps({
+    Store(tmp_path).write("judge_screen", {
         "generated_at": "2026-12-28T15:30:00+09:00", "stocks": [{"code": "005930"}], "failed": [],
-    }), encoding="utf-8")
+    }, indent=None)
     posted = call_api("POST", "/api/muse-results", {
         "generated_at": "2026-12-28T15:40:00+09:00",
         "picks": [{"rank": 1, "code": "005930", "name": "가나", "reason": "돌파", **counts, "votes_detail": members}],
@@ -614,15 +614,15 @@ def test_price_move_hides_the_plan(
     _batch(call_api, _universe(), _strategy())
     _assert_open(call_api)
     if live:
-        (tmp_path / "market_snapshot.json").write_text(json.dumps({
+        Store(tmp_path).write("market_snapshot", {
             "generated_at": "2026-12-28T16:00:00+09:00",
             "tickers": {CODE: {"current_price": live[0], "quoted_at": f"2026-12-28T{live[1]}:00+09:00"}},
-        }), encoding="utf-8")
+        }, indent=None)
     if screen:
-        (tmp_path / "judge_screen.json").write_text(json.dumps({
+        Store(tmp_path).write("judge_screen", {
             "generated_at": f"2026-12-28T{screen[1]}:00+09:00", "failed": [],
             "stocks": [{"code": CODE, "name": "가나", "price": screen[0]}],
-        }), encoding="utf-8")
+        }, indent=None)
     (_assert_hidden if hidden else _assert_open)(call_api)
 
 

@@ -11,6 +11,7 @@ from app.public_prices import public_muse, public_screen, strip_price_text
 
 from core.llm_delta import input_hash
 
+from .conftest import store_write
 from .llm_helpers import CODE, NOW, PRICE_SKIP, TOKEN, get, judgment, post_batch, set_now
 
 BEFORE = "2026-12-28T16:20:00+09:00"
@@ -32,7 +33,16 @@ def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+# API 가 DB 에서만 읽는 문서는 배치와 같은 저장 함수로 넣는다.
+_STORE_KINDS = {"judge_screen.json": "judge_screen", "market_snapshot.json": "market_snapshot",
+                "signals.json": "signals"}
+
+
 def _write(path: Path, body: dict) -> None:
+    kind = _STORE_KINDS.get(path.name)
+    if kind is not None:
+        store_write(path.parent, kind, body)
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
 

@@ -16,10 +16,10 @@ class StoreError(OSError):
 def connect(path: str | Path) -> sqlite3.Connection:
     """DB 연결을 열고 스키마를 보장한다. 부모 디렉터리는 만든다."""
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
     try:
+        target.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(target, timeout=_BUSY_TIMEOUT_MS / 1000, isolation_level=None)
-    except sqlite3.Error as exc:
+    except (OSError, sqlite3.Error) as exc:
         raise StoreError(f"SQLite 연결 실패: {target} ({exc})") from exc
     conn.row_factory = sqlite3.Row
     try:
@@ -33,6 +33,16 @@ def connect(path: str | Path) -> sqlite3.Connection:
     except sqlite3.Error as exc:
         conn.close()
         raise StoreError(f"SQLite 초기화 실패: {target} ({exc})") from exc
+    return conn
+
+
+def connect_existing(path: str | Path) -> sqlite3.Connection:
+    """이미 있는 DB를 조회용으로 연다. 스키마를 만들지 않아 빈 DB가 그대로 남는다.
+
+    조회 전용 연결(``mode=ro``)은 WAL DB의 ``-shm`` 을 못 만들면 실패하므로 쓰지 않는다.
+    """
+    conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_MS / 1000)
+    conn.row_factory = sqlite3.Row
     return conn
 
 

@@ -13,6 +13,8 @@ from app.main import app
 from app.models.muse import MuseResultsPayload
 from httpx import ASGITransport, AsyncClient
 
+from tests.conftest import store_delete, store_write
+
 TOKEN = "test-token"
 HEADERS = {"X-Muse-Token": TOKEN}
 JSON_HEADERS = {**HEADERS, "Content-Type": "application/json"}
@@ -80,12 +82,11 @@ def results_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(data_dir))
     monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
-    screen = tmp_path / "judge_screen.json"
-    screen.write_text(json.dumps({
+    screen = store_write(tmp_path, "judge_screen", {
         "generated_at": "2026-12-28T15:30:00+09:00",
         "stocks": [{"code": f"{i:06d}"} for i in range(1, 11)],
         "failed": [{"code": "0126Z0"}],
-    }))
+    })
     monkeypatch.setattr("app.api.muse_results._screen_path", lambda: screen)
     return data_dir / "muse_results.json"
 
@@ -661,9 +662,9 @@ async def test_close_retry():
 async def test_snapshot_dates(tmp_path, edition, snapshot, status):
     path = tmp_path / "judge_screen.json"
     if snapshot:
-        path.write_text(json.dumps({**json.loads(path.read_text()), "generated_at": snapshot}))
+        store_write(tmp_path, "judge_screen", {**json.loads(path.read_text()), "generated_at": snapshot})
     else:
-        path.unlink()
+        store_delete(tmp_path, "judge_screen")
     payload = _payload(edition=edition, generated_at="2026-12-28T15:45:00+09:00")
     async with _client() as client:
         assert (await client.post(URL, json=payload, headers=HEADERS)).status_code == status
@@ -671,7 +672,7 @@ async def test_snapshot_dates(tmp_path, edition, snapshot, status):
 
 async def test_close_blocks_etf_with_previous_snapshot(tmp_path, results_path):
     path = tmp_path / "judge_screen.json"
-    path.write_text(json.dumps({**json.loads(path.read_text()), "generated_at": "2026-12-24T16:30:00+09:00"}))
+    store_write(tmp_path, "judge_screen", {**json.loads(path.read_text()), "generated_at": "2026-12-24T16:30:00+09:00"})
     payload = _payload(edition="close", picks=[_pick(code="069500")])
     async with _client() as client:
         response = await client.post(URL, json=payload, headers=HEADERS)

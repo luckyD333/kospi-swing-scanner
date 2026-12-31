@@ -359,7 +359,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
     # signals.json 시그널 종목을 combined_tickers에 강제 포함
     # (유니버스 상위 N개 밖으로 밀린 종목도 펀더멘털/snapshot에 포함되도록)
     signal_tickers: list[str] = []
-    data_store = Store(pathlib.Path(cfg.cache_root).parent / "data")
+    data_store = Store(pathlib.Path(cfg.cache_root).parent / "data", batch=True)
     if data_store.exists("signals"):
         try:
             signals_data = data_store.read("signals")
@@ -394,6 +394,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
     # 오늘이면 미완료 봉이 갱신되어야 하므로 cooldown 무시 (사용자 의도: 매 주기 갱신)
     target_is_today = (target_date == datetime.now().strftime("%Y%m%d"))
 
+    started_at = datetime.now(KST).isoformat()
     for tf in cfg.base_tfs:
         start = min_start if tf == "1m" else day_start
         to_collect = combined_tickers
@@ -593,9 +594,9 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
             cache_root=str(cfg.cache_root),
         )
 
-        snapshot_path = Store(pathlib.Path("data")).write(
-            "market_snapshot", json.loads(snapshot.model_dump_json()), indent=2,
-        )
+        store = Store(pathlib.Path("data"), batch=True)
+        store.save_market(json.loads(snapshot.model_dump_json()), started_at, full=True)
+        snapshot_path = store.compat_path("market_snapshot")
         logger.info(f"[collect] market_snapshot.json 저장 → {snapshot_path}")
         _patch_manifest(manifest_path, {"market_indices_collected_at": market_indices_collected_at})
     except Exception as e:

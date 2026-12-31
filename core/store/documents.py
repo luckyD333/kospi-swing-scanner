@@ -9,20 +9,24 @@
 다음 쓰기나 이관(scripts/migrate_store.py import)이 한다.
 읽기(sqlite 모드): DB 기준. 호환 파일이 DB 기록 당시와 다르면(외부에서 바뀐
 파일) 그 파일 값을 돌려준다(읽기는 파일을 만들거나 바꾸지 않는다).
-파일이 없으면 DB에서 읽는다.
+파일이 없으면 DB에서 읽는다. API의 신호·판정·시장 스냅샷은 DB에서만 읽는다.
 """
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from . import paths
-from .database import StoreError, connect, transaction
+from .database import StoreError, connect, connect_existing, transaction
 from .files import dumps_json, file_version, read_json_file, write_text_atomic
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "KINDS",
@@ -72,6 +76,9 @@ _LIST_PATTERNS: dict[str, tuple[str, str, str, str]] = {
 }
 
 _SNAPSHOT_KINDS = {"judge_screen", "judge_history", "signals", "signals_archive", "market_snapshot"}
+
+# API(Store(api=True))가 DB 에서만 읽는 종류. 나머지 종류는 기존 읽기 규칙 그대로다.
+_API_DB_ONLY_KINDS = frozenset({"signals", "market_snapshot", "judge_screen"})
 
 
 def compat_relpath(kind: str, key: str = "current") -> Path:
@@ -128,7 +135,11 @@ def _history_rows(payload: Any) -> list[Any]:
 
 
 class Store:
-    """데이터 디렉터리 1개에 묶인 저장소. DB 경로는 paths.db_path 규칙을 따른다."""
+    """데이터 디렉터리 1개에 묶인 저장소. DB 경로는 paths.db_path 규칙을 따른다.
+
+    ``batch=True``: DB 장애에도 배치가 멈추지 않도록 조회·기록 실패를 기록하고 파일을 쓴다.
+    ``api=True``: 신호·시장 스냅샷·판정을 DB 에서만 읽고, 스키마를 만들지 않는다(sqlite 모드 한정).
+    """
 
     def __init__(
         self,
@@ -136,10 +147,18 @@ class Store:
         *,
         db_path: str | Path | None = None,
         mode: str | None = None,
+        batch: bool = False,
+        api: bool = False,
     ) -> None:
         self.data_dir = paths.data_dir(data_dir)
         self.db_path = paths.db_path(db_path, base_dir=self.data_dir)
         self.mode = paths.store_mode(mode)
+        self.batch = batch
+        self.api = api and self.mode == "sqlite"
+
+    def _db_only(self, kind: str) -> bool:
+        """API 가 DB 만 보는 종류. 호환 파일이 남아 있어도 읽지 않는다."""
+        return self.api and kind in _API_DB_ONLY_KINDS
 
     # -- 경로 -------------------------------------------------------------
     def compat_path(self, kind: str, key: str = "current", override: str | Path | None = None) -> Path:
@@ -149,19 +168,28 @@ class Store:
     def _connect(self) -> sqlite3.Connection:
         return connect(self.db_path)
 
-    def _db_row(self, kind: str, key: str) -> sqlite3.Row | None:
-        """DB가 아직 없으면 만들지 않고 None. 읽기만으로 DB 파일을 만들지 않는다."""
+    def _db_row(self, kind: str, key: str, *, strict: bool = False) -> sqlite3.Row | None:
+        """DB가 아직 없으면 만들지 않고 None. 읽기만으로 DB 파일을 만들지 않는다.
+
+        ``strict=True`` 면 배치에서도 조회 실패를 자료 없음으로 바꾸지 않고 StoreError 를 낸다.
+        """
         if self.mode == "file" or not self.db_path.exists():
             return None
-        conn = self._connect()
         try:
-            return conn.execute(
-                "SELECT * FROM documents WHERE kind = ? AND doc_key = ?", (kind, key),
-            ).fetchone()
-        except sqlite3.Error as exc:
-            raise StoreError(f"SQLite 조회 실패: {kind}/{key} ({exc})") from exc
-        finally:
-            conn.close()
+            with closing(connect_existing(self.db_path) if self.api else self._connect()) as conn:
+                return conn.execute(
+                    "SELECT * FROM documents WHERE kind = ? AND doc_key = ?", (kind, key),
+                ).fetchone()
+        except (OSError, sqlite3.Error) as exc:
+            if self.api:
+                # 빈 DB 에는 documents 테이블이 없다. 자료가 아직 없는 것과 같게 본다.
+                if isinstance(exc, sqlite3.OperationalError) and "no such table" in str(exc):
+                    return None
+                raise StoreMalformedError(f"SQLite 조회 실패: {kind}/{key} ({exc})") from exc
+            if not self.batch or strict:
+                raise StoreError(f"SQLite 조회 실패: {kind}/{key} ({exc})") from exc
+            logger.error("SQLite 조회 실패, 배치에서 파일 사용: %s/%s (%s)", kind, key, exc)
+            return None
 
     def _upsert(self, conn: sqlite3.Connection, kind: str, key: str, payload: Any,
                 compat: Path, version: tuple[int, int, int, int] | None) -> None:
@@ -323,7 +351,18 @@ class Store:
         compat = self.compat_path(kind, key, compat_path)
         if self.mode == "file":
             return self._read_file(kind, key, compat)
-        row = self._db_row(kind, key)
+        try:
+            row = self._db_row(kind, key, strict=True)
+        except StoreError:
+            # 호환 파일까지 없으면 자료 없음과 구분할 수 없다. 배치가 기존 자료를 덮어쓰지 않게 알린다.
+            if not self.batch or not compat.exists():
+                raise
+            logger.error("SQLite 조회 실패, 배치에서 호환 파일 사용: %s/%s", kind, key)
+            return self._read_file(kind, key, compat)
+        if self._db_only(kind):
+            if row is None:
+                raise StoreNotFoundError(f"{kind}/{key} 없음")
+            return self._row_payload(row, kind, key)
         version = file_version(compat)
         if self.mode == "dual":
             if version is not None:
@@ -349,7 +388,7 @@ class Store:
 
     def exists(self, kind: str, key: str = "current", *, compat_path: str | Path | None = None) -> bool:
         compat = self.compat_path(kind, key, compat_path)
-        if compat.exists():
+        if not self._db_only(kind) and compat.exists():
             return True
         return self._db_row(kind, key) is not None
 
@@ -358,14 +397,16 @@ class Store:
     ) -> tuple[int, ...] | None:
         """캐시 키용 버전. 파일·DB 어느 쪽이 바뀌어도 달라지고, 둘 다 없으면 None."""
         compat = self.compat_path(kind, key, compat_path)
-        file_v = file_version(compat)
         row = self._db_row(kind, key)
-        if file_v is None and row is None:
-            return None
         db_v: tuple[int, ...] = (0, 0)
         if row is not None:
             stamp = datetime.fromisoformat(row["updated_at"]).timestamp()
             db_v = (int(stamp * 1_000_000_000), len(row["payload_json"]))
+        if self._db_only(kind):
+            return None if row is None else db_v
+        file_v = file_version(compat)
+        if file_v is None and row is None:
+            return None
         return (*db_v, *(file_v or (0, 0, 0, 0)))
 
     def list_keys(self, kind: str) -> list[str]:
@@ -414,8 +455,92 @@ class Store:
         text = dumps_json(payload, indent=indent, allow_nan=allow_nan, default=default)
         write_text_atomic(compat, text, fsync=fsync, tmp_style=tmp_style)
         if self.mode != "file":
-            self._write_db(kind, key, json.loads(text), compat)
+            try:
+                self._write_db(kind, key, json.loads(text), compat)
+            except OSError as exc:
+                if not self.batch:
+                    raise
+                logger.error("SQLite 기록 실패, 파일 저장 완료: %s/%s (%s)", kind, key, exc)
         return compat
+
+    def save_market(
+        self, incoming: dict, received_at: str, *, full: bool, compat_path: Path | None = None,
+    ) -> dict | None:
+        """전체 수집의 재무 정보에 종목과 지수별로 나중에 받은 시세를 합친다."""
+        def merge(current: dict | None, conn: sqlite3.Connection | None) -> dict | None:
+            if not current and not full:
+                return None
+            current = current or {}
+            # 전체 수집의 봉 시작 시각은 응답의 quoted_at과 다르다.
+            times = {}
+            if conn is not None:
+                row = conn.execute("SELECT value FROM store_meta WHERE key='market_times'").fetchone()
+                if row:
+                    try:
+                        times = json.loads(row[0])
+                        for stamps in times.values():
+                            for stamp in stamps.values():
+                                datetime.fromisoformat(stamp)
+                    except (AttributeError, TypeError, ValueError, RecursionError) as exc:
+                        raise StoreMalformedError("market_times 수신 시각 손상") from exc
+            result = incoming if full else current
+            for section in ("tickers", "market_indices"):
+                previous = current.get(section, {})
+                target = result.setdefault(section, {})
+                stamps = times.setdefault(section, {})
+                if full:
+                    times[section] = {}
+                    if section == "market_indices":
+                        for code in previous.keys() - target.keys():
+                            prior = stamps.get(code) or previous[code].get("quoted_at")
+                            if prior and received_at <= prior:
+                                target[code] = previous[code]
+                                times[section][code] = prior
+                elif section == "market_indices":
+                    for item in previous.values():
+                        item.setdefault("quoted_at", current.get("generated_at"))
+                for code, item in incoming.get(section, {}).items():
+                    old = previous.get(code)
+                    if not full and section == "tickers" and old is None:
+                        continue
+                    # 전체 수집의 현재가는 봉 수집 시작 시각으로, 지수는 응답의 받은 시각으로 비교한다.
+                    stamp = (received_at if full and section == "tickers"
+                             else item.get("quoted_at") or received_at)
+                    prior = stamps.get(code) or (old or {}).get("quoted_at")
+                    if old is not None and prior and stamp <= prior:
+                        times[section][code] = prior
+                        if full and section == "tickers":
+                            for field in ("current_price", "change_pct", "quoted_at"):
+                                if field in old:
+                                    item[field] = old[field]
+                        elif full:
+                            target[code] = old
+                        continue
+                    times[section][code] = stamp
+                    if not full:
+                        if section == "tickers":
+                            target[code].update(item, quoted_at=stamp)
+                        else:
+                            target[code] = {**item, "quoted_at": stamp}
+            if not full:
+                source = result.setdefault("source", {})
+                source["collected_at"] = max(received_at, source.get("collected_at") or "")
+            if conn is not None:
+                conn.execute("INSERT OR REPLACE INTO store_meta VALUES ('market_times', ?)", (json.dumps(times),))
+            return result
+
+        compat = self.compat_path("market_snapshot", override=compat_path)
+        try:
+            return self._update("market_snapshot", merge, "current", compat, 2, False)
+        except (StoreError, StoreMalformedError) as exc:
+            if not self.batch or self.mode == "file":
+                raise
+            logger.error("SQLite 시세 저장 실패, 파일만 저장: %s", exc)
+            files = Store(self.data_dir, mode="file")
+            if full:
+                files.write("market_snapshot", incoming, compat_path=compat)
+                return incoming
+            return files.save_market(incoming, received_at, full=False, compat_path=compat)
 
     def update(
         self,
@@ -433,9 +558,13 @@ class Store:
         쓰지 않고 None 을 돌려준다.
         """
         compat = self.compat_path(kind, key, compat_path)
+        return self._update(kind, lambda current, conn: mutator(current), key, compat, indent, fsync)
+
+    def _update(self, kind: str, mutator: Callable, key: str, compat: Path,
+                indent: int | None, fsync: bool) -> Any:
         if self.mode == "file":
             current = self.read_optional(kind, key, compat_path=compat)
-            payload = mutator(current)
+            payload = mutator(current, None)
             if payload is not None:
                 self.write(kind, payload, key, compat_path=compat, indent=indent, fsync=fsync)
             return payload
@@ -452,7 +581,7 @@ class Store:
                     current = self._row_payload(row, kind, key)
                 else:
                     current = None
-                payload = mutator(current)
+                payload = mutator(current, conn)
                 if payload is None:
                     return None
                 text = dumps_json(payload, indent=indent)

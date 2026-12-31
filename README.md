@@ -255,8 +255,8 @@ kospi-swing-scanner/
 │   └── app/
 │       ├── api/signals.py            # /api/signals + /api/signals/{ticker}
 │       └── services/
-│           ├── signal_loader.py      # signals.json 로드
-│           ├── market_loader.py      # market_snapshot.json 로드
+│           ├── signal_loader.py      # 신호 문서 로드 (DB)
+│           ├── market_loader.py      # 시장 스냅샷 문서 로드 (DB)
 │           └── join.py               # 응답 시 overlay (fundamentals/flow/RSI/links/live_quote)
 │
 ├── signal-web/                       # Next.js UI (:3000)
