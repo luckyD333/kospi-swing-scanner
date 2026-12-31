@@ -27,8 +27,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from core.collector import JudgeDataClient, create_judge_collector
+from core.collector.naver import MAX_CONCURRENCY
 from core.dates import is_same_trading_day
-from core.judge import (
+from core.engine.judge import (
     ALL_SCREEN_DEFS,
     CONDITIONS50,
     CORE_COMBOS,
@@ -40,7 +42,6 @@ from core.judge import (
     build_judges,
     compute,
 )
-from core.judge_data.client import MAX_CONCURRENCY, NaverJudgeClient
 from core.judge_data.collect import (
     MARKET_CLOSE,
     CollectError,
@@ -50,7 +51,6 @@ from core.judge_data.collect import (
     drop_unconfirmed,
     fetch_index_bars,
     save_index_bars,
-    write_json_atomic,
 )
 from core.judge_data.convert import KST
 from core.judge_data.universe import (
@@ -60,7 +60,8 @@ from core.judge_data.universe import (
     UniverseEntry,
     fetch_universe,
 )
-from core.plan_judgments import build_candidate
+from core.engine.plan_judgments import build_candidate
+from core.store import Store, StoreMalformedError, StoreNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +190,7 @@ def _universe_payload(universe: Universe) -> dict[str, Any]:
 
 
 def build_payload(
-    client: NaverJudgeClient,
+    client: JudgeDataClient,
     cache: RawCache,
     cache_root: Path,
     now: datetime,
@@ -253,10 +254,10 @@ def build_payload(
 def _is_settled(data_dir: Path, day: str) -> bool:
     """계획 원장이 그날 마감본을 이미 읽었는지. 원장을 읽을 수 없으면 읽은 것으로 보고 마감본을 지킨다."""
     try:
-        return json.loads((data_dir / "plan_ledger.json").read_text(encoding="utf-8"))["last_run_date"] >= day
-    except FileNotFoundError:
+        return Store(data_dir).read("plan_ledger")["last_run_date"] >= day
+    except StoreNotFoundError:
         return False
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (StoreMalformedError, OSError, ValueError, KeyError, TypeError) as exc:
         logger.warning("계획 원장을 읽을 수 없어 이미 정산한 것으로 봄: %s", exc)
         return True
 
@@ -272,14 +273,15 @@ def save_history(data_dir: Path, payload: dict[str, Any], inputs: dict[str, Any]
     if not is_same_trading_day(day, day) or now.time() < MARKET_CLOSE:
         logger.warning("거래일 마감 뒤가 아니라 판정 이력을 저장하지 않음 (%s)", now.isoformat(timespec="minutes"))
         return None
-    path = data_dir / "judge_history" / f"{day.isoformat()}.json"
-    if path.exists() and _is_settled(data_dir, day.isoformat()):
+    store = Store(data_dir)
+    path = store.compat_path("judge_history", day.isoformat())
+    if store.exists("judge_history", day.isoformat()) and _is_settled(data_dir, day.isoformat()):
         logger.warning("계획 원장이 이미 정산한 마감본이라 교체하지 않음: %s", path)
         return None
     judged = {s["code"] for s in payload["stocks"]}
-    write_json_atomic(path, {
+    store.write("judge_history", {
         **payload, "date": day.isoformat(), "inputs": {c: v for c, v in inputs.items() if c in judged},
-    })
+    }, day.isoformat(), indent=None, allow_nan=False)
     logger.info("판정 이력 저장: %s", path)
     return path
 
@@ -288,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="판정단 스크리너 배치")
     parser.add_argument("--data-dir", type=Path, default=Path("data"), help="judge_screen.json 과 judge_cache/ 위치")
     parser.add_argument("--cache-root", type=Path, default=Path(".cache"), help="Job A 의 parquet 캐시 위치")
-    parser.add_argument("--max-seconds", type=float, default=600.0, help="네이버 수집 전체 제한 시간(초)")
+    parser.add_argument("--max-seconds", type=float, default=600.0, help="판정 입력 수집 전체 제한 시간(초)")
     parser.add_argument(
         "--save-history", action="store_true", help="마감 배치 전용: judge_history/YYYY-MM-DD.json 에도 저장",
     )
@@ -300,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
     inputs: dict[str, Any] | None = {} if args.save_history else None
     try:
         payload = build_payload(
-            NaverJudgeClient(args.max_seconds),
+            create_judge_collector(args.max_seconds),
             RawCache(args.data_dir / "judge_cache"),
             args.cache_root,
             now,
@@ -309,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     except BuildError as exc:
         logger.error("%s. 기존 파일을 유지합니다.", exc)
         return 1
-    write_json_atomic(output, payload)
+    Store(args.data_dir).write("judge_screen", payload, indent=None, allow_nan=False)
     logger.info(
         "저장: %s (유니버스 %d, 판정 %d, 실패 %d, 항목 누락 %d종목, 일봉 캐시 사용 %d종목, %.1f초)",
         output, payload["universe"]["count"], len(payload["stocks"]), len(payload["failed"]),

@@ -1,6 +1,5 @@
 """스크리너 매매 계획 가상 원장의 성과 요약."""
 
-import json
 import os
 import sys
 from pathlib import Path
@@ -14,7 +13,8 @@ from ..public_prices import public_plan_trade
 from .plan_judgments import PlanJudgmentsMalformedError, load_decisions
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from core.plan_judgments import UNJUDGED
+from core.engine.plan_judgments import UNJUDGED
+from core.store import Store, StoreMalformedError, StoreNotFoundError
 from core.plan_ledger import (
     HOLDING_LIMIT,
     ROUND_TRIP_COST_PCT,
@@ -113,10 +113,10 @@ def _judgment_view(state: dict[str, Any], recent: list[dict[str, Any]]) -> dict[
 # 거래가 쌓이면 파일이 커지므로 event loop 를 막지 않게 sync 함수로 둔다.
 @router.get("/plan-performance")
 def get_plan_performance() -> JSONResponse:
-    path = Path(os.getenv("SIGNAL_API_DATA_DIR", "data")) / "plan_ledger.json"
+    data_dir = Path(os.getenv("SIGNAL_API_DATA_DIR", "data"))
     rules = {"cost_pct": ROUND_TRIP_COST_PCT, "holding_limit": HOLDING_LIMIT}
     try:
-        state = State.model_validate(json.loads(path.read_text(encoding="utf-8"))).model_dump()
+        state = State.model_validate(Store(data_dir).read("plan_ledger")).model_dump()
         validate_state(state)
         recent = sorted(state["trades"], key=lambda t: (t["exit_date"], t["signal_date"]), reverse=True)
         return JSONResponse(
@@ -131,7 +131,7 @@ def get_plan_performance() -> JSONResponse:
             },
             headers=HEADERS,
         )
-    except FileNotFoundError:
+    except StoreNotFoundError:
         return JSONResponse(
             {
                 "status": "empty", "started_at": None, "last_run_date": None, **rules,
@@ -140,5 +140,5 @@ def get_plan_performance() -> JSONResponse:
             },
             headers=HEADERS,
         )
-    except (OSError, ValueError, RecursionError):
+    except (StoreMalformedError, OSError, ValueError, RecursionError):
         return JSONResponse({"error": "plan_ledger_malformed"}, status_code=503, headers=HEADERS)

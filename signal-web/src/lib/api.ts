@@ -5,6 +5,10 @@ import type { MusePreview, MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import type { PerformanceResponse, PlanPerformanceResponse } from '@/types/performance';
 import type { PlanJudgmentsResponse } from '@/types/plan-judgments';
+import type {
+  CandidatesResponse, CatalogResponse, ExternalInformation,
+} from '@/types/external-information';
+
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
@@ -106,4 +110,95 @@ export async function fetchMuseMarket(id?: string, signal?: AbortSignal, date?: 
   const res = await fetch(`${API_BASE_URL}/api/muse-market${query}`, { cache: 'no-store', signal });
   if (!res.ok) throw new Error(`API ${res.status}: /api/muse-market`);
   return res.json();
+}
+
+// ── 서버 필터·정렬 API (이슈 5) ──────────────────────────────────────────
+// 화면 필터·정렬은 서버가 수행하고, 프론트는 선택 상태와 표시만 맡는다.
+// 응답 형태가 예상과 다르면 null 을 돌려 기존 표시를 유지한다.
+
+async function fetchJson<T>(path: string): Promise<T | null> {
+  try {
+    const res = await fetch(API_BASE_URL + path, {
+      cache: 'no-store', signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    return await res.json() as T;
+  } catch {
+    return null;
+  }
+}
+
+export interface CatalogParams {
+  source?: string;
+  asset?: string;
+  aiPass?: boolean;
+  sort?: string;
+}
+
+export async function fetchCatalog(params: CatalogParams = {}): Promise<CatalogResponse | null> {
+  const query = new URLSearchParams();
+  if (params.source && params.source !== 'ALL') {
+    query.set('source', { '전략 신호': 'strategy', 'AI 추천': 'ai', '스크리너': 'screen' }[params.source] ?? params.source);
+  }
+  if (params.asset && params.asset !== 'ALL') query.set('asset', params.asset === '주식' ? 'stock' : 'etf');
+  if (params.aiPass) query.set('ai_pass', 'true');
+  if (params.sort) query.set('sort', params.sort);
+  const data = await fetchJson<CatalogResponse>(`/api/catalog${query.size ? `?${query}` : ''}`);
+  return data && Array.isArray(data.items) ? data : null;
+}
+
+export interface CandidatesParams {
+  aiPass?: boolean;
+  sort?: 'score' | 'confidence';
+}
+
+export async function fetchCandidates(params: CandidatesParams = {}): Promise<CandidatesResponse | null> {
+  const query = new URLSearchParams();
+  if (params.aiPass) query.set('ai_pass', 'true');
+  if (params.sort) query.set('sort', params.sort);
+  const data = await fetchJson<CandidatesResponse>(`/api/candidates${query.size ? `?${query}` : ''}`);
+  return data && data.stages && typeof data.stages === 'object' ? data : null;
+}
+
+export interface JudgeScreenParams {
+  ids?: string[];
+  mode?: 'and' | 'or';
+  preset?: string;
+  sort?: string;
+  descending?: boolean;
+  aiPass?: boolean;
+}
+
+export type FilteredJudgeScreen = JudgeScreenResponse & {
+  total?: number;
+  filtered?: number;
+  unknown_count?: number;
+};
+
+export async function fetchJudgeScreenFiltered(
+  params: JudgeScreenParams,
+): Promise<FilteredJudgeScreen | null> {
+  const query = new URLSearchParams();
+  if (params.ids?.length) query.set('a', params.ids.join(','));
+  if (params.mode === 'or') query.set('mode', 'or');
+  if (params.preset) query.set('preset', params.preset);
+  if (params.sort) query.set('sort', params.sort);
+  if (params.descending === false) query.set('direction', 'asc');
+  if (params.aiPass) query.set('ai_pass', 'true');
+  const data = await fetchJson<FilteredJudgeScreen>(`/api/judge-screen?${query}`);
+  return data && Array.isArray(data.stocks) ? data : null;
+}
+
+// ── 외부 추가 정보 공개 조회 (이슈 4) ────────────────────────────────────
+
+export async function fetchInformation(
+  params: { ticker?: string; kind?: string } = {},
+): Promise<ExternalInformation[]> {
+  const query = new URLSearchParams();
+  if (params.ticker) query.set('ticker', params.ticker);
+  if (params.kind) query.set('kind', params.kind);
+  const data = await fetchJson<{ items: ExternalInformation[] }>(
+    `/api/information${query.size ? `?${query}` : ''}`,
+  );
+  return data && Array.isArray(data.items) ? data.items : [];
 }

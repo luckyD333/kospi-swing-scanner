@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import fcntl
 import hmac
-import json
 import logging
 import os
-import tempfile
+import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -19,6 +18,10 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from ..models.muse import KST, MuseResultsFile, MuseResultsPayload
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from core.store import Store  # noqa: E402
+from core.store.files import write_json_atomic  # noqa: E402
 from ..public_prices import public_muse
 from ..public_text import forbidden
 
@@ -111,9 +114,13 @@ def _dump_result(result: MuseResultsPayload) -> dict[str, Any]:
 
 
 def _load_history(path: Path) -> list[dict[str, Any]]:
-    """저장된 이력(최신순)을 스키마 전체로 검증해 읽는다. 파일이 없으면 빈 리스트."""
+    """저장된 이력(최신순)을 스키마 전체로 검증해 읽는다. 없으면 빈 리스트.
+
+    읽기는 core.store 계약을 거친다(SQLite 기준, 호환 파일 변경 시 반영).
+    """
     try:
-        stored = MuseResultsFile.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        payload = Store(path.parent).read("muse_results", compat_path=path)
+        stored = MuseResultsFile.model_validate(payload)
     except FileNotFoundError:
         return []
     # ValueError 는 JSONDecodeError, UnicodeDecodeError, pydantic ValidationError 를 포함한다.
@@ -135,16 +142,16 @@ def _exclusive_write(directory: Path, stem: str = "muse_results") -> Iterator[No
 
 
 def _write_atomic(path: Path, body: dict[str, Any]) -> None:
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as tmp:
-            json.dump(body, tmp, ensure_ascii=False, indent=2)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-        os.replace(tmp_name, path)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    """호환 파일 원자 쓰기(indent=2, fsync). 실제 구현은 core.store.files 다."""
+    write_json_atomic(path, body, indent=2, fsync=True, tmp_style="mkstemp")
+
+
+def _write_history(path: Path, history: list[dict[str, Any]]) -> None:
+    """추천 이력을 SQLite와 호환 파일에 함께 쓴다."""
+    Store(path.parent).write(
+        "muse_results", {"history": history}, compat_path=path,
+        indent=2, fsync=True, tmp_style="mkstemp",
+    )
 
 
 def _retain(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -165,7 +172,7 @@ def _purge_past(path: Path) -> None:
             history = _load_history(path)
             kept = _retain(history)
             if len(kept) < len(history):
-                _write_atomic(path, {"history": kept})
+                _write_history(path, kept)
     except (OSError, MuseResultsMalformedError):
         logger.warning("지난 추천 정리 실패", exc_info=True)
 
@@ -186,7 +193,7 @@ def _stock_codes(payload: MuseResultsPayload) -> set[str] | None:
 
     path = _screen_path()
     try:
-        screen = json.loads(path.read_text(encoding="utf-8"))
+        screen = Store(path.parent).read("judge_screen", compat_path=path)
         raw = screen["generated_at"]
         stamp = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
         if stamp.tzinfo is None:
@@ -221,7 +228,7 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
         history = _retain(stored)
         if len(history) < len(stored):
             # 아래에서 중복이나 검증 실패로 끝나도 지난 추천은 정리한다.
-            _write_atomic(path, {"history": history})
+            _write_history(path, history)
         existing = next((row for row in history if row["source"] == payload.source
                          and row["generated_at"] == payload.generated_at), None)
         if existing:
@@ -242,7 +249,7 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
         # 늦게 도착한 지난 추천은 저장하지 않고 시황 API 와 같은 상태값으로 알린다.
         accepted = any(row is entry for row in history)
         if accepted:
-            _write_atomic(path, {"history": history})
+            _write_history(path, history)
 
     return JSONResponse(
         status_code=201,

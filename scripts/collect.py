@@ -27,14 +27,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.cache.ohlcv_disk import OhlcvDiskCache
 from core.cache.universe_cache import UniverseCache
+from core.collector import EtfListUnavailable, create_source, create_sources_for_kinds
+from core.collector.naver import naver_detail_url
+from core.collector.stockplus import fetch_v_kospi
+from core.collector.yfinance import fetch_vix, fetch_vix_history
 from core.data_fetch import DataClient, OhlcvCache
-from core.data_sources.base import EtfListUnavailable
-from core.data_sources.naver import naver_detail_url
 from core.dates import latest_business_day
 from core.decision.product_type import is_swing_ineligible_product_name
 from core.judge_screen_file import load_judge_screen
 from core.paper_trading import account_tickers
 from core.plan_ledger import active_tickers
+from core.store import Store, StoreMalformedError
+from core.store.files import read_json_file, read_parquet_file, write_json_atomic, write_parquet_file
 from core.universe import UniverseFilter, build_universe, from_judge_screen
 from output.snapshot_builder import KST, build_market_snapshot
 
@@ -60,11 +64,6 @@ _TF_TO_BASE = {
     "1m": "1m",
     "1h": "1m", "2h": "1m", "4h": "1m",
 }
-
-_VKOSPI_CANDLES_URL = (
-    "https://mweb-api.stockplus.com/api/securities/"
-    "KOREA-O2901P/day_candles.json"
-)
 
 # 시장 장세 진행도는 과거 같은 국면들의 지속 기간과 비교하므로 긴 이력이 필요하다.
 _MARKET_PHASE_HISTORY_START = "20000101"
@@ -360,10 +359,10 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
     # signals.json 시그널 종목을 combined_tickers에 강제 포함
     # (유니버스 상위 N개 밖으로 밀린 종목도 펀더멘털/snapshot에 포함되도록)
     signal_tickers: list[str] = []
-    signals_path = pathlib.Path(cfg.cache_root).parent / "data" / "signals.json"
-    if signals_path.exists():
+    data_store = Store(pathlib.Path(cfg.cache_root).parent / "data")
+    if data_store.exists("signals"):
         try:
-            signals_data = json.loads(signals_path.read_text(encoding="utf-8"))
+            signals_data = data_store.read("signals")
             signal_tickers = [
                 s["ticker"]
                 for s in (signals_data.get("signals") if isinstance(signals_data, dict) else signals_data)
@@ -377,16 +376,14 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
             logger.warning(f"signals.json 시그널 종목 추가 실패 (skip): {e}")
 
     # 유니버스를 이탈해도 보유·주문 종목의 정산용 일봉은 필요하다.
-    accounts = signals_path.with_name("paper_trading.json")
-    if accounts.exists():
-        held = account_tickers(json.loads(accounts.read_text(encoding="utf-8")))
+    if data_store.exists("paper_trading"):
+        held = account_tickers(data_store.read("paper_trading"))
         combined_tickers.extend(sorted(held.difference(combined_tickers)))
-    ledger = signals_path.with_name("plan_ledger.json")
-    if ledger.exists():
+    if data_store.exists("plan_ledger"):
         try:
-            planned = active_tickers(json.loads(ledger.read_text(encoding="utf-8")))
+            planned = active_tickers(data_store.read("plan_ledger"))
             combined_tickers.extend(sorted(planned.difference(combined_tickers)))
-        except (OSError, ValueError, KeyError, TypeError) as e:
+        except (StoreMalformedError, OSError, ValueError, KeyError, TypeError) as e:
             # 원장은 참고용 기록이라 손상돼도 수집과 계좌 정산을 막지 않는다. 정산 단계가 실패로 알린다
             logger.warning(f"계획 원장 종목 추가 실패 (skip): {e}")
 
@@ -479,8 +476,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
         },
     }
     manifest_path = Path(cfg.cache_root) / "manifest.json"
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
+    write_json_atomic(manifest_path, manifest, indent=2)
     logger.info(f"manifest 저장: {manifest_path}")
 
     # 시장 국면 저장 (weights.yml 불필요)
@@ -510,10 +506,8 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
             vix_history = _fetch_vix_history()
             vix_last = _vix_last_from_history(vix_history)
             if vix_history is not None and not vix_history.empty:
-                macro_dir = Path(cfg.cache_root) / "macro"
-                macro_dir.mkdir(parents=True, exist_ok=True)
-                vix_path = macro_dir / "vix.parquet"
-                vix_history.to_parquet(vix_path)
+                vix_path = Path(cfg.cache_root) / "macro" / "vix.parquet"
+                write_parquet_file(vix_history, vix_path)
                 logger.info(
                     f"[collect] VIX history 저장 → {vix_path} ({len(vix_history)} rows)"
                 )
@@ -525,7 +519,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
         regime_path = Path(cfg.cache_root) / "regime_analysis.json"
         if regime_path.exists():
             try:
-                regime_data = json.loads(regime_path.read_text())
+                regime_data = read_json_file(regime_path)
                 regime_payload = regime_data.get("timeframe_scores")
             except Exception as e:
                 logger.debug(f"regime_analysis.json 로드 실패 (skip): {e}")
@@ -599,12 +593,9 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
             cache_root=str(cfg.cache_root),
         )
 
-        data_dir = pathlib.Path("data")
-        data_dir.mkdir(exist_ok=True)
-        snapshot_path = data_dir / "market_snapshot.json"
-        tmp = snapshot_path.with_suffix(".collect.tmp")
-        tmp.write_text(snapshot.model_dump_json(indent=2), encoding="utf-8")
-        tmp.replace(snapshot_path)
+        snapshot_path = Store(pathlib.Path("data")).write(
+            "market_snapshot", json.loads(snapshot.model_dump_json()), indent=2,
+        )
         logger.info(f"[collect] market_snapshot.json 저장 → {snapshot_path}")
         _patch_manifest(manifest_path, {"market_indices_collected_at": market_indices_collected_at})
     except Exception as e:
@@ -630,11 +621,11 @@ def _patch_manifest(path: Path, patch: dict) -> None:
     """manifest.json 부분 갱신. 성공 전환 시 error 키 제거."""
     if not path.exists():
         return
-    data = json.loads(path.read_text())
+    data = read_json_file(path)
     data.update(patch)
     if patch.get("dynamic_weights_computed") is True:
         data.pop("dynamic_weights_error", None)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+    write_json_atomic(path, data, indent=2)
 
 
 def _update_dynamic_weights_status(cfg: "CollectConfig", manifest_path: Path) -> None:
@@ -673,17 +664,15 @@ def _load_timestamps(cache_root: Path) -> dict[str, datetime]:
     path = Path(cache_root) / "collect_timestamps.json"
     if not path.exists():
         return {}
-    raw = json.loads(path.read_text())
+    raw = read_json_file(path)
     return {tf: datetime.fromisoformat(ts) for tf, ts in raw.items()}
 
 
 def _save_timestamps(cache_root: Path, timestamps: dict[str, datetime]) -> None:
     path = Path(cache_root) / "collect_timestamps.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(
-        {tf: ts.isoformat() for tf, ts in timestamps.items()},
-        indent=2,
-    ))
+    write_json_atomic(
+        path, {tf: ts.isoformat() for tf, ts in timestamps.items()}, indent=2,
+    )
 
 
 def _collect_fundamentals(
@@ -807,7 +796,7 @@ def _extract_ohlcv_latest(cache_root: str, tickers_meta: dict) -> dict[str, dict
         if not pq.exists():
             continue
         # open 은 1W 리샘플(resample_to)이 요구 — RSI(1W) 산출용
-        df = pd.read_parquet(pq, columns=["open", "close", "high", "low", "volume"])
+        df = read_parquet_file(pq, columns=["open", "close", "high", "low", "volume"])
         if df.empty:
             continue
         df = df.tail(252)  # 52주 = 약 252 거래일
@@ -840,7 +829,7 @@ def _extract_ohlcv_latest(cache_root: str, tickers_meta: dict) -> dict[str, dict
         mpq = minute_cache / f"{ticker}.parquet"
         if mpq.exists():
             try:
-                mdf_full = pd.read_parquet(mpq)
+                mdf_full = read_parquet_file(mpq)
                 if not mdf_full.empty:
                     last_idx = mdf_full.index.max()
                     today = pd.Timestamp.now().date()
@@ -869,76 +858,25 @@ def _extract_ohlcv_latest(cache_root: str, tickers_meta: dict) -> dict[str, dict
 
 
 def _fetch_vix() -> dict | None:
-    """yfinance로 VIX 수집. 실패 시 None."""
-    try:
-        import yfinance as yf
-        ticker = yf.Ticker("^VIX")
-        hist = ticker.history(period="5d")
-        if hist.empty:
-            return None
-        close = float(hist["Close"].iloc[-1])
-        prev = float(hist["Close"].iloc[-2]) if len(hist) >= 2 else close
-        change_pct = ((close - prev) / prev * 100) if prev else 0.0
-        return {"value": close, "change_pct": round(change_pct, 2)}
-    except Exception as e:
-        logger.warning(f"VIX 수집 실패 (skip): {e}")
-        return None
+    """yfinance VIX 수집은 collector.yfinance 가 맡는다."""
+    return fetch_vix()
 
 
 def _fetch_v_kospi(target_date: str) -> dict | None:
-    """증권플러스 일봉 JSON에서 V-KOSPI 정보용 snapshot을 만든다."""
-    try:
-        import requests
-
-        target = datetime.strptime(target_date, "%Y%m%d").date()
-        exclusive_to = (target + timedelta(days=1)).isoformat()
-        response = requests.get(
-            _VKOSPI_CANDLES_URL,
-            params={"limit": 100, "to": exclusive_to},
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=5,
-        )
-        response.raise_for_status()
-        rows = response.json().get("dayCandles", [])
-
-        by_date: dict[str, tuple[float, dict]] = {}
-        for row in rows:
-            try:
-                asof = datetime.fromisoformat(str(row["date"]).replace("Z", "+00:00")).date()
-                price = float(row["tradePrice"])
-            except (KeyError, TypeError, ValueError):
-                continue
-            if asof <= target and price > 0:
-                by_date[asof.isoformat()] = (price, row)
-
-        recent = sorted(by_date.items(), reverse=True)[:90]
-        if len(recent) < 90:
-            logger.warning(f"V-KOSPI 이력 부족: {len(recent)} < 90")
-            return None
-
-        asof, (value, latest) = recent[0]
-        change_pct = float(latest["changePriceRate"]) * 100.0
-        prices = [price for _, (price, _) in recent]
-        percentile = sum(price <= value for price in prices) / len(prices) * 100.0
-        return {
-            "value": value,
-            "change_pct": round(change_pct, 2),
-            "asof": asof,
-            "percentile_90d": round(percentile, 1),
-            "status": "informational",
-        }
-    except Exception as e:
-        logger.warning(f"V-KOSPI 수집 실패 (skip): {e}")
-        return None
+    """증권플러스 V-KOSPI 수집은 collector.stockplus 가 맡는다."""
+    return fetch_v_kospi(target_date)
 
 
 def _fetch_market_phase(target_date: str) -> dict | None:
-    """네이버 siseJson KOSPI 지수 일봉 → 장세 페이로드. 실패 시 None."""
+    """지수 일봉(index_daily 공급처) → 장세 페이로드. 수집 실패 시 None.
+
+    공급처 설정 오류(미등록·toss)는 삼키지 않고 명시적으로 실패한다.
+    """
+    src = create_source(kind="index_daily")
     try:
-        from core.data_sources.naver import NaverSource
         from core.decision.market_phase import build_market_phase
 
-        df = NaverSource().get_ohlcv("KOSPI", _MARKET_PHASE_HISTORY_START, target_date)
+        df = src.get_ohlcv("KOSPI", _MARKET_PHASE_HISTORY_START, target_date)
         if df.empty:
             logger.warning("KOSPI 지수 일봉이 비어 있어 장세 계산 생략")
             return None
@@ -949,12 +887,11 @@ def _fetch_market_phase(target_date: str) -> dict | None:
 
 
 def _fetch_kospi_close(target_date: str) -> pd.Series | None:
-    """F&G 추세 항목용 KOSPI 지수 최근 2년 일봉 종가. 실패 시 None."""
+    """F&G 추세 항목용 KOSPI 지수 최근 2년 일봉 종가. 수집 실패 시 None."""
+    src = create_source(kind="index_daily")
     try:
-        from core.data_sources.naver import NaverSource
-
         start = datetime.strptime(target_date, "%Y%m%d") - timedelta(days=730)
-        df = NaverSource().get_ohlcv("KOSPI", start.strftime("%Y%m%d"), target_date)
+        df = src.get_ohlcv("KOSPI", start.strftime("%Y%m%d"), target_date)
         return None if df.empty else df["close"]
     except Exception as e:
         logger.warning(f"KOSPI 지수 일봉 수집 실패 (skip): {e}")
@@ -972,37 +909,24 @@ def _vix_last_from_history(vix_history: pd.DataFrame | None) -> float | None:
 
 
 def _fetch_vix_history(period: str = "6mo"):
-    """yfinance ^VIX close history. market axes CRISIS 판정 입력.
-
-    Returns: pandas.DataFrame(columns=['close'], index=date) or None on failure.
-    """
-    try:
-        import pandas as pd
-        import yfinance as yf
-        hist = yf.Ticker("^VIX").history(period=period)
-        if hist.empty:
-            return None
-        return pd.DataFrame(
-            {"close": hist["Close"].values},
-            index=hist.index.normalize(),
-        )
-    except Exception as e:
-        logger.warning(f"VIX history 수집 실패 (skip): {e}")
-        return None
+    """yfinance ^VIX close history 수집은 collector.yfinance 가 맡는다."""
+    return fetch_vix_history(period)
 
 
 def _fetch_market_indices(target_date: str) -> dict[str, dict]:
-    """KOSPI/KOSDAQ + 매크로 지수(USD/KRW, WTI, 국고채3Y, VIX) 수집. 지수마다 받은 시각 quoted_at 을 붙인다."""
+    """KOSPI/KOSDAQ(index_quote) + 매크로(macro: USD/KRW, WTI, 국고채3Y, VIX) 수집.
+
+    지수마다 받은 시각 quoted_at 을 붙인다. 공급처 설정 오류는 명시적으로 실패한다.
+    """
     quoted_at = datetime.now(KST).isoformat()
+    sources = create_sources_for_kinds(["index_quote", "macro"])
     try:
-        from core.data_sources.naver import NaverSource
-        src = NaverSource()
         result = {}
         for market, key in [("KOSPI", "kospi"), ("KOSDAQ", "kosdaq")]:
-            data = src.get_market_index(market, target_date)
+            data = sources["index_quote"].get_market_index(market, target_date)
             if data:
                 result[key] = data
-        macro = src.get_macro_indices()
+        macro = sources["macro"].get_macro_indices()
         result.update(macro)
         vix = _fetch_vix()
         if vix:

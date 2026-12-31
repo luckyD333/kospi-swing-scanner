@@ -1,7 +1,6 @@
 """매매 계획 후보 조회와 LLM shadow 판정 수신·조회. 판정은 기록만 하고 주문에는 쓰지 않는다."""
 from __future__ import annotations
 
-import json
 import os
 import sys
 from datetime import date as Date
@@ -28,14 +27,13 @@ from .muse_results import (
     _exclusive_write,
     _MuseRoute,
     _results_path,
-    _write_atomic,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from core.plan_judgments import build_candidate, judgment_deadline, plan_stocks
+from core.engine.plan_judgments import build_candidate, judgment_deadline, plan_stocks
+from core.store import Store, StoreMalformedError, StoreNotFoundError
 
 router = APIRouter(route_class=_MuseRoute)
-_DATED_FILE = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json"
 
 
 class PlanJudgmentsMalformedError(Exception):
@@ -55,8 +53,9 @@ def _judgments_dir() -> Path:
 
 
 def _dates(directory: Path) -> list[str]:
-    """날짜별 파일의 날짜. 최신순."""
-    return sorted((path.stem for path in directory.glob(_DATED_FILE)), reverse=True)
+    """날짜별 문서의 날짜. 최신순. 호환 파일과 DB의 합집합이다."""
+    kind = "judge_history" if directory.name == "judge_history" else "plan_judgments"
+    return Store(directory.parent).list_keys(kind)
 
 
 def _error(status: int, error: str, **detail: Any) -> JSONResponse:
@@ -66,25 +65,24 @@ def _error(status: int, error: str, **detail: Any) -> JSONResponse:
 def _load_candidates(day: str) -> tuple[str, list[dict[str, Any]]] | None:
     """(마감본 생성 시각, 후보). 원장과 같은 파일·같은 조건으로 고른다. 마감본이 없으면 None."""
     try:
-        screen = json.loads((_history_dir() / f"{day}.json").read_text(encoding="utf-8"))
+        screen = Store(_history_dir().parent).read("judge_history", day)
         if screen["date"] != day:
             raise ValueError("판정 이력 날짜 불일치")
         return screen["generated_at"], [build_candidate(stock) for stock in plan_stocks(screen, day)]
-    except FileNotFoundError:
+    except StoreNotFoundError:
         return None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
+    except (StoreMalformedError, OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
         raise JudgeHistoryMalformedError from exc
 
 
 def _load_judgments(day: str) -> list[StoredPlanJudgment]:
     """그날 받은 판정 전체(수신순). 파일이 없으면 빈 리스트."""
     try:
-        stored = PlanJudgmentsFile.model_validate(
-            json.loads((_judgments_dir() / f"{day}.json").read_text(encoding="utf-8"))
-        )
-    except FileNotFoundError:
+        payload = Store(_judgments_dir().parent).read("plan_judgments", day)
+        stored = PlanJudgmentsFile.model_validate(payload)
+    except StoreNotFoundError:
         return []
-    except (OSError, ValueError, RecursionError) as exc:
+    except (StoreMalformedError, OSError, ValueError, RecursionError) as exc:
         raise PlanJudgmentsMalformedError from exc
     if stored.date != day:
         raise PlanJudgmentsMalformedError
@@ -102,15 +100,15 @@ def _decisions(directory: str, day: str, _version: tuple[int, ...]) -> dict[tupl
 
 
 def load_decisions(day: str) -> dict[tuple[str, str], str]:
-    """(종목 코드, input_hash) 별 마지막 판정. 원장 요약이 신호일마다 부르므로 파일이 바뀔 때만 다시 읽는다."""
+    """(종목 코드, input_hash) 별 마지막 판정. 원장 요약이 신호일마다 부르므로 문서가 바뀔 때만 다시 읽는다."""
     directory = _judgments_dir()
     try:
-        stat = (directory / f"{day}.json").stat()
-    except FileNotFoundError:
-        return {}
+        version = Store(directory.parent).version("plan_judgments", day)
     except OSError as exc:
         raise PlanJudgmentsMalformedError from exc
-    return _decisions(str(directory), day, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+    if version is None:
+        return {}
+    return _decisions(str(directory), day, version)
 
 
 # 파일 I/O 와 잠금 대기가 event loop 를 막지 않도록 모두 sync 함수로 둔다.
@@ -188,8 +186,10 @@ def post_plan_judgments(payload: PlanJudgmentsPayload) -> JSONResponse:
         ]
         if added:
             history.extend(added)
-            _write_atomic(
-                directory / f"{payload.date}.json", PlanJudgmentsFile(date=payload.date, history=history).model_dump(),
+            Store(directory.parent).write(
+                "plan_judgments",
+                PlanJudgmentsFile(date=payload.date, history=history).model_dump(),
+                payload.date, indent=2, fsync=True, tmp_style="mkstemp",
             )
     return JSONResponse(status_code=201, content={
         "status": "stored", "date": payload.date, "received_at": received_at,

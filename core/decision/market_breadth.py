@@ -6,7 +6,6 @@ core/decision/market_breadth.py — 시장 Breadth 지표 계산.
 """
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Collection
 from pathlib import Path
@@ -14,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from core.cache.ohlcv_disk import OhlcvDiskCache
+from core.store.files import read_json_file
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ def compute_market_breadth(
         return {}
 
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = read_json_file(manifest_path)
         tickers_meta = manifest.get("tickers_meta", {})
         if "tickers" in manifest:
             tickers_meta = {t: tickers_meta[t] for t in manifest["tickers"] if t in tickers_meta}

@@ -12,7 +12,6 @@ scripts/compute_weights.py — 동적 가중치 주기 계산 Job.
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import sys
 from datetime import datetime
@@ -21,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.decision.config import WeightConfig
+from core.store.files import write_json_atomic
 from core.decision.factor_performance import (
     correlations_to_weights,
     measure_factor_correlations,
@@ -170,7 +170,7 @@ def main() -> None:
         sys.exit(1)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(result, ensure_ascii=False, indent=2))
+    write_json_atomic(output_path, result, indent=2)
     logger.info(f"dynamic_weights 저장: {output_path} (regime_score={result['regime_score']})")
 
 

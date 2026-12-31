@@ -1,7 +1,6 @@
 """판정할 종목 목록. 유니버스와 화면에 나오는 종목을 합치고, delta 는 다시 판정할 종목만 사유와 함께 준다."""
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -27,8 +26,9 @@ from .muse_results import (
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.judge_screen_file import load_judge_screen
-from core.llm_delta import HASH_BARS, change_reasons, input_hash
+from core.engine.llm_delta import HASH_BARS, change_reasons, input_hash
 from core.llm_state import build_state
+from core.store import Store
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -46,7 +46,7 @@ def _exposed(data_dir: Path, screen: dict[str, Any], unavailable: list[str]) -> 
     except MuseResultsMalformedError:
         unavailable.append("final")
     try:
-        signals = json.loads((data_dir / "signals.json").read_text(encoding="utf-8"))["signals"]
+        signals = Store(data_dir).read("signals")["signals"]
         rows = [
             (row["ticker"], row.get("name"), "strategy") for row in signals
             if row.get("signal_status") != "TARGET_REACHED"

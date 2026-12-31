@@ -47,14 +47,14 @@ from .muse_results import (
     _MuseRoute,
     _results_path,
     _screen_path,
-    _write_atomic,
 )
 from .plan_judgments import _error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from core.llm_delta import comparable_state
-from core.llm_judgment import validate_judgment
+from core.engine.llm_delta import comparable_state
+from core.engine.llm_judgment import validate_judgment
 from core.llm_state import ensure_raw_state, latest_observations
+from core.store import Store, StoreMalformedError, StoreNotFoundError
 
 logger = logging.getLogger(__name__)
 MAX_SUMMARY_CODES = 500
@@ -76,22 +76,27 @@ def _file(code: str) -> Path:
     return _results_path().with_name("llm_judgments") / f"{code}.json"
 
 
+def _doc_store() -> Store:
+    return Store(_results_path().parent)
+
+
 def _load(code: str) -> list[StoredLlmJudgment]:
-    """종목이 받은 판정 전체(수신순). 파일이 없으면 빈 리스트."""
+    """종목이 받은 판정 전체(수신순). 없으면 빈 리스트. 읽기는 core.store 계약을 거친다."""
     try:
-        stored = LlmJudgmentsFile.model_validate(json.loads(_file(code).read_text(encoding="utf-8")))
-    except FileNotFoundError:
+        payload = _doc_store().read("llm_judgments", code, compat_path=_file(code))
+        stored = LlmJudgmentsFile.model_validate(payload)
+    except StoreNotFoundError:
         return []
-    except (OSError, ValueError, RecursionError) as exc:
+    except (StoreMalformedError, OSError, ValueError, RecursionError) as exc:
         raise LlmJudgmentsMalformedError from exc
     if stored.code != code:
         raise LlmJudgmentsMalformedError
     return stored.history
 
 
-def _version(path: Path) -> tuple[int, ...]:
-    stat = path.stat()
-    return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+def _version(code: str) -> tuple[int, ...] | None:
+    """이력 버전(호환 파일·DB 변경 감지). 이력이 없으면 None."""
+    return _doc_store().version("llm_judgments", code, compat_path=_file(code))
 
 
 def _latest_file(code: str) -> Path:
@@ -104,10 +109,12 @@ def _save_latest(code: str, row: StoredLlmJudgment | None, version: tuple[int, .
     if row is not None and row.judgment.state is not None:
         slim = row.judgment.model_copy(update={"state": comparable_state(row.judgment.state)})
         row = row.model_copy(update={"judgment": slim})
-    path = _latest_file(code)
     try:
-        path.parent.mkdir(exist_ok=True)
-        _write_atomic(path, LatestJudgmentFile(code=code, history_version=list(version), judgment=row).model_dump())
+        _doc_store().write(
+            "llm_latest",
+            LatestJudgmentFile(code=code, history_version=list(version), judgment=row).model_dump(),
+            code, compat_path=_latest_file(code), indent=2, fsync=True, tmp_style="mkstemp",
+        )
     except OSError:
         logger.warning("대표 판정 색인 저장 실패: %s", code, exc_info=True)
     return row
@@ -115,9 +122,12 @@ def _save_latest(code: str, row: StoredLlmJudgment | None, version: tuple[int, .
 
 def save_history(code: str, history: list[StoredLlmJudgment]) -> None:
     """이력과 색인을 함께 쓴다. 이력 잠금 안에서 부른다."""
-    path = _file(code)
-    _write_atomic(path, LlmJudgmentsFile(code=code, history=history).model_dump())
-    _save_latest(code, representative(history), _version(path))
+    _doc_store().write(
+        "llm_judgments", LlmJudgmentsFile(code=code, history=history).model_dump(), code,
+        compat_path=_file(code), indent=2, fsync=True, tmp_style="mkstemp",
+    )
+    version = _version(code)
+    _save_latest(code, representative(history), version or ())
 
 
 def _validate(payload: LlmJudgmentPayload) -> StoredResult:
@@ -202,29 +212,32 @@ def _public(row: StoredLlmJudgment, now: datetime) -> dict[str, Any]:
 @lru_cache(maxsize=1024)
 def _representative(path: Path, version: tuple[int, ...]) -> StoredLlmJudgment | None:
     code = path.stem
+    if not _latest_file(code).exists():
+        # 색인 호환 파일이 없으면 DB 색인만으로 대신하지 않고 다시 만들어 둔다.
+        return _save_latest(code, representative(_load(code)), version)
     try:
-        saved = LatestJudgmentFile.model_validate(json.loads(_latest_file(code).read_text(encoding="utf-8")))
+        payload = _doc_store().read("llm_latest", code, compat_path=_latest_file(code))
+        saved = LatestJudgmentFile.model_validate(payload)
         if saved.code == code and tuple(saved.history_version) == version:
             return saved.judgment
-    except (OSError, ValueError, RecursionError):
+    except (StoreNotFoundError, StoreMalformedError, OSError, ValueError, RecursionError):
         pass  # 색인이 없거나 손상됐다
     return _save_latest(code, representative(_load(code)), version)
 
 
 def load_representative(code: str) -> StoredLlmJudgment | None:
     """종목의 대표 판정. state 에는 비교에 쓰는 값만 있다. 이력 전체는 색인이 이력보다 오래됐을 때만 읽는다."""
-    path = _file(code)
     try:
-        version = _version(path)
-    except FileNotFoundError:
-        return None
+        version = _version(code)
     except OSError as exc:
         raise LlmJudgmentsMalformedError from exc
-    return _representative(path, version)
+    if version is None:
+        return None
+    return _representative(_file(code), version)
 
 
 def has_history(code: str) -> bool:
-    return _file(code).exists()
+    return _doc_store().exists("llm_judgments", code, compat_path=_file(code))
 
 
 def _payload_error(payload: LlmJudgmentPayload) -> str | None:

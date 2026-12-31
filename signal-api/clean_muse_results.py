@@ -1,13 +1,15 @@
 """Muse 추천 이력의 보유 정보 정리. 기본 동작은 대상 위치와 건수 확인만 한다."""
 
 import argparse
-import json
-import os
-import tempfile
+import sys
 from contextlib import nullcontext
 from pathlib import Path
 
-from app.api.muse_results import _exclusive_write, _results_path, _write_atomic
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app.api.muse_results import _exclusive_write, _results_path  # noqa: E402
+from core.store import Store  # noqa: E402
+from core.store.files import dumps_json, read_bytes_file, write_bytes_atomic  # noqa: E402
 from app.models.muse import MuseResultsFile
 from app.public_text import forbidden
 
@@ -62,9 +64,13 @@ def clean(data: dict, show_text: bool = False) -> dict[str, int]:
 
 
 def run(path: Path, apply: bool = False, show_text: bool = False) -> None:
+    store = Store(path.parent)
     with _exclusive_write(path.parent) if apply else nullcontext():
-        original = path.read_bytes()
-        data = json.loads(original)
+        # 백업은 호환 파일 원본, 없으면 DB 문서의 직렬화본이다.
+        original = read_bytes_file(path) if path.exists() else None
+        data = store.read("muse_results", compat_path=path)
+        if original is None:
+            original = dumps_json(data, indent=2).encode("utf-8")
         # 기본값이나 시각 표기를 바꾸지 않도록 검증한 원본 dict를 사용한다.
         MuseResultsFile.model_validate(data)
         counts = clean(data, show_text)
@@ -72,14 +78,12 @@ def run(path: Path, apply: bool = False, show_text: bool = False) -> None:
         print("적용 대상" if apply else "dry-run", counts, "합계", sum(counts.values()))
         if not apply or not any(counts[key] for key in REPLACEMENTS):
             return
-        with tempfile.NamedTemporaryFile(
-            dir=path.parent, prefix=path.name + ".", suffix=".bak", delete=False
-        ) as backup:
-            backup.write(original)
-            backup.flush()
-            os.fsync(backup.fileno())
-        print("백업", backup.name)
-        _write_atomic(path, data)
+        backup_path = path.with_name(path.name + ".bak")
+        write_bytes_atomic(backup_path, original, fsync=True, mode=0o600)
+        print("백업", backup_path.name)
+        store.write(
+            "muse_results", data, compat_path=path, indent=2, fsync=True, tmp_style="mkstemp",
+        )
 
 
 if __name__ == "__main__":

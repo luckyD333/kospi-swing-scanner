@@ -12,7 +12,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from core.judge.definitions import SCREEN_NAMES
+from core.engine.judge.definitions import SCREEN_NAMES
 
 # 전략 1 fallback 변형 (_r1/_r2) 와 timeframe 변형은 동일 룰을 공유.
 # strategy_id 정규화 단계에서 base id 로 매핑.

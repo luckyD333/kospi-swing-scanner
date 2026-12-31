@@ -704,7 +704,8 @@ def test_index_follows_a_history_changed_elsewhere(
     path.write_text("{", encoding="utf-8")
     assert call_api("GET", f"{API_URL}/summary?codes={CODE}").json()["unavailable"] == [CODE]
     path.unlink()
-    assert _summary(call_api)["status"] == "pending"
+    # 호환 파일만 지워도 SQLite 이력이 남아 판정이 누락되지 않는다.
+    assert _summary(call_api)["status"] == "valid"
 
 
 def test_index_failure_does_not_fail_the_request(

@@ -13,7 +13,7 @@ from functools import cache
 from typing import Any, NamedTuple
 
 from core.dates import trading_sessions
-from core.plan_judgments import DECISIONS, UNJUDGED, build_candidate, plan_stocks
+from core.engine.plan_judgments import DECISIONS, UNJUDGED, build_candidate, plan_stocks
 
 logger = logging.getLogger(__name__)
 

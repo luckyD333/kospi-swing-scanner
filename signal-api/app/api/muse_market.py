@@ -1,7 +1,7 @@
 """공개 시황·뉴스 브리핑 수신 및 조회. 오늘(KST) 것만 보관한다."""
 
-import json
 import logging
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -21,8 +21,10 @@ from .muse_results import (
     _exclusive_write,
     _MuseRoute,
     _results_path,
-    _write_atomic,
 )
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from core.store import Store  # noqa: E402
 
 logger = logging.getLogger(__name__)
 router = APIRouter(route_class=_MuseRoute)
@@ -31,9 +33,8 @@ _DUPLICATE_WINDOW = 20
 
 def _load_history(path: Path) -> list[StoredMuseMarket] | None:
     try:
-        return MuseMarketFile.model_validate(
-            json.loads(path.read_text(encoding="utf-8"))
-        ).history
+        payload = Store(path.parent).read("muse_market", compat_path=path)
+        return MuseMarketFile.model_validate(payload).history
     except FileNotFoundError:
         return []
     except (OSError, ValueError, RecursionError):
@@ -53,7 +54,10 @@ def _drop_past(history: list[StoredMuseMarket], today: str) -> list[StoredMuseMa
 
 
 def _write_history(path: Path, history: list[StoredMuseMarket]) -> None:
-    _write_atomic(path, MuseMarketFile(history=history).model_dump())
+    Store(path.parent).write(
+        "muse_market", MuseMarketFile(history=history).model_dump(), compat_path=path,
+        indent=2, fsync=True, tmp_style="mkstemp",
+    )
 
 
 def _purge_past(path: Path) -> None:

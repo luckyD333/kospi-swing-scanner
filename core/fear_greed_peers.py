@@ -5,24 +5,23 @@
 """
 from __future__ import annotations
 
-import json
 import logging
-import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-import requests
-from bs4 import BeautifulSoup
+from core.collector.peers import fetch_text, page_text
+from core.store import Store, StoreMalformedError, StoreNotFoundError
+
+__all__ = ["PEERS_FILENAME", "SOURCES", "PeerSource", "page_text", "parse_peer", "refresh_peers"]
 
 logger = logging.getLogger(__name__)
 
 PEERS_FILENAME = "fear_greed_peers.json"
 # fgscore 가 원본을 1시간마다 확인하므로 그보다 자주 받아도 값이 달라지지 않는다.
 _REFRESH_INTERVAL = timedelta(minutes=55)
-_TIMEOUT_SECONDS = 10
 
 _LABEL = r"(?P<label>극단적 공포|극단적 탐욕|공포|중립|탐욕)"
 _SCORE = r"(?P<score>\d{1,3}(?:\.\d+)?)"
@@ -69,14 +68,6 @@ SOURCES = (
 )
 
 
-def page_text(html: str) -> str:
-    """태그를 뺀 본문을 공백 하나로 이어 붙인다."""
-    soup = BeautifulSoup(html, "lxml")
-    for tag in soup(["script", "style", "svg"]):
-        tag.decompose()
-    return " ".join(soup.get_text(" ").split())
-
-
 def parse_peer(source: PeerSource, text: str) -> dict | None:
     """본문에서 점수, 구간, 기준일을 읽는다. 찾지 못하거나 범위를 벗어나면 None."""
     match = re.search(source.pattern, text)
@@ -96,25 +87,19 @@ def parse_peer(source: PeerSource, text: str) -> dict | None:
 
 
 def _fetch_text(url: str) -> str | None:
-    try:
-        response = requests.get(url, timeout=_TIMEOUT_SECONDS)
-        response.raise_for_status()
-        # 일부 사이트는 charset 헤더가 없어 requests 가 ISO-8859-1 로 읽는다.
-        return page_text(response.content.decode("utf-8", errors="replace"))
-    except Exception as e:
-        logger.warning(f"다른 F&G 지수 페이지 수집 실패: {url} ({e})")
-        return None
+    """페이지 본문 수집은 collector.peers 가 맡는다."""
+    return fetch_text(url)
 
 
 def refresh_peers(data_dir: Path, now: datetime) -> bool:
     """직전 확인 후 55분이 지났으면 다시 받아 저장한다. 저장했으면 True."""
-    path = Path(data_dir) / PEERS_FILENAME
+    store = Store(data_dir)
     try:
-        previous = json.loads(path.read_text(encoding="utf-8"))
+        previous = store.read("fear_greed_peers")
         old = {item["key"]: item for item in previous["items"]}
         if timedelta(0) <= now - datetime.fromisoformat(previous["checked_at"]) < _REFRESH_INTERVAL:
             return False
-    except (OSError, ValueError, KeyError, TypeError):
+    except (StoreNotFoundError, StoreMalformedError, OSError, ValueError, KeyError, TypeError):
         old = {}
 
     urls = list(dict.fromkeys(source.url for source in SOURCES))
@@ -132,10 +117,5 @@ def refresh_peers(data_dir: Path, now: datetime) -> bool:
             items.append(item)
 
     # 모두 실패해도 확인 시각을 남겨 2분마다 재요청하지 않는다.
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(
-        json.dumps({"checked_at": now.isoformat(), "items": items}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    os.replace(tmp, path)
+    store.write("fear_greed_peers", {"checked_at": now.isoformat(), "items": items}, indent=2)
     return True

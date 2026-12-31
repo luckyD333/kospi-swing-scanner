@@ -1,49 +1,77 @@
 """저장(store) 계층.
 
-모듈 간 계약이 파일(JSON/parquet)이므로, 파일 접근을 이 계층으로 모아
-원자 쓰기와 경로 규약을 한곳에서 관리한다. 기존 파일 형식은 바꾸지 않는다.
+판정·신호·시장 snapshot·외부 수신·가상 계좌·계획 원장·보조 상태는 SQLite
+(기본 ``data/sigbora.sqlite3``, ``SIGBORA_DB_PATH`` 로 지정)에 저장하고, 기존
+JSON 호환 파일도 함께 생성한다. parquet·캐시·설정은 파일로 유지하되
+``core.store.files`` 를 거친다. 저장 모드는 ``SIGBORA_STORE_MODE``
+(file|dual|sqlite, 기본 sqlite)다. 이관·대조·복구는 ``scripts/migrate_store.py``.
 """
 from __future__ import annotations
 
-import json
 import os
-import tempfile
 from pathlib import Path
-from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from . import external, files, migration, paths
+from .database import StoreError, connect, transaction
+from .documents import (
+    KINDS,
+    Store,
+    StoreMalformedError,
+    StoreNotFoundError,
+    compat_relpath,
+    get_store,
+)
+from .files import (
+    JsonFileStore,
+    dumps_json,
+    file_mtime,
+    file_version,
+    read_bytes_file,
+    read_json_file,
+    read_parquet_file,
+    read_text_file,
+    write_bytes_atomic,
+    write_json_atomic,
+    write_parquet_file,
+    write_text_atomic,
+)
+from .paths import REPO_ROOT, cache_dir, data_dir, db_path, store_mode
+
+# 기존 상수 계약(import 시점 환경변수). 새 코드는 data_dir()/cache_dir() 를 쓴다.
 DATA_DIR = Path(os.getenv("SIGBORA_DATA_DIR", REPO_ROOT / "data"))
 CACHE_DIR = Path(os.getenv("SIGBORA_CACHE_DIR", REPO_ROOT / ".cache"))
 
-
-class JsonFileStore:
-    """JSON 파일 1개를 원자적으로 읽고 쓰는 저장소."""
-
-    def __init__(self, path: str | Path):
-        self.path = Path(path)
-
-    def read(self, default: Any = None) -> Any:
-        try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError):
-            return default
-
-    def write(self, payload: Any) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False)
-            os.replace(tmp, self.path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
-
-    def exists(self) -> bool:
-        return self.path.exists()
-
-
-__all__ = ["CACHE_DIR", "DATA_DIR", "REPO_ROOT", "JsonFileStore"]
+__all__ = [
+    "CACHE_DIR",
+    "DATA_DIR",
+    "KINDS",
+    "REPO_ROOT",
+    "JsonFileStore",
+    "Store",
+    "StoreError",
+    "StoreMalformedError",
+    "StoreNotFoundError",
+    "cache_dir",
+    "external",
+    "compat_relpath",
+    "connect",
+    "data_dir",
+    "db_path",
+    "dumps_json",
+    "file_mtime",
+    "file_version",
+    "files",
+    "get_store",
+    "migration",
+    "paths",
+    "read_bytes_file",
+    "read_json_file",
+    "read_parquet_file",
+    "read_text_file",
+    "store_mode",
+    "transaction",
+    "write_bytes_atomic",
+    "write_json_atomic",
+    "write_parquet_file",
+    "write_text_atomic",
+]

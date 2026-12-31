@@ -27,7 +27,7 @@ it('목표 도달 전략만 제외하고 AI 추천과 스크리너 배지를 유
     ticker: stock.code, name: '도달 전략', strategyId: 'R1', signalStatus: 'TARGET_REACHED', productType: 'STOCK',
   } as CardProps;
   const muse = homeMuse({ latest: { generated_at: data.generated_at, picks: [{
-    code: stock.code, name: '독립 추천', price: 71000, pct_change: 1, entry: null, stop: null, target: null, score: 90, stage: '상승', rank: 1,
+    code: stock.code, name: '독립 추천', price: 71000, pct_change: 1, score: 90, stage: '상승', rank: 1,
   }] } });
   const screen = homeScreen({ ...data, stocks: [stock] });
   const html = renderToStaticMarkup(<CatalogClient cards={[card]} marketIndices={{}} generatedAtDisplay=""

@@ -29,12 +29,6 @@ def _prevent_vkospi_network_call(monkeypatch):
     monkeypatch.setattr("yfinance.Ticker", ticker)
 
 
-@pytest.fixture(autouse=True)
-def _run_in_tmp_path(monkeypatch, tmp_path):
-    """run_collect 는 현재 폴더 기준 data/market_snapshot.json 에 쓰므로 임시 폴더에서 실행한다."""
-    monkeypatch.chdir(tmp_path)
-
-
 def _make_mock_client(tickers=("005930", "000660"), with_fundamentals=True):
     client = MagicMock()
     client.get_tickers.return_value = list(tickers)

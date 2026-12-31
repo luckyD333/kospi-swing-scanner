@@ -70,8 +70,8 @@ async def test_store_and_read_public_fields(root: Path) -> None:
     # 오래된 판정은 만료 규칙으로 가격이 숨겨진다
     assert (row["source"], row["passed"], row["prices"]) == ("final", True, None)
     assert row["reason"] == "거래량을 동반한 돌파"
-    # 추천과 모의 계좌 파일은 만들지 않는다
-    assert [path.name for path in root.iterdir()] == ["llm_judgments"]
+    # 추천과 모의 계좌 파일은 만들지 않는다 (SQLite DB는 이중 기록 대상이다)
+    assert sorted(path.name for path in root.iterdir()) == ["llm_judgments", "sigbora.sqlite3"]
 
 
 @pytest.mark.parametrize(("changes", "reasons", "win_prob", "action", "exclude_code"), [

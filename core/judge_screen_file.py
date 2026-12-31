@@ -1,16 +1,18 @@
-"""data/judge_screen.json 읽기. 핵심 조합 전략의 신호원이자 전략 1·6·7 스캔 유니버스의 기준이다.
+"""판정 결과(judge_screen) 읽기. 핵심 조합 전략의 신호원이자 전략 1·6·7 스캔 유니버스의 기준이다.
 
-파일은 scripts/build_judge.py 가 만든다. 스키마: docs/judge-screen-api.md
+scripts/build_judge.py 가 SQLite와 호환 파일(data/judge_screen.json)에 함께 쓴다.
+읽기는 core.store 계약을 거친다. 스키마: docs/judge-screen-api.md
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+from core.store import Store, StoreMalformedError, StoreNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -29,11 +31,11 @@ def load_judge_screen(
     """판정 결과. 파일이 없거나 손상이면 경고를 남기고 None (예외를 던지지 않는다)."""
     resolved = resolve_judge_screen_path(path)
     try:
-        payload = json.loads(resolved.read_text(encoding="utf-8"))
-    except FileNotFoundError:
+        payload = Store(resolved.parent).read("judge_screen", compat_path=resolved)
+    except StoreNotFoundError:
         logger.warning("판정 결과 파일 없음: %s (scripts/build_judge.py 실행 필요)", resolved)
         return None
-    except (OSError, ValueError) as exc:  # JSONDecodeError·UnicodeDecodeError 는 ValueError
+    except (StoreMalformedError, OSError, ValueError) as exc:
         logger.warning("판정 결과 파일 손상: %s (%s)", resolved, exc)
         return None
     if not isinstance(payload, dict) or not all(

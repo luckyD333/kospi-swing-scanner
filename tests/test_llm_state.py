@@ -565,7 +565,7 @@ def test_full_collection_stamps_each_index(monkeypatch: pytest.MonkeyPatch) -> N
         def get_macro_indices(self) -> dict[str, dict[str, float]]:
             return {"usd_krw": {"value": 1450.0, "change_pct": 0.2}}
 
-    monkeypatch.setattr("core.data_sources.naver.NaverSource", Source)
+    monkeypatch.setattr(collect, "create_sources_for_kinds", lambda kinds: dict.fromkeys(kinds, Source()))
     monkeypatch.setattr(collect, "_fetch_vix", lambda: None)
     before = datetime.now(KST)
     indices = collect._fetch_market_indices("20261228")

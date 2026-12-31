@@ -1,6 +1,5 @@
 """마감 계좌 원본을 수정하지 않고 현재가로 재평가한다."""
 
-import json
 import math
 import os
 import sys
@@ -17,6 +16,7 @@ from ..public_prices import public_account
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.dates import is_same_trading_day, trading_days_since
 from core.paper_trading import KST, money, validate_state
+from core.store import Store, StoreMalformedError, StoreNotFoundError
 
 router = APIRouter()
 HEADERS = {"Cache-Control": "no-cache"}
@@ -86,9 +86,7 @@ class State(Record):
 
 def quotes(root: Path, last: str) -> dict:
     try:
-        snapshot = json.loads(
-            (root / "market_snapshot.json").read_text(encoding="utf-8")
-        )
+        snapshot = Store(root).read("market_snapshot")
         # 생성 시각 누락·파싱 실패는 종가 유지. offset 없는 시각은 KST로 해석한다.
         stamp = datetime.fromisoformat(snapshot["generated_at"])
         day = (stamp.astimezone(KST) if stamp.tzinfo else stamp).date()
@@ -144,8 +142,7 @@ def evaluate(key: str, account: Account, prices: dict) -> dict:
 def get_performance() -> JSONResponse:
     root = Path(os.getenv("SIGNAL_API_DATA_DIR", "data"))
     try:
-        raw = (root / "paper_trading.json").read_text(encoding="utf-8")
-        state = State.model_validate(json.loads(raw))
+        state = State.model_validate(Store(root).read("paper_trading"))
         validate_state(state.model_dump())
         prices = quotes(root, state.last_run_date)
         return JSONResponse(
@@ -158,7 +155,7 @@ def get_performance() -> JSONResponse:
             },
             headers=HEADERS,
         )
-    except FileNotFoundError:
+    except StoreNotFoundError:
         return JSONResponse(
             {
                 "status": "empty",
@@ -169,7 +166,7 @@ def get_performance() -> JSONResponse:
             },
             headers=HEADERS,
         )
-    except (OSError, ValueError, RecursionError, ArithmeticError):
+    except (StoreMalformedError, OSError, ValueError, RecursionError, ArithmeticError):
         return JSONResponse(
             {"error": "paper_trading_malformed"}, status_code=503, headers=HEADERS
         )

@@ -6,7 +6,6 @@ ALLOWED_KEYS 뿐이라 ATR·손익비·점수 같은 파생 판단이 어느 깊
 """
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Callable, Mapping
 from contextlib import suppress
@@ -21,6 +20,8 @@ from core.dates import trading_days_since, trading_sessions
 from core.judge_data.collect import INDEX_CACHE, MARKET_CLOSE, RawCache
 from core.judge_data.convert import KST, num, parse_trend
 from core.judge_screen_file import load_judge_screen
+from core.store import Store, StoreMalformedError, StoreNotFoundError
+from core.store.files import file_mtime, read_parquet_file
 
 SCHEMA_VERSION = "1.1"
 INDEX_BARS = 5
@@ -132,33 +133,27 @@ def _as_of(value: Any, now: datetime) -> str:
     return at.isoformat(timespec="seconds")
 
 
-def _version(path: Path) -> tuple[int, ...] | None:
-    """파일이 바뀌면 달라지는 값. 읽을 수 없으면 None."""
-    try:
-        stat = path.stat()
-    except OSError:
-        return None
-    return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
-
-
-# 판정 대상 전체의 상태를 만들 때 종목마다 같은 파일을 다시 읽지 않는다. 돌려준 값은 읽기만 한다.
+# 판정 대상 전체의 상태를 만들 때 종목마다 같은 문서를 다시 읽지 않는다. 돌려준 값은 읽기만 한다.
+# 캐시 키는 store 버전(호환 파일·DB 어느 쪽이 바뀌어도 달라진다)이다.
 @lru_cache(maxsize=2)
-def _parse_snapshot(path: Path, _file_version: tuple[int, ...] | None) -> Mapping[str, Any]:
-    return _dict(json.loads(path.read_text(encoding="utf-8")))
+def _parse_snapshot(data_dir: Path, _version: tuple[int, ...]) -> Mapping[str, Any]:
+    return _dict(Store(data_dir).read("market_snapshot"))
 
 
 @lru_cache(maxsize=2)
-def _parse_screen(path: Path, _file_version: tuple[int, ...] | None) -> Mapping[str, Any] | None:
-    return load_judge_screen(path)
+def _parse_screen(data_dir: Path, _version: tuple[int, ...]) -> Mapping[str, Any] | None:
+    return load_judge_screen(data_dir / "judge_screen.json")
 
 
 def _read_snapshot(data_dir: Path) -> Mapping[str, Any]:
-    path = data_dir / "market_snapshot.json"
+    version = Store(data_dir).version("market_snapshot")
+    if version is None:
+        raise _Unavailable("market_snapshot.json 없음")
     try:
-        return _parse_snapshot(path, _version(path))
-    except FileNotFoundError:
+        return _parse_snapshot(data_dir, version)
+    except StoreNotFoundError:
         raise _Unavailable("market_snapshot.json 없음") from None
-    except (OSError, ValueError):
+    except (StoreMalformedError, OSError, ValueError):
         raise _Unavailable("market_snapshot.json 손상") from None
 
 
@@ -287,9 +282,8 @@ def _vkospi(snapshot: Mapping[str, Any], now: datetime) -> dict[str, Any]:
 
 
 def _screen_stock(data_dir: Path, code: str, now: datetime) -> tuple[Mapping[str, Any], str]:
-    path = data_dir / "judge_screen.json"
-    version = _version(path)
-    screen = None if version is None else _parse_screen(path, version)
+    version = Store(data_dir).version("judge_screen")
+    screen = None if version is None else _parse_screen(data_dir, version)
     if screen is None:
         raise _Unavailable("judge_screen.json 없음 또는 손상")
     as_of = _as_of(screen.get("generated_at"), now)
@@ -355,8 +349,8 @@ def _candles(
     label = "일봉" if daily else "1분봉"
     path = cache_root / source / f"{code}.parquet"
     try:
-        saved_at = datetime.fromtimestamp(path.stat().st_mtime, KST)
-        frame = pd.read_parquet(path, columns=["open", "high", "low", "close", "volume"])
+        saved_at = datetime.fromtimestamp(file_mtime(path), KST)
+        frame = read_parquet_file(path, columns=["open", "high", "low", "close", "volume"])
     except FileNotFoundError:
         raise _Unavailable(f"{label} 캐시 없음") from None
     except Exception:  # 손상 형태에 따라 pyarrow 예외 종류가 다르다

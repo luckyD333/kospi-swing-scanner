@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from core.store.files import read_parquet_file, write_parquet_file
+
 logger = logging.getLogger(__name__)
 
 
@@ -32,7 +34,7 @@ class OhlcvDiskCache:
         if not p.exists():
             return pd.DataFrame()
         try:
-            return pd.read_parquet(p)
+            return read_parquet_file(p)
         except Exception as e:
             logger.warning(f"캐시 손상 ({ticker}/{tf}): {e} → .corrupted 로 격리")
             shutil.move(str(p), str(p) + ".corrupted")
@@ -41,7 +43,7 @@ class OhlcvDiskCache:
     def write(self, ticker: str, tf: str, df: pd.DataFrame) -> None:
         if df.empty:
             return
-        df.to_parquet(self._path(ticker, tf))
+        write_parquet_file(df, self._path(ticker, tf))
 
     def has_cache(self, ticker: str, tf: str) -> bool:
         return self._path(ticker, tf).exists()
@@ -77,7 +79,7 @@ class OhlcvDiskCache:
         paths = (self.root / tf).glob("*.parquet") if tf else self.root.rglob("*.parquet")
         for pq in paths:
             try:
-                df = pd.read_parquet(pq)
+                df = read_parquet_file(pq)
                 if df.empty:
                     continue
                 idx = df.index
@@ -88,7 +90,7 @@ class OhlcvDiskCache:
                 removed = int((~mask).sum())
                 if removed == 0:
                     continue
-                df[mask].to_parquet(pq)
+                write_parquet_file(df[mask], pq)
                 pruned_files += 1
                 pruned_rows += removed
             except Exception as e:

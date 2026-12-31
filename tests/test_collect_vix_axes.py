@@ -73,11 +73,12 @@ def test_market_phase_는_2000년부터_KOSPI_일봉을_받아_계산한다():
 
     idx = pd.bdate_range("2020-01-01", periods=400)
     df = pd.DataFrame({"close": [1000.0 + i for i in range(400)]}, index=idx)
-    with patch("core.data_sources.naver.NaverSource") as src_cls:
-        src_cls.return_value.get_ohlcv.return_value = df
+    with patch("scripts.collect.create_source") as create:
+        create.return_value.get_ohlcv.return_value = df
         result = _fetch_market_phase("20260715")
 
-    src_cls.return_value.get_ohlcv.assert_called_once_with("KOSPI", "20000101", "20260715")
+    create.assert_called_once_with(kind="index_daily")
+    create.return_value.get_ohlcv.assert_called_once_with("KOSPI", "20000101", "20260715")
     assert result is not None
     assert result["cycle"]["label"] == "상승"
 
@@ -85,6 +86,6 @@ def test_market_phase_는_2000년부터_KOSPI_일봉을_받아_계산한다():
 def test_market_phase_수집_실패는_None():
     from scripts.collect import _fetch_market_phase
 
-    with patch("core.data_sources.naver.NaverSource") as src_cls:
-        src_cls.return_value.get_ohlcv.side_effect = RuntimeError("network")
+    with patch("scripts.collect.create_source") as create:
+        create.return_value.get_ohlcv.side_effect = RuntimeError("network")
         assert _fetch_market_phase("20260715") is None

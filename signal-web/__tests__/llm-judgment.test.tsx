@@ -168,7 +168,7 @@ const representative: LlmRepresentative = {
 
 it('대표 판정은 맨 위에 계획 전체를 표시하고 전략별 판정은 아래에 따로 둔다', async () => {
   const { host, plan, articles } = await render({ representative, judgments: [final], ai: true });
-  expect(plan).toMatch(/AI 매매 계획.*신뢰도72%.*유효 상태통과.*가격 신뢰도64%/);
+  expect(plan).toMatch(/AI 매매 계획.*AI 매매 신뢰도72%.*유효 상태통과.*가격 신뢰도64%/);
   expect(plan).toMatch(/진입가20,000원.*추격 한도20,300원.*손절가19,200원.*목표가21,800원/);
   expect(plan).toMatch(/근거 · 눌림 이후 거래량 회복.*판정 2026-06-01 16:40 KST · 유효 기한 2026-06-02 15:30 KST/);
   expect(plan).toContain('모델이 추정한 값');
@@ -183,7 +183,7 @@ it.each([
   ['invalid', '안전 기준 미충족', '근거'],
   ['expired', '판정 만료', '근거'],
   ['delayed', '갱신 지연', '근거'],
-  ['pending', '판정 대기 중', '근거'],
+  ['pending', 'AI 판정 대기 중', '근거'],
 ] as const)('대표 판정이 %s 이면 상태와 사유만 표시하고, 가격이 섞여 와도 숨긴다', async (status, label, reason) => {
   const { plan } = await render({ representative: { ...representative, status } });
   expect(plan).toContain('유효 상태' + label);
@@ -196,7 +196,7 @@ it('대표 판정만 있는 종목도 상세를 열고, 대표 판정이 없으�
   expect(only.host.querySelector('h1')!.textContent).toBe('가나');
   expect(only.section).toBeNull();
   const pending = await render({ ai: true });
-  expect(pending.plan).toMatch(/신뢰도—.*판정 대기 중/);
+  expect(pending.plan).toMatch(/AI 매매 신뢰도—.*AI 판정 대기 중/);
   const failed = await render({ ai: true, llmStatus: 503 });
   expect(failed.plan, '조회 실패를 대기 중으로 단정하지 않는다').toBeUndefined();
 });

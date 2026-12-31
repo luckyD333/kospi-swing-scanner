@@ -8,6 +8,8 @@ from output.models import (
     MarketSnapshot, TickerSnapshot, Fundamentals, Flow, MarketIndexRaw
 )
 
+from core.store.files import read_parquet_file
+
 logger = logging.getLogger(__name__)
 
 KST = ZoneInfo("Asia/Seoul")
@@ -111,8 +113,7 @@ def build_market_snapshot(
             if not pq.exists():
                 continue
             try:
-                import pandas as pd
-                df = pd.read_parquet(pq)
+                df = read_parquet_file(pq)
                 if df.empty:
                     continue
                 last_close = int(df["close"].iloc[-1])

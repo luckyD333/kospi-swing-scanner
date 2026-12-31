@@ -15,7 +15,6 @@ core/runner.py — 멀티 전략 + 멀티 타임프레임 스캔 오케스트레
 """
 from __future__ import annotations
 
-import json
 import logging
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -29,7 +28,7 @@ from .cache.ohlcv_disk import OhlcvDiskCache
 from .cache.resampler import resample_to
 from .cache.universe_cache import UniverseCache
 from .data_fetch import DataClient, OhlcvCache
-from .data_sources.naver import naver_detail_url
+from .collector.naver import naver_detail_url
 from .dates import latest_business_day
 from .decision.atr_volatility import bucket_atr, compute_atr_pct
 from .decision.factors.liquidity import (
@@ -40,6 +39,7 @@ from .decision.max_filter import MaxFilterConfig, evaluate_surge
 from .decision.product_type import ProductType, is_inverse_product_name
 from .decision.tradability_filter import enrich_metadata as _enrich_tradability
 from .judge_screen_file import load_judge_screen
+from .store.files import read_json_file
 from .strategy_base import Candidate, ScanContext, Strategy
 from .universe import UniverseFilter, UniverseResult, build_universe, from_judge_screen
 
@@ -91,7 +91,7 @@ def _load_collected_etfs(
     if cache_root is None:
         return None, False
     try:
-        manifest = json.loads((Path(cache_root) / "manifest.json").read_text(encoding="utf-8"))
+        manifest = read_json_file(Path(cache_root) / "manifest.json")
         if manifest.get("target_date") != target_date:
             return None, False
         market = manifest["market"]  # ETF 목록은 시장과 무관하다. 이름은 수집이 저장한 시장 파일에서 찾는다
@@ -426,12 +426,11 @@ class ScanRunner:
         ctx_meta: dict = {"judge_screen": judge_screen}
         if self.config.cache_root:
             try:
-                import json as _json
                 manifest_path = Path(self.config.cache_root) / "manifest.json"
                 if manifest_path.exists():
-                    ctx_meta["manifest_collected_at"] = _json.loads(
-                        manifest_path.read_text()
-                    ).get("collected_at")
+                    ctx_meta["manifest_collected_at"] = read_json_file(manifest_path).get(
+                        "collected_at"
+                    )
             except Exception as e:
                 logger.debug(f"manifest.collected_at 로드 실패: {e}", exc_info=True)
         ctx = ScanContext(

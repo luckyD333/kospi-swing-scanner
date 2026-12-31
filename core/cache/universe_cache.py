@@ -1,8 +1,9 @@
 """거래량 순 유니버스(ticker 목록, 시총, 종목명) JSON 영속 캐시."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
+
+from core.store.files import read_json_file, write_json_atomic
 
 
 class UniverseCache:
@@ -29,19 +30,17 @@ class UniverseCache:
             "cap_lookup": cap_lookup,
             "name_lookup": name_lookup,
         }
-        self._path(market, date).write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2)
-        )
+        write_json_atomic(self._path(market, date), payload, indent=2)
 
     def load(self, market: str, date: str) -> dict | None:
         path = self._path(market, date)
         if not path.exists():
             return None
-        return json.loads(path.read_text())
+        return read_json_file(path)
 
     def latest(self, market: str) -> dict | None:
         """저장된 파일 중 날짜 최신 것 반환."""
         files = sorted(self.root.glob(f"{market}_*.json"), reverse=True)
         if not files:
             return None
-        return json.loads(files[0].read_text())
+        return read_json_file(files[0])

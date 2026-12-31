@@ -8,7 +8,6 @@ Extreme Greed) 은 CNN F&G 와 동일한 구간을 사용.
 """
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +15,8 @@ from typing import Iterable
 
 import numpy as np
 import pandas as pd
+
+from core.store.files import read_json_file, read_parquet_file
 
 logger = logging.getLogger(__name__)
 
@@ -206,7 +207,7 @@ def _load_momentum_history(cache_root: Path) -> pd.Series:
     if not path.exists():
         return pd.Series(dtype=float)
     try:
-        data = json.loads(path.read_text())
+        data = read_json_file(path)
         history = data.get("history") or []
         if not history:
             return pd.Series(dtype=float)
@@ -228,7 +229,7 @@ def _load_universe_closes(
         if not path.exists():
             continue
         try:
-            df = pd.read_parquet(path)
+            df = read_parquet_file(path)
             if df.empty or "close" not in df.columns:
                 continue
             s = df["close"].copy()

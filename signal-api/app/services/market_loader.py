@@ -1,10 +1,13 @@
-import json
+import sys
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from core.store import Store, StoreMalformedError, StoreNotFoundError  # noqa: E402
 
 _PEERS_FILENAME = "fear_greed_peers.json"
 
@@ -26,10 +29,10 @@ class LoadedMarket:
 
 
 def _load_fear_greed_peers(path: Path) -> list[dict[str, Any]]:
-    """다른 사이트 공포탐욕지수. 비교용이라 파일이 없거나 손상되면 빈 목록."""
+    """다른 사이트 공포탐욕지수. 비교용이라 없거나 손상되면 빈 목록."""
     try:
-        items = json.loads(path.read_text(encoding="utf-8"))["items"]
-    except (OSError, ValueError, KeyError, TypeError):
+        items = Store(path.parent).read("fear_greed_peers", compat_path=path)["items"]
+    except (StoreNotFoundError, StoreMalformedError, OSError, ValueError, KeyError, TypeError):
         return []
     return items if isinstance(items, list) else []
 
@@ -49,7 +52,8 @@ class MarketLoader:
 
     def load(self) -> LoadedMarket | None:
         with self._lock:
-            if not self._path.exists():
+            store = Store(self._path.parent)
+            if not store.exists("market_snapshot", compat_path=self._path):
                 self._cache = None
                 self._cache_set_at = 0.0
                 return None
@@ -59,8 +63,8 @@ class MarketLoader:
                 return self._cache
 
             try:
-                data = json.loads(self._path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
+                data = store.read("market_snapshot", compat_path=self._path)
+            except (StoreMalformedError, OSError, ValueError):
                 # market 은 graceful degradation 정책 — 손상돼도 None 반환
                 return None
 

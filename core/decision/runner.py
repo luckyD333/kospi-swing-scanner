@@ -18,6 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from core.strategy_base import Candidate
+from core.store.files import read_json_file, write_text_atomic
 
 from .aggregator import aggregate_candidates
 from .config import WeightConfig
@@ -40,7 +41,7 @@ def load_candidates_from_manifest(
     if not manifest_path.exists():
         return {}
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = read_json_file(manifest_path)
     except (OSError, json.JSONDecodeError) as e:
         logger.warning(f"manifest 읽기 실패: {e}")
         return {}
@@ -59,7 +60,7 @@ def load_candidates_from_manifest(
             logger.warning(f"latest_file 없음: {json_path}")
             continue
         try:
-            payload = json.loads(json_path.read_text(encoding="utf-8"))
+            payload = read_json_file(json_path)
         except (OSError, json.JSONDecodeError) as e:
             logger.warning(f"scan JSON 읽기 실패 {json_path}: {e}")
             continue
@@ -227,7 +228,7 @@ def run_decide_ranking(
     md = format_ranking_report(ranked, target_date, top_n, weight_config)
     out_path = scan_root / target_date / f"decision_top{top_n}.md"
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(md, encoding="utf-8")
+    write_text_atomic(out_path, md)
     logger.info(f"📝 ranking 저장: {out_path}")
     return out_path
 
@@ -291,7 +292,7 @@ def run_decide_journal(
             continue
         md = format_decision_journal(rc, weight_config, notes=notes)
         p = out_dir / f"journal_{ticker}.md"
-        p.write_text(md, encoding="utf-8")
+        write_text_atomic(p, md)
         paths.append(p)
         logger.info(f"📝 journal 저장: {p}")
     return paths

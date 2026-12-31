@@ -20,7 +20,6 @@ plan: warm-percolating-cosmos.md
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import sys
 from collections import defaultdict
@@ -40,6 +39,7 @@ from backtest_engine.walk_forward import (  # noqa: E402
     _generate_windows,
 )
 from core.decision.atr_volatility import bucket_atr, compute_atr_pct  # noqa: E402
+from core.store import Store
 from core.decision.per_ticker_regime import (  # noqa: E402
     build_per_ticker_regime_map,
 )
@@ -402,7 +402,9 @@ def main() -> None:
         "modifier_per_ticker": modifier_per_ticker,
         "modifier_atr": modifier_atr,
     }
-    output_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False, default=str))
+    Store(output_path.parent).write(
+        "holding_recommendations", summary, compat_path=output_path, indent=2, default=str,
+    )
     logger.info(f"JSON 저장: {output_path}")
     logger.info(f"Primary cells: {sum(len(v) for v in primary.values())} / 21")
     logger.info(f"Modifier fng cells: {len(modifier_fng)} (historical 부재 → NOOP)")

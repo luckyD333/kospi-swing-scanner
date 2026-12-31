@@ -16,7 +16,6 @@ WF 검증(train=90 + test=30 = 120거래일 ≈ 6개월)은 충분한 데이터 
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import sys
 import time
@@ -28,7 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pandas as pd  # noqa: E402, F401
 
-from core.data_sources.naver import NaverSource  # noqa: E402
+from core.collector import create_source  # noqa: E402
+from core.store.files import read_json_file, write_json_atomic, write_parquet_file  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ def main() -> None:
     manifest_path = cache_root / "manifest.json"
     if not manifest_path.exists():
         raise FileNotFoundError(f"manifest.json 없음: {manifest_path}")
-    manifest = json.loads(manifest_path.read_text())
+    manifest = read_json_file(manifest_path)
     tickers = manifest.get("tickers", [])
     if args.limit:
         tickers = tickers[: args.limit]
@@ -77,7 +77,7 @@ def main() -> None:
     logger.info(f"기간: {start} ~ {end} ({args.years}년)")
 
     # 3) 수집
-    src = NaverSource()
+    src = create_source(kind="daily")
     t0 = time.time()
     ok, empty, fail = 0, 0, 0
     for i, ticker in enumerate(tickers, 1):
@@ -91,7 +91,7 @@ def main() -> None:
             empty += 1
             continue
         out = output_root / f"{ticker}.parquet"
-        df.to_parquet(out)
+        write_parquet_file(df, out)
         ok += 1
         if i % 50 == 0:
             rate = i / (time.time() - t0)
@@ -117,7 +117,7 @@ def main() -> None:
         "elapsed_seconds": round(elapsed, 1),
     }
     summary_path = output_root.parent / "wf_history_summary.json"
-    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False))
+    write_json_atomic(summary_path, summary, indent=2)
     logger.info(f"요약 저장: {summary_path}")
 
 

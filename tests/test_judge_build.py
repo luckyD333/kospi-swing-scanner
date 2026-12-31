@@ -35,7 +35,7 @@ def _run(
 ) -> tuple[int, Path]:
     clock = SimpleNamespace(now=lambda tz: now, strptime=datetime.strptime)
     monkeypatch.setattr(build_judge, "datetime", clock)
-    monkeypatch.setattr(build_judge, "NaverJudgeClient", lambda max_seconds: naver)
+    monkeypatch.setattr(build_judge, "create_judge_collector", lambda max_seconds: naver)
     code = build_judge.main(["--data-dir", str(tmp_path / "data"), "--cache-root", str(tmp_path / ".cache"), *extra])
     return code, tmp_path / "data" / "judge_screen.json"
 
@@ -178,7 +178,7 @@ def test_output_is_written_atomically(monkeypatch: pytest.MonkeyPatch, tmp_path:
     def fail(source: Path, target: Path) -> None:
         raise OSError("디스크 오류")
 
-    monkeypatch.setattr("core.judge_data.collect.os.replace", fail)
+    monkeypatch.setattr("core.store.files.os.replace", fail)
     with pytest.raises(OSError, match="디스크"):
         _run(monkeypatch, tmp_path, FakeNaver(STOCKS[:1]))
     assert path.read_bytes() == before

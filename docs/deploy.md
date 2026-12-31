@@ -69,6 +69,14 @@ signal-web은 signal-api를 통해 신호, 시장 데이터, 판정 결과와 �
 - `data/holding_recommendations.json` — 상황별 최적 보유기간 표. git 미추적. Job F 가 만든다.
 - `.cache_wf/1D/*.parquet` — WF 검증 전용 장기 일봉. git 미추적. Job G 가 만든다.
 
+**SQLite 저장**: 판정·신호·스냅샷·수신·정산 문서는 `data/sigbora.sqlite3`와 기존 JSON 호환 파일에 함께 기록됩니다. signal-api는 `deploy/signal-api.service`의 `SIGBORA_DB_PATH`로 배치와 같은 DB를 봅니다. 최초 전환 시 배치·API 쓰기를 멈추고 백업한 뒤 아래를 실행하고, 대조가 깨끗할 때 서비스를 재시작합니다. 롤백은 `export` 후 `SIGBORA_STORE_MODE=file`로 되돌립니다. 기존 파일과 DB는 지우지 않습니다.
+
+```bash
+.venv/bin/python scripts/migrate_store.py import --data-dir data
+.venv/bin/python scripts/migrate_store.py verify --data-dir data
+# 롤백 전 동기화: .venv/bin/python scripts/migrate_store.py export --data-dir data
+```
+
 **중요**: `signal-web/src/data/` 디렉토리는 사용하지 않아요(레거시). `.gitignore`에 등재되어 있어요. 데이터 갱신은 cli.py 실행 또는 cron Job B 트리거가 유일한 경로예요.
 
 ---

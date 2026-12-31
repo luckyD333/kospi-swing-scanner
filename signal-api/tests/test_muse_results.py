@@ -27,9 +27,9 @@ _VOTE_COUNTS = {"expert1_votes", "expert2_votes", "judges24"}
 
 
 def _published(pick: dict[str, Any]) -> dict[str, Any]:
-    """투표 수는 저장만 하고 공개하지 않는다."""
+    """계획 가격과 투표 수는 저장만 하고 공개하지 않는다."""
     kept = {key: value for key, value in pick.items() if key not in _VOTE_COUNTS}
-    return {**kept, "votes_detail": None, "group_conclusions": None}
+    return {**kept, "votes_detail": None, "group_conclusions": None, "entry": None, "stop": None, "target": None}
 
 
 def _pick(rank: int = 1, **overrides: Any) -> dict[str, Any]:
@@ -247,7 +247,7 @@ async def test_failed_replace_keeps_original_and_removes_temp_file(results_path,
 
     assert results_path.read_bytes() == original
     assert {p.name for p in results_path.parent.iterdir()} == {
-        "muse_results.json", ".muse_results.lock",
+        "muse_results.json", ".muse_results.lock", "sigbora.sqlite3",
     }
 
 
@@ -286,7 +286,7 @@ async def test_post_then_get_round_trip(results_path):
     assert "이전" not in results_path.read_text(encoding="utf-8")
     # 임시 파일이 남지 않아야 한다.
     assert {p.name for p in results_path.parent.iterdir()} == {
-        "muse_results.json", ".muse_results.lock",
+        "muse_results.json", ".muse_results.lock", "sigbora.sqlite3",
     }
 
 

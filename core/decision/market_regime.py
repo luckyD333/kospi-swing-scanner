@@ -6,7 +6,6 @@ Gaussian HMM으로 BEAR/BULL 국면을 추정하여 거래 가중치 조정.
 """
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Collection
 from dataclasses import dataclass, field
@@ -19,6 +18,7 @@ from hmmlearn import hmm
 
 from core.cache.ohlcv_disk import OhlcvDiskCache
 from core.decision.config import Priority, WeightConfig
+from core.store.files import read_json_file, write_json_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +124,7 @@ def build_market_proxy(
         return pd.DataFrame()
 
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = read_json_file(manifest_path)
         tickers_meta = manifest.get("tickers_meta", {})
     except Exception as e:
         logger.warning(f"manifest.json 읽기 실패: {e}")
@@ -342,7 +342,7 @@ def _build_proxy_1h(
     if not manifest_path.exists():
         return pd.DataFrame()
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = read_json_file(manifest_path)
         tickers_meta = manifest.get("tickers_meta", {})
     except Exception:
         return pd.DataFrame()
@@ -582,7 +582,7 @@ def save_regime_analysis(
     }
     regime_path = Path(cache_root) / "regime_analysis.json"
     regime_path.parent.mkdir(parents=True, exist_ok=True)
-    regime_path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+    write_json_atomic(regime_path, data, indent=2)
     logger.info(f"regime_analysis 저장: {regime_path} (score={analysis.current_score})")
 
 
@@ -592,7 +592,7 @@ def load_regime_analysis(cache_root: Path) -> dict | None:
     if not regime_path.exists():
         return None
     try:
-        return json.loads(regime_path.read_text(encoding="utf-8"))
+        return read_json_file(regime_path)
     except Exception as e:
         logger.warning(f"regime_analysis.json 로드 실패: {e}")
         return None

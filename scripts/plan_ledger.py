@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import math
 import sys
@@ -23,7 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.cache.ohlcv_disk import OhlcvDiskCache
 from core.dates import trading_sessions
-from core.judge_data.collect import MARKET_CLOSE, write_json_atomic
+from core.judge_data.collect import MARKET_CLOSE
+from core.store import Store, StoreNotFoundError
+from core.store.files import file_mtime
 from core.judge_data.convert import KST
 from core.plan_ledger import (
     DayBar,
@@ -43,7 +44,7 @@ _RECENT_BARS = 250
 def load_ticker(root: Path, code: str) -> TickerBars:
     """일봉 캐시. 저장 시각이 그날 15:30 전이면 그날 봉은 미확정이라 confirmed 에서 뺀다."""
     try:
-        saved = datetime.fromtimestamp((root / "1D" / f"{code}.parquet").stat().st_mtime, KST)
+        saved = datetime.fromtimestamp(file_mtime(root / "1D" / f"{code}.parquet"), KST)
     except FileNotFoundError:
         return TickerBars({}, date.min)
     confirmed = saved.date() if saved.time() >= MARKET_CLOSE else saved.date() - timedelta(days=1)
@@ -58,8 +59,8 @@ def load_ticker(root: Path, code: str) -> TickerBars:
 
 def load_history(data_dir: Path, day: date) -> dict[str, Any] | None:
     try:
-        payload = json.loads((data_dir / "judge_history" / f"{day.isoformat()}.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
+        payload = Store(data_dir).read("judge_history", day.isoformat())
+    except StoreNotFoundError:
         return None
     if payload["date"] != day.isoformat():
         raise ValueError(f"판정 이력 날짜 불일치: {day} != {payload['date']}")
@@ -69,11 +70,11 @@ def load_history(data_dir: Path, day: date) -> dict[str, Any] | None:
 def run(day: str, data_dir: Path, cache_root: Path) -> bool:
     """정산했으면 True. 휴장일이거나 이미 처리한 날이면 False."""
     current = date.fromisoformat(day)
-    path = data_dir / "plan_ledger.json"
-    if path.exists():
-        state = json.loads(path.read_text(encoding="utf-8"))
+    store = Store(data_dir)
+    try:
+        state = store.read("plan_ledger")
         validate_state(state)
-    else:
+    except StoreNotFoundError:
         state = initial_state(current.isoformat())
     last = date.fromisoformat(state["last_run_date"]) if state["last_run_date"] else None
     if last == current or not trading_sessions(current, current):
@@ -111,7 +112,7 @@ def run(day: str, data_dir: Path, cache_root: Path) -> bool:
     if state["unsettled"]:
         logger.warning("일봉이 들어온 뒤 등록 여부를 정할 새 계획 %d건", len(state["unsettled"]))
     validate_state(state)
-    write_json_atomic(path, state)
+    path = store.write("plan_ledger", state, indent=None, allow_nan=False)
     logger.info(
         "원장 저장: %s (진행 %d종목, 누적 청산 %d건)", path, len(active_tickers(state)), len(state["trades"]),
     )

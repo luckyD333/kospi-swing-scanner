@@ -11,7 +11,7 @@ from .muse import IsoDateTimeStr, ShortText, _StrictModel
 Code = Annotated[str, Field(pattern=r"^[0-9A-Za-z]{6}$")]
 Label = Annotated[ShortText, Field(pattern=r"\S")]
 PublicText = Annotated[str, Field(max_length=500, pattern=r"\S")]
-# LLM 이 형식을 틀린 값도 탈락으로 기록해야 하므로 스칼라면 받고, 옳은지는 core.llm_judgment 가 정한다.
+# LLM 이 형식을 틀린 값도 탈락으로 기록해야 하므로 스칼라면 받고, 옳은지는 core.engine.llm_judgment 가 정한다.
 RawValue = ShortText | bool | int | float | None
 RawText = Annotated[str, Field(max_length=500)] | bool | int | float | None
 
@@ -107,7 +107,7 @@ class StoredPrices(_StrictModel):
 
 
 class StoredResult(_StrictModel):
-    """수신 시점의 core.llm_judgment.ValidationResult. 나중에 규칙이 바뀌어도 그때의 결과를 유지한다."""
+    """수신 시점의 core.engine.llm_judgment.ValidationResult. 나중에 규칙이 바뀌어도 그때의 결과를 유지한다."""
 
     passed: bool
     reasons: list[str]

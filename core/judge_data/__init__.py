@@ -1,1 +1,1 @@
-"""판정단 배치의 입력 수집 (네이버 금융 공개 API). 계산은 core.judge 가 맡는다."""
+"""판정단 배치의 입력 조립. 수집은 core.collector, 계산은 core.engine 이 맡는다."""

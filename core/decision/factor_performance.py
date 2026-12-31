@@ -6,7 +6,6 @@ scan_results 디렉토리의 팩터값을 수집하고, n일후 수익률과의 
 """
 from __future__ import annotations
 
-import json
 import logging
 from datetime import date, timedelta
 from pathlib import Path
@@ -17,6 +16,7 @@ from scipy import stats
 
 from core.cache.ohlcv_disk import OhlcvDiskCache
 from core.decision.config import Priority, WeightConfig
+from core.store.files import read_json_file, read_parquet_file, write_parquet_file
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ def update_factor_records(
 
     # 1. 기존 parquet 로드
     try:
-        existing = pd.read_parquet(factor_records_path)
+        existing = read_parquet_file(factor_records_path)
     except (FileNotFoundError, Exception):
         existing = pd.DataFrame(
             {
@@ -81,7 +81,7 @@ def update_factor_records(
         logger.warning(f"manifest.json 없음: {manifest_path}")
         return existing
 
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = read_json_file(manifest_path)
 
     # 5. OhlcvDiskCache 초기화
     disk_cache = OhlcvDiskCache(cache_root)
@@ -128,7 +128,7 @@ def update_factor_records(
             continue
 
         try:
-            scan_data = json.loads(json_file.read_text(encoding="utf-8"))
+            scan_data = read_json_file(json_file)
         except Exception as e:
             logger.error(f"scan JSON 파싱 실패 ({json_file}): {e}")
             continue
@@ -230,7 +230,7 @@ def update_factor_records(
         result = existing
 
     cache_root.mkdir(parents=True, exist_ok=True)
-    result.to_parquet(factor_records_path)
+    write_parquet_file(result, factor_records_path)
 
     return result
 

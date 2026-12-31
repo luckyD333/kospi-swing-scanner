@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Callable
 
 import yaml
+from core.store.files import read_json_file, read_text_file, write_text_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +164,7 @@ class WeightConfig:
         p = Path(path)
         if not p.exists():
             raise FileNotFoundError(f"weights 설정 파일 없음: {p}")
-        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        data = yaml.safe_load(read_text_file(p)) or {}
 
         # Task 6: 구형식 weights 감지 → 자동 migration
         priorities_raw = data.get("priorities", [])
@@ -231,9 +232,8 @@ class WeightConfig:
             }
         if self.fng_modifier:
             payload["fng_modifier"] = dict(self.fng_modifier)
-        p.write_text(
-            yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
-            encoding="utf-8",
+        write_text_atomic(
+            p, yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
         )
 
     @classmethod
@@ -254,7 +254,7 @@ class WeightConfig:
         if not p.exists():
             raise FileNotFoundError(f"dynamic_weights 파일 없음: {p}")
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
+            data = read_json_file(p)
         except (OSError, json.JSONDecodeError) as e:
             raise ValueError(f"dynamic_weights 파싱 실패: {e}") from e
         wc = data.get("weight_config", {})

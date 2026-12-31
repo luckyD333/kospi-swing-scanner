@@ -1,10 +1,8 @@
 """종목별 판정 입력 수집: 원본 응답 캐시, 일봉 출처 선택, 장중 미확정 봉 처리."""
 from __future__ import annotations
 
-import json
 import logging
 import math
-import os
 from dataclasses import asdict, dataclass
 from datetime import datetime, time, timedelta
 from itertools import pairwise
@@ -13,28 +11,28 @@ from typing import Any
 
 import pandas as pd
 
-from core.judge import Bar, ExtraData
+from core.collector import RAW_ITEM_KINDS, JudgeDataClient
+from core.store.files import file_mtime, read_json_file, read_parquet_file
+from core.store.files import write_json_atomic as _store_write_json_atomic
+from core.engine.judge import Bar, ExtraData
 
-from .client import NaverJudgeClient
 from .convert import KST, build_extra, num, parse_bars, parse_index_bars
 
 logger = logging.getLogger(__name__)
 
-_STOCK_URL = "https://m.stock.naver.com/api/stock/{code}"
-_CHART_URL = "https://api.stock.naver.com/chart/domestic/{kind}/{code}/day?startDateTime={start}0000&endDateTime={end}2359"
-BASIC_URL = _STOCK_URL + "/basic"
-
 # 장중에 바뀌는 항목은 짧게, 실적은 매일 도는 cron 이 다음 날 새로 받도록 24시간보다 짧게 둔다.
+# 항목별 데이터 종류(공급처 선택)는 collector 의 RAW_ITEM_KINDS 가 정한다.
 _MARKET_TTL = timedelta(minutes=30)
 _FINANCE_TTL = timedelta(hours=20)
-CACHED_ITEMS: dict[str, tuple[str, timedelta]] = {
-    "integration": (_STOCK_URL + "/integration", _MARKET_TTL),
-    "trend": (_STOCK_URL + "/trend", _MARKET_TTL),
-    "disclosure": (_STOCK_URL + "/disclosure", _MARKET_TTL),
-    "news": ("https://m.stock.naver.com/api/news/stock/{code}?pageSize=5&page=1", _MARKET_TTL),
-    "finance_annual": (_STOCK_URL + "/finance/annual", _FINANCE_TTL),
-    "finance_quarter": (_STOCK_URL + "/finance/quarter", _FINANCE_TTL),
+CACHED_ITEMS: dict[str, timedelta] = {
+    "integration": _MARKET_TTL,
+    "trend": _MARKET_TTL,
+    "disclosure": _MARKET_TTL,
+    "news": _MARKET_TTL,
+    "finance_annual": _FINANCE_TTL,
+    "finance_quarter": _FINANCE_TTL,
 }
+assert set(CACHED_ITEMS) == set(RAW_ITEM_KINDS)
 _LIST_ITEMS = {"trend", "disclosure", "news"}
 
 STOCK_CHART_DAYS = 365 * 3
@@ -78,7 +76,7 @@ class RawCache:
 
     def load(self, code: str) -> dict[str, Any]:
         try:
-            stored = json.loads((self.root / f"{code}.json").read_text(encoding="utf-8"))
+            stored = read_json_file(self.root / f"{code}.json")
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as exc:
@@ -91,16 +89,11 @@ class RawCache:
 
 
 def write_json_atomic(path: Path, payload: Any) -> None:
-    """임시 파일에 쓴 뒤 교체한다. NaN 은 표준 JSON 이 아니므로 거부한다."""
-    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # mkstemp 는 0600 이라 다른 계정으로 도는 signal-api 가 읽지 못한다
-    temporary = path.with_name(f".{path.name}.tmp.{os.getpid()}")
-    try:
-        temporary.write_text(text, encoding="utf-8")
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    """임시 파일에 쓴 뒤 교체한다. NaN 은 표준 JSON 이 아니므로 거부한다.
+
+    실제 쓰기는 core.store.files 가 맡는다(compact 표기·pid 임시 파일 유지).
+    """
+    _store_write_json_atomic(path, payload, indent=None, allow_nan=False)
 
 
 def _is_fresh(entry: Any, ttl: timedelta, now: datetime) -> bool:
@@ -110,15 +103,15 @@ def _is_fresh(entry: Any, ttl: timedelta, now: datetime) -> bool:
         return False
 
 
-def fetch_raw_items(client: NaverJudgeClient, cache: RawCache, code: str, now: datetime) -> dict[str, Any]:
+def fetch_raw_items(client: JudgeDataClient, cache: RawCache, code: str, now: datetime) -> dict[str, Any]:
     """항목별 원본 응답. 조회에 실패한 항목은 오래된 캐시로 대신하지 않고 None 으로 둔다."""
     stored, raw, changed = cache.load(code), {}, False
-    for item, (url, ttl) in CACHED_ITEMS.items():
+    for item, ttl in CACHED_ITEMS.items():
         entry = stored.get(item)
         if _is_fresh(entry, ttl, now):
             raw[item] = entry["data"]
             continue
-        data = client.fetch_json(url.format(code=code))
+        data = client.fetch_item(item, code)
         if not isinstance(data, list if item in _LIST_ITEMS else dict):
             data = None
         raw[item] = data
@@ -133,14 +126,12 @@ def fetch_raw_items(client: NaverJudgeClient, cache: RawCache, code: str, now: d
     return raw
 
 
-def _fetch_chart(client: NaverJudgeClient, kind: str, code: str, days: int, now: datetime) -> Any | None:
+def _fetch_chart(client: JudgeDataClient, kind: str, code: str, days: int, now: datetime) -> Any | None:
     start = now - timedelta(days=days)
-    return client.fetch_json(
-        _CHART_URL.format(kind=kind, code=code, start=f"{start:%Y%m%d}", end=f"{now:%Y%m%d}")
-    )
+    return client.fetch_chart(kind, code, f"{start:%Y%m%d}", f"{now:%Y%m%d}")
 
 
-def fetch_index_bars(client: NaverJudgeClient, market: str, now: datetime) -> list[Bar] | None:
+def fetch_index_bars(client: JudgeDataClient, market: str, now: datetime) -> list[Bar] | None:
     return parse_index_bars(_fetch_chart(client, "index", market, INDEX_CHART_DAYS, now))
 
 
@@ -194,8 +185,8 @@ def load_cached_bars(
     last_date = confirmed_index[-1].date
     path = cache_root / "1D" / f"{code}.parquet"
     try:
-        saved_at = path.stat().st_mtime
-        frame = pd.read_parquet(path)
+        saved_at = file_mtime(path)
+        frame = read_parquet_file(path)
     except FileNotFoundError:
         return None
     except Exception:  # 손상 형태에 따라 pyarrow 예외 종류가 다르다
@@ -223,7 +214,7 @@ def load_cached_bars(
 
 
 def collect_stock(
-    client: NaverJudgeClient,
+    client: JudgeDataClient,
     cache: RawCache,
     cache_root: Path,
     index_bars: dict[str, list[Bar] | None],
@@ -231,7 +222,7 @@ def collect_stock(
     now: datetime,
 ) -> StockInput:
     """기본 정보나 일봉이 없으면 CollectError. 나머지 항목은 실패해도 확인 불가로 진행한다."""
-    basic = client.fetch_json(BASIC_URL.format(code=code))
+    basic = client.fetch_basic(code)
     if not isinstance(basic, dict) or not basic:
         raise CollectError("기본 정보 조회 실패")
     status, quoted = basic.get("marketStatus"), num(basic.get("closePrice"))

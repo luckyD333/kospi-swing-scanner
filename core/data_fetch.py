@@ -1,8 +1,10 @@
 """
-core/data_fetch.py — 일봉/분봉 데이터 fetch + 메모리/디스크 캐시 (Naver 단일 소스).
+core/data_fetch.py — 일봉/분봉 데이터 fetch + 메모리/디스크 캐시.
 
 설계 결정:
-  - 데이터 소스: 네이버 금융만 사용 (주식 목록 JSON API + siseJson API).
+  - 데이터 소스: core.collector 가 종류별로 고른다 (기본 네이버).
+    universe/etf/financials/daily/minute/index_daily 를 각각
+    DATA_SOURCE_<KIND> 로 교체할 수 있다.
   - 메모리 캐시: per-run dict (in-process). 같은 (ticker, tf, start, end) 키 재요청 시 fetch 생략.
   - 디스크 캐시 (opt-in via `disk=`): `.cache/ohlcv/{tf}/{ticker}.parquet` 영속화.
     warm 캐시면 last_cached+1 ~ end 만 incremental gap fetch.
@@ -15,38 +17,52 @@ import logging
 import pandas as pd
 
 from .cache.ohlcv_disk import OhlcvDiskCache
-from .data_sources.base import DailyDataSource, EtfListUnavailable
-from .collector import create_source
+from .collector import (
+    DailyDataSource,
+    EtfListUnavailable,
+    create_sources_for_kinds,
+)
 
 logger = logging.getLogger(__name__)
 
 
 class DataClient:
     """
-    네이버 단일 소스로 일봉/분봉 데이터 공급.
+    collector 가 종류별로 고른 공급처로 데이터 공급.
 
-    역할 분담:
-      - 종목 리스트 (유니버스): 네이버 주식 목록 JSON API
+    역할 분담 (기본 네이버 기준):
+      - 종목 리스트 (유니버스): 주식 목록 JSON API
       - 추정 시총: 같은 응답의 marketSum (원 단위)
-      - 과거 OHLCV (1D/1m): 네이버 siseJson (수정주가, 1회 호출로 N일)
+      - 과거 OHLCV (1D/1m): siseJson (수정주가, 1회 호출로 N일)
 
-    `ticker_list_sources` / `ohlcv_sources` 인자는 테스트용 주입 hook.
-    Production 사용에서는 default(네이버 단일)을 그대로 사용.
+    `ticker_list_sources` / `ohlcv_sources` 인자는 명시적 주입 hook 으로
+    설정보다 우선한다. 주입하지 않은 그룹만 collector 설정을 따른다.
+    같은 공급처로 해석되는 종류는 인스턴스를 공유해 크롤링 캐시를 나눈다.
     """
+
+    _LIST_KINDS = ("universe", "etf", "financials")
+    _OHLCV_KINDS = ("daily", "minute", "index_daily")
 
     def __init__(
         self,
         ticker_list_sources: list[DailyDataSource] | None = None,
         ohlcv_sources: list[DailyDataSource] | None = None,
     ):
-        # NaverSource 인스턴스 공유 (크롤링 결과 캐시 공유)
-        default = create_source()
-        self.ticker_list_sources = ticker_list_sources or [default]
-        self.ohlcv_sources = ohlcv_sources or [default]
+        kinds = ([] if ticker_list_sources else list(self._LIST_KINDS)) + \
+            ([] if ohlcv_sources else list(self._OHLCV_KINDS))
+        collected = create_sources_for_kinds(kinds) if kinds else {}
+        self.sources: dict[str, list[DailyDataSource]] = {}
+        for kind in self._LIST_KINDS:
+            self.sources[kind] = ticker_list_sources or [collected[kind]]
+        for kind in self._OHLCV_KINDS:
+            self.sources[kind] = ohlcv_sources or [collected[kind]]
+        # 기존 속성 호환: 종목 목록은 universe, OHLCV 는 daily 기준이다.
+        self.ticker_list_sources = self.sources["universe"]
+        self.ohlcv_sources = self.sources["daily"]
 
     def get_tickers(self, market: str, target_date: str) -> list[str]:
         etf_error: EtfListUnavailable | None = None
-        for src in self.ticker_list_sources:
+        for src in self.sources["etf" if market == "ETF" else "universe"]:
             try:
                 tickers = src.get_tickers(market, target_date)
                 if tickers:
@@ -63,11 +79,11 @@ class DataClient:
     def skip_etf_list(self, reason: str) -> None:
         """ETF 목록을 다시 조회하지 않고 주식만 쓴다. 수집 때 남긴 실패 경고를 반복하지 않기 위함."""
         logger.info(f"  ETF 목록 조회 생략, 주식만 사용: {reason}")
-        for src in self.ticker_list_sources:
+        for src in self.sources["etf"]:
             src.skip_etf_list(reason)
 
     def get_market_cap(self, market: str, target_date: str) -> pd.DataFrame:
-        for src in self.ticker_list_sources:
+        for src in self.sources["universe"]:
             try:
                 df = src.get_market_cap(market, target_date)
                 if not df.empty:
@@ -80,7 +96,7 @@ class DataClient:
         """펀더멘털 (PER/ROE/외인비율/naver_url) DataFrame. 미지원 source는 빈 결과."""
         if market == "ALL":
             return pd.concat([self.get_fundamentals(m, target_date) for m in ("KOSPI", "KOSDAQ")])
-        for src in self.ticker_list_sources:
+        for src in self.sources["financials"]:
             try:
                 df = src.get_fundamentals(market, target_date)
                 if not df.empty:
@@ -90,7 +106,7 @@ class DataClient:
         return pd.DataFrame(columns=["per", "roe", "foreign_pct", "naver_url"])
 
     def get_ticker_name(self, ticker: str) -> str:
-        for src in self.ticker_list_sources:
+        for src in self.sources["universe"]:
             try:
                 name = src.get_ticker_name(ticker)
                 if name and name != ticker:
@@ -101,7 +117,7 @@ class DataClient:
 
     def get_etf_list(self, target_date: str) -> set[str]:
         """ETF/ETN itemcode 통합 명단 (PR-B 분류기용). 첫 source 비-empty 결과 반환."""
-        for src in self.ticker_list_sources:
+        for src in self.sources["etf"]:
             try:
                 lst = src.get_etf_list(target_date)
                 if lst:
@@ -110,11 +126,18 @@ class DataClient:
                 continue
         return set()
 
+    def _ohlcv_sources_for(self, ticker: str, timeframe: str) -> list[DailyDataSource]:
+        if timeframe == "1m":
+            return self.sources["minute"]
+        if ticker in ("KOSPI", "KOSDAQ"):
+            return self.sources["index_daily"]
+        return self.sources["daily"]
+
     def get_ohlcv(
         self, ticker: str, start: str, end: str, timeframe: str = "1D"
     ) -> pd.DataFrame:
         last_err = None
-        for src in self.ohlcv_sources:
+        for src in self._ohlcv_sources_for(ticker, timeframe):
             try:
                 df = self._call_ohlcv(src, ticker, start, end, timeframe)
                 if not df.empty:
@@ -133,7 +156,7 @@ class DataClient:
     ) -> tuple[str, pd.DataFrame]:
         """OHLCV 및 소스명을 함께 반환. fallback 체인에서 성공한 소스명 포함."""
         last_err = None
-        for src in self.ohlcv_sources:
+        for src in self._ohlcv_sources_for(ticker, timeframe):
             try:
                 df = self._call_ohlcv(src, ticker, start, end, timeframe)
                 if not df.empty:

@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -21,6 +20,8 @@ from zoneinfo import ZoneInfo
 
 from core.data_fetch import DataClient
 from core.runner import RunnerConfig, ScanRunner
+from core.store import Store, StoreNotFoundError
+from core.store.files import read_json_file, write_json_atomic, write_text_atomic
 from core.strategy_base import Candidate, Strategy
 from output import comparison, formatters
 from strategies import FALLBACKS, REGISTRY, available
@@ -160,8 +161,7 @@ def _update_scan_manifest(
     manifest = {}
     if manifest_path.exists():
         try:
-            with open(manifest_path, "r", encoding="utf-8") as f:
-                manifest = json.load(f)
+            manifest = read_json_file(manifest_path)
         except (json.JSONDecodeError, OSError) as e:
             logger.warning(f"manifest.json 파싱 실패, 새로 시작: {e}")
             manifest = {}
@@ -202,26 +202,11 @@ def _update_scan_manifest(
             "generated_at": generated_at,
         }
 
-    # Atomic write
-    pid = os.getpid()
-    ts = int(datetime.now().timestamp() * 1000)  # millisecond precision
-    tmp_suffix = f".json.tmp.{pid}.{ts}"
-    tmp_path = manifest_path.with_name(manifest_path.name + tmp_suffix)
-
     try:
-        tmp_path.write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        os.replace(tmp_path, manifest_path)
+        write_json_atomic(manifest_path, manifest, indent=2)
         logger.info(f"📋 manifest 갱신: {key}")
     except OSError as e:
         logger.error(f"manifest 쓰기 실패: {e}")
-        # tmp 파일 정리 시도
-        try:
-            tmp_path.unlink()
-        except OSError:
-            pass
         raise
 
 
@@ -307,13 +292,13 @@ def save_output(
         summary_filename = f"scan_{target_date}_{strategy_name}_{timestamp}_summary.txt"
         summary_path = date_dir / summary_filename
         if summary_text:
-            summary_path.write_text(summary_text, encoding="utf-8")
+            write_text_atomic(summary_path, summary_text)
             logger.info(f"💾 summary 저장: {summary_path}")
     else:
         # table/markdown: summary prepend
         final_body = (summary_text + "\n" + body) if summary_text else body
 
-    path.write_text(final_body, encoding="utf-8")
+    write_text_atomic(path, final_body)
     logger.info(f"💾 결과 저장: {path}")
 
     # manifest 갱신 (output_dir이 None이 아닐 때만)
@@ -366,7 +351,7 @@ def _save_all_merged_output(
     timestamp = datetime.now().strftime("%H%M")
     filename = f"scan_{target_date}_all_{timestamp}.json"
     path = date_dir / filename
-    path.write_text(body, encoding="utf-8")
+    write_text_atomic(path, body)
     logger.info(f"💾 all 통합 결과 저장: {path}")
 
     try:
@@ -406,19 +391,19 @@ def _handle_signals_ui_format(args, result) -> int:
     from output.models import MarketSnapshot
     from output.signals_builder import build_signals_payload
 
-    snap_path = Path("data") / "market_snapshot.json"
-    if not snap_path.exists():
+    try:
+        snapshot_payload = Store(Path("data")).read("market_snapshot")
+    except StoreNotFoundError:
         logger.error("[ERROR] data/market_snapshot.json 없음. Job A (collect.py)를 먼저 실행하세요.")
         return 1
 
-    snapshot = MarketSnapshot.model_validate_json(snap_path.read_text(encoding="utf-8"))
+    snapshot = MarketSnapshot.model_validate(snapshot_payload)
 
     regime = None
     regime_full = None
     regime_path = Path(".cache") / "regime_analysis.json"
     if regime_path.exists():
-        import json as _json
-        _r = _json.loads(regime_path.read_text(encoding="utf-8"))
+        _r = read_json_file(regime_path)
         regime = _r.get("timeframe_scores")
         regime_full = _r
 
@@ -465,18 +450,15 @@ def _handle_signals_ui_format(args, result) -> int:
     data_dir.mkdir(exist_ok=True)
 
     # by_alias=True 필수 — _display alias가 JSON에 나타남
-    json_str = payload.model_dump_json(by_alias=True, indent=2)
+    signals_payload = payload.model_dump(by_alias=True)
 
-    out_path = data_dir / "signals.json"
-    out_path.write_text(json_str, encoding="utf-8")
+    store = Store(data_dir)
+    out_path = store.write("signals", signals_payload, indent=2)
 
-    archive_dir = data_dir / "archive"
-    archive_dir.mkdir(exist_ok=True)
     archive_date = payload.target_date or result.target_date
     if len(archive_date) == 8 and archive_date.isdigit():
         archive_date = f"{archive_date[:4]}-{archive_date[4:6]}-{archive_date[6:]}"
-    archive_path = archive_dir / f"signals_{archive_date}.json"
-    archive_path.write_text(json_str, encoding="utf-8")
+    store.write("signals_archive", signals_payload, archive_date, indent=2)
 
     logger.info(f"[cli] signals.json 저장 → {out_path} ({payload.stats['total_signals']}개 시그널)")
 
@@ -510,10 +492,10 @@ def _handle_signals_ui_format(args, result) -> int:
             md = format_ranking_report(ranked, target_date, top_n, weight_config)
 
             report_path = data_dir / "ranking_report.md"
-            report_path.write_text(md, encoding="utf-8")
+            write_text_atomic(report_path, md)
 
-            archive_report_path = archive_dir / f"ranking_report_{date.today().isoformat()}.md"
-            archive_report_path.write_text(md, encoding="utf-8")
+            archive_report_path = data_dir / "archive" / f"ranking_report_{date.today().isoformat()}.md"
+            write_text_atomic(archive_report_path, md)
 
             logger.info(f"[cli] ranking_report.md 저장 → {report_path}")
         except Exception as e:

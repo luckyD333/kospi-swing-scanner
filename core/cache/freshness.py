@@ -1,10 +1,11 @@
 """manifest.json 기반 캐시 신선도 검증."""
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+from core.store.files import read_json_file
 
 
 @dataclass
@@ -23,7 +24,7 @@ def check_freshness(cache_root: Path, stale_hours: float = 8.0) -> FreshnessResu
             message=f"manifest.json 없음: {manifest_path}",
         )
     try:
-        data = json.loads(manifest_path.read_text())
+        data = read_json_file(manifest_path)
         collected_at = datetime.fromisoformat(data["collected_at"])
     except Exception as e:
         return FreshnessResult(

@@ -9,7 +9,7 @@ def _actual():
         if not path.startswith("/api/"):
             continue
         for method in ops:
-            if method.upper() in ("GET", "POST"):
+            if method.upper() in ("GET", "POST", "PATCH", "DELETE"):
                 out.add((method.upper(), path))
     return out
 
@@ -20,7 +20,7 @@ def test_계층표와_라우트_일치():
 
 def test_외부_post는_전부_external():
     for (method, _path), layer in ENDPOINT_LAYERS.items():
-        if method == "POST":
+        if method in ("POST", "PATCH", "DELETE"):
             assert layer == "external"
 
 

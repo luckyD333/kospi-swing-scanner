@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.data_fetch import DataClient  # noqa: E402
-from core.data_sources.base import DailyDataSource  # noqa: E402
+from core.collector import DailyDataSource  # noqa: E402
 from core.dates import latest_business_day  # noqa: E402
 from core.runner import ScanRunner  # noqa: E402
 

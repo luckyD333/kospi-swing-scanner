@@ -16,8 +16,8 @@ from ..public_prices import optional_text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.dates import trading_sessions
-from core.llm_delta import early_expiry_reasons
-from core.llm_judgment import (
+from core.engine.llm_delta import early_expiry_reasons
+from core.engine.llm_judgment import (
     JudgmentError,
     parse_filter_judgment,
     parse_price_judgment,

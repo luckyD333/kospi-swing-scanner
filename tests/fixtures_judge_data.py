@@ -75,7 +75,11 @@ NEWS = [{"items": [{"title": "대규모 공급계약 체결"}]}]
 
 
 class FakeNaver:
-    """URL 경로별 응답을 돌려주는 NaverJudgeClient 대역. 값이 None 이면 조회 실패."""
+    """collector JudgeDataClient 대역. 값이 None 이면 조회 실패.
+
+    종류별 메서드를 네이버 URL 로 바꿔 기존 응답표(fetch_json)를 재사용한다.
+    calls 에는 실제로 요청했을 URL 이 남는다.
+    """
 
     def __init__(self, stocks: list[dict[str, Any]], **overrides: Any) -> None:
         """overrides: "코드/항목" 또는 "항목" → 응답. stocks 는 모두 KOSPI 1페이지에 둔다."""
@@ -121,3 +125,29 @@ class FakeNaver:
             if key in self.overrides:
                 return self.overrides[key]
         return self._default(code, item)
+
+
+    def fetch_ranking(self, ranking: str, market: str, page: int) -> Any:
+        return self.fetch_json(
+            f"https://m.stock.naver.com/api/stocks/{ranking}/{market}?page={page}&pageSize=100"
+        )
+
+    def fetch_basic(self, code: str) -> Any:
+        return self.fetch_json(f"https://m.stock.naver.com/api/stock/{code}/basic")
+
+    def fetch_chart(self, chart_kind: str, code: str, start: str, end: str) -> Any:
+        return self.fetch_json(
+            f"https://api.stock.naver.com/chart/domestic/{chart_kind}/{code}/day"
+            f"?startDateTime={start}0000&endDateTime={end}2359"
+        )
+
+    def fetch_item(self, item: str, code: str) -> Any:
+        urls = {
+            "integration": f"https://m.stock.naver.com/api/stock/{code}/integration",
+            "trend": f"https://m.stock.naver.com/api/stock/{code}/trend",
+            "disclosure": f"https://m.stock.naver.com/api/stock/{code}/disclosure",
+            "news": f"https://m.stock.naver.com/api/news/stock/{code}?pageSize=5&page=1",
+            "finance_annual": f"https://m.stock.naver.com/api/stock/{code}/finance/annual",
+            "finance_quarter": f"https://m.stock.naver.com/api/stock/{code}/finance/quarter",
+        }
+        return self.fetch_json(urls[item])

@@ -1,4 +1,4 @@
-"""네이버 응답 → core.judge 입력 변환.
+"""수집 원본 응답 → core.engine.judge 입력 변환.
 
 원본: 주식 판정단 앱 `actions.ts` 의 parseFinance / detectSpacPreferred / 공시·뉴스 판정.
 네트워크를 쓰지 않는 순수 함수만 둔다. 응답이 없으면 값을 지어내지 않고 None 을 남긴다.
@@ -12,7 +12,7 @@ from itertools import pairwise
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from core.judge import Bar, ExtraData, FinanceData, TrendRow, Tri
+from core.engine.judge import Bar, ExtraData, FinanceData, TrendRow, Tri
 
 KST = ZoneInfo("Asia/Seoul")
 DISCLOSURE_WINDOW = timedelta(days=180)

@@ -11,10 +11,9 @@ from concurrent.futures import Executor
 from dataclasses import dataclass, replace
 from typing import Any
 
-from .client import NaverJudgeClient
+from core.collector import JudgeDataClient
 from .convert import is_preferred, is_spac, num
 
-RANKING_URL = "https://m.stock.naver.com/api/stocks/{kind}/{market}?page={page}&pageSize=100"
 MARKETS = ("KOSPI", "KOSDAQ")
 PAGES = range(1, 6)
 TOP_N = 500
@@ -124,12 +123,10 @@ def select_universe(
     return Universe(entries, len(common), excluded, partial)
 
 
-def fetch_universe(client: NaverJudgeClient, executor: Executor) -> Universe | None:
+def fetch_universe(client: JudgeDataClient, executor: Executor) -> Universe | None:
     """두 순위 중 하나라도 비면 None. 장 시작 전(PREOPEN)에는 네이버가 거래량 순위를 빈 목록으로 준다."""
     targets = [(kind, m, p) for kind in ("quantTop", "marketValue") for m in MARKETS for p in PAGES]
-    responses = executor.map(
-        lambda t: client.fetch_json(RANKING_URL.format(kind=t[0], market=t[1], page=t[2])), targets,
-    )
+    responses = executor.map(lambda t: client.fetch_ranking(t[0], t[1], t[2]), targets)
     rows: dict[str, list[UniverseEntry]] = {"quantTop": [], "marketValue": []}
     partial = False
     for (kind, market, _), response in zip(targets, responses, strict=True):

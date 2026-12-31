@@ -1,10 +1,10 @@
 import type { LlmAction, LlmJudgment, LlmStatus, LlmSummaries, LlmSummary } from '@/types/llm-judgment';
 import { formatStrategyLabel } from './strategy';
 
-export const llmNotice = '신뢰도는 AI 모델이 추정한 값이며 실제 승률이나 수익을 보장하지 않습니다. 주문과 모의 계좌에는 반영하지 않습니다.';
+export const llmNotice = 'AI 매매 신뢰도는 모델이 추정한 값이며 실제 승률이나 수익을 보장하지 않습니다. 주문과 모의 계좌에는 반영하지 않습니다.';
 
 export const llmStatuses: Record<LlmStatus, { label: string; tone: string }> = {
-  pending: { label: '판정 대기 중', tone: 'var(--muted)' },
+  pending: { label: 'AI 판정 대기 중', tone: 'var(--muted)' },
   excluded: { label: '매매 제외', tone: 'var(--quality-bad)' },
   skip: { label: '계획 없음', tone: 'var(--quality-warn)' },
   invalid: { label: '안전 기준 미충족', tone: 'var(--quality-bad)' },

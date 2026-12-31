@@ -15,14 +15,18 @@ from app.api.llm_judgments import LlmJudgmentsMalformedError, _file, _load, save
 from app.api.muse_results import _exclusive_write
 from app.models.muse import KST
 from app.services.llm_representative import retained
+from core.store import Store
 
 
 def run(today: date, apply: bool = False) -> int:
     """지울(apply 이면 지운) 건수. 손상된 파일이 있으면 나머지를 처리한 뒤 예외를 낸다."""
     removed, malformed = 0, []
     directory = _file("000000").parent
-    for path in sorted(directory.glob("[0-9A-Z]*.json")):
-        code = path.stem
+    codes = sorted(
+        code for code in Store(directory.parent).list_keys("llm_judgments")
+        if code and (code[0].isdigit() or code[0].isupper())
+    )
+    for code in codes:
         # 수신 API 와 같은 잠금 안에서 읽고 써야 그 사이에 받은 판정을 잃지 않는다
         with _exclusive_write(directory, "llm_judgments") if apply else nullcontext():
             try:

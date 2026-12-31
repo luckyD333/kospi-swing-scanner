@@ -1,6 +1,4 @@
-"""공개 응답을 가공한다. 홈 카드와 목록이 쓰는 진입·손절·1차 목표 가격은 저장된 값을 그대로 내보낸다.
-
-가상 계좌와 계획 거래의 가격, 2차 목표, 추격 상한, 투표 수, 가격이 든 문장은 뺀다.
+"""공개 응답에서 수식으로 계산한 진입·손절·목표 가격과 그 문장을 뺀다.
 
 모두 새 dict 를 돌려준다. 저장 파일, loader 캐시, 주문과 원장이 읽는 원본은 바꾸지 않는다.
 화면과의 호환을 위해 필드는 남기고 값만 null 로 바꾼다.
@@ -13,7 +11,8 @@ from collections.abc import Collection
 from typing import Any
 
 _PLAN = frozenset({"entry", "stop", "target"})
-_TRADE_PLAN = frozenset({"target_2", "max_chase", "derived"})
+# derived 의 손절폭·목표 수익률은 현재가와 함께 쓰면 가격을 되돌릴 수 있다
+_TRADE_PLAN = frozenset({"entry", "stop", "target_1", "target_2", "max_chase", "derived"})
 # 돌파선은 R3 의 청산 기준이다
 _ORDER = _PLAN | {"breakout_line"}
 # 투표 수 집계. 저장 원본에만 남긴다
@@ -91,7 +90,7 @@ def public_signal(row: dict[str, Any]) -> dict[str, Any]:
     out = _blank(row, {"breakout_line"})
     if out.get("trade_plan"):
         out["trade_plan"] = _blank(out["trade_plan"], _TRADE_PLAN)
-    if out.get("signal_freshness"):
+    if out.get("signal_freshness"):  # 괴리율과 현재가로 진입가를 되돌릴 수 있다
         out["signal_freshness"] = _blank(out["signal_freshness"], {"price_drift_pct"})
     if out.get("signal_components"):
         out["signal_components"] = [_component(component) for component in out["signal_components"]]
@@ -102,6 +101,8 @@ def public_signal(row: dict[str, Any]) -> dict[str, Any]:
 
 def _screen_stock(stock: dict[str, Any]) -> dict[str, Any]:
     out = stock.copy()
+    if isinstance(stock.get("plan"), dict):
+        out["plan"] = _blank(stock["plan"], _PLAN)
     # 매수 우세 필터와 거장 대표 의견만 공개한다.
     for key in ("votes24", "masters"):
         votes = stock.get(key)
@@ -116,7 +117,7 @@ def _screen_stock(stock: dict[str, Any]) -> dict[str, Any]:
 
 
 def public_screen(body: dict[str, Any]) -> dict[str, Any]:
-    """/api/judge-screen. 계획 가격, 지지·저항, 돌파선은 남긴다."""
+    """/api/judge-screen. 지지·저항과 돌파선은 계획 가격이 아니라 차트 값이라 남긴다."""
     return {
         **body,
         "algorithms": [_blank(row, {"exit"}) for row in body["algorithms"]],
@@ -145,6 +146,8 @@ def public_muse(result: dict[str, Any]) -> dict[str, Any]:
     for pick in out["picks"]:
         for key in _VOTE_COUNTS:
             pick.pop(key, None)
+        for key in _PLAN.intersection(pick):
+            pick[key] = None
         if "stage" in pick and not pick["stage"]:
             pick["stage"] = None
         if "core_matches" in pick:

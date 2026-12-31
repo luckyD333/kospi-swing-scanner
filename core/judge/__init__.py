@@ -1,45 +1,9 @@
-"""주식 판정단 규칙 엔진 (원본 engine.ts 의 Python 포팅)."""
-from .conditions import CONDITION_IDS
-from .definitions import (
-    ALL_SCREEN_DEFS,
-    CONDITIONS50,
-    CORE_COMBOS,
-    STRATEGIES,
-    CoreComboDef,
-    ScreenDef,
-)
-from .engine import Computed, compute
-from .judges import Judge, VoteSummary, aggregate_votes, build_judges
-from .plan import Plan, Signal
-from .score import Score
-from .screen import ScreenResult, screen_stock
-from .types import Bar, ExtraData, FinanceData, Level, Levels, Metrics, TrendRow, Tri
+"""호환 경로. 실제 구현은 core.engine.judge 아래에 있다.
 
-__all__ = [
-    "ALL_SCREEN_DEFS",
-    "CONDITIONS50",
-    "CONDITION_IDS",
-    "CORE_COMBOS",
-    "STRATEGIES",
-    "Bar",
-    "Computed",
-    "CoreComboDef",
-    "ExtraData",
-    "FinanceData",
-    "Judge",
-    "Level",
-    "Levels",
-    "Metrics",
-    "Plan",
-    "Score",
-    "ScreenDef",
-    "ScreenResult",
-    "Signal",
-    "TrendRow",
-    "Tri",
-    "VoteSummary",
-    "aggregate_votes",
-    "build_judges",
-    "compute",
-    "screen_stock",
-]
+패키지 자체를 alias 하지 않는다. alias 하면 core.judge.engine 같은
+submodule import 가 engine 쪽 파일을 새 모듈로 다시 읽어 patch 지점과
+계산 모듈이 갈라진다. submodule shim(core/judge/*.py)이 각자
+core.engine.judge.* 모듈로 alias 한다.
+"""
+from core.engine.judge import *  # noqa: F401,F403
+from core.engine.judge import __all__  # noqa: F401

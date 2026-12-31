@@ -20,7 +20,7 @@ const generated_at = '2026-12-28T15:40:00+09:00';
 const data = example as ScreenData;
 // 투표 수를 뺀 공개 응답
 const pick: MusePick = {
-  rank: 1, code: '005930', name: '삼성전자', price: 100000, pct_change: 1.2, entry: null, stop: null, target: null, score: 82.5, stage: '매수',
+  rank: 1, code: '005930', name: '삼성전자', price: 100000, pct_change: 1.2, score: 82.5, stage: '매수',
   core_matches: [], filter_passed: true, win_prob: 57.1, reason: '돌파', counter: '',
 };
 
@@ -76,7 +76,7 @@ const screen = {
   ...data, status: 'ok', stocks: [{ ...stock, score: 90, exclusions: [], matched: ['R1'], plan: null }],
 } as unknown as JudgeScreenResponse;
 
-it('목표가에 도달한 종목은 가격이 없어도 후보에 넣지 않는다', () => {
+it('목표가에 도달한 종목은 수식 가격이 없어도 후보에 넣지 않는다', () => {
   expect(isHidden(adaptSignal(signal('TARGET_REACHED'), ''))).toBe(true);
   const reached = signalTickers(response(signal('TARGET_REACHED')))!;
   expect(reached).toEqual({ confirmed: [], reached: [stock.code] });

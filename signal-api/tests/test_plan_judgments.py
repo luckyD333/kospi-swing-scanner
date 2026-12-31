@@ -59,10 +59,9 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-async def _get(url: str, token: str | None = None) -> Response:
-    headers = {} if token is None else {"X-Muse-Token": token}
+async def _get(url: str) -> Response:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        return await client.get(url, headers=headers)
+        return await client.get(url)
 
 
 async def _post(body: Any, token: str | None = TOKEN) -> Response:
@@ -72,7 +71,7 @@ async def _post(body: Any, token: str | None = TOKEN) -> Response:
 
 
 async def _hashes() -> dict[str, str]:
-    body = (await _get(f"/api/plan-candidates?date={DAY}", TOKEN)).json()
+    body = (await _get(f"/api/plan-candidates?date={DAY}")).json()
     return {c["code"]: c["input_hash"] for c in body["candidates"]}
 
 
@@ -90,7 +89,7 @@ def _payload(*rows: dict[str, Any], day: str = DAY) -> dict[str, Any]:
 
 async def test_candidates_include_blocked_plans_without_votes(root: Path) -> None:
     _write_history(root, _stock("999999", base_date="2026-05-29"), day="2026-05-29")
-    response = await _get("/api/plan-candidates", TOKEN)
+    response = await _get("/api/plan-candidates")
     body = response.json()
     assert (response.status_code, response.headers["cache-control"]) == (200, "no-cache")
     assert (body["status"], body["date"], body["deadline"]) == ("ok", DAY, "2026-06-02T09:00:00+09:00")
@@ -105,7 +104,7 @@ async def test_candidates_include_blocked_plans_without_votes(root: Path) -> Non
         body = {key: candidate[key] for key in fields}
         text = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         assert hashlib.sha256(text.encode()).hexdigest() == expected
-    assert (await _get("/api/plan-candidates?date=2026-05-28", TOKEN)).json()["status"] == "empty"
+    assert (await _get("/api/plan-candidates?date=2026-05-28")).json()["status"] == "empty"
 
 
 async def test_quote_change_keeps_hash_and_plan_change_does_not(root: Path) -> None:
@@ -225,7 +224,7 @@ async def test_missing_or_corrupt_files(root: Path) -> None:
     assert path.read_text(encoding="utf-8") == "{", "손상 파일을 덮어쓰지 않는다"
 
     (root / "judge_history" / f"{DAY}.json").write_text("{}", encoding="utf-8")
-    for response in (await _get("/api/plan-candidates", TOKEN), await _post(payload)):
+    for response in (await _get("/api/plan-candidates"), await _post(payload)):
         assert (response.status_code, response.json()) == (503, {"error": "judge_history_malformed"})
 
 

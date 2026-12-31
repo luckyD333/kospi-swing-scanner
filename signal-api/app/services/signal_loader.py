@@ -1,4 +1,4 @@
-import json
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -8,6 +8,9 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..models.signal import SignalsResponse
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from core.store import Store, StoreMalformedError  # noqa: E402
 
 
 # 단순 TTL 메모리 캐시. cron 의 collect_live 가 2분 주기라 동일 cycle.
@@ -31,7 +34,8 @@ class SignalLoader:
 
     def load(self) -> LoadedSignals:
         with self._lock:
-            if not self._path.exists():
+            store = Store(self._path.parent)
+            if not store.exists("signals", compat_path=self._path):
                 raise FileNotFoundError(self._path)
 
             now = time.monotonic()
@@ -39,8 +43,8 @@ class SignalLoader:
                 return self._cache
 
             try:
-                raw = json.loads(self._path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError as e:
+                raw = store.read("signals", compat_path=self._path)
+            except StoreMalformedError as e:
                 raise ValueError("malformed") from e
 
             try:

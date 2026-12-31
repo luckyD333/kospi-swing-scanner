@@ -2,16 +2,15 @@
 
 import React from 'react';
 import type { GridCard } from '@/lib/home-grid';
+import { HOLDING_GUIDE_ENABLED } from '@/lib/adapt';
 import { confirmationLabel, productTypeLabel } from '@/lib/labels';
 import { confirmationColor, signalStatusBadge } from '@/lib/signal-colors';
 import { formatTickerState } from '@/lib/ticker-state';
 import { buildReasonItem } from '@/lib/card-display';
 import CardShell, { MetricRow, type Badge } from './CardShell';
-import { confidenceMetric } from './LlmVerdict';
+import LlmVerdict from './LlmVerdict';
 
-const fmtPrice = (v: number | null | undefined): string => v == null ? '—' : v.toLocaleString('ko-KR');
-
-const fmtScore = (v: number | null | undefined): string => v == null ? '—' : v.toFixed(1);
+const fmtScore = (v: number | null): string => v == null ? '—' : v.toFixed(1);
 
 // 1h 만료 countdown (signalDate + TF별 임계, KST 고정 파싱). 렌더 시점 계산 — 120s refresh 의존.
 function expiryText(signalDate: string | null) {
@@ -27,26 +26,46 @@ function expiryText(signalDate: string | null) {
   return `${remainMin}분 남음`;
 }
 
-// 출처마다 다른 값을 같은 항목으로 맞춘다. 전략 신호는 지표로, AI 추천과 스크리너는 단계로 상태를 나타낸다.
-function commonFields(card: GridCard) {
-  if (card.source === 'AI 추천' || card.source === '스크리너') {
-    return { score: card.score, state: { label: '상태', value: card.stage || '—' } };
-  }
-  const { label, sub, tone } = formatTickerState(card.rsi, card.perTickerRegime, card.atrBucket);
-  return { score: card.signalStrength, state: { label: '상태', value: label, sub, tone } };
+function SignalBody({ card }: { card: GridCard }) {
+  const { strategyLabel, confirmationLevel, recommendedHoldingBars, holdingConfidence, holdingStatus } = card;
+  const expiry = card.timeframe === '1h' ? expiryText(card.signalDate) ?? '—' : null;
+  const tickerState = formatTickerState(card.rsi, card.perTickerRegime, card.atrBucket);
+
+  return (
+    <>
+      <MetricRow items={[
+        buildReasonItem(card.signalComponents, strategyLabel),
+        ...(expiry ? [{ label: '만료', value: expiry, tone: expiry === '만료' ? 'var(--quality-bad)' : undefined }] : []),
+        { label: '종목상태', value: tickerState.label, sub: tickerState.sub, tone: tickerState.tone },
+      ]} />
+      {HOLDING_GUIDE_ENABLED && holdingStatus === 'OK' && recommendedHoldingBars != null && (
+        <MetricRow items={[{
+          label: '보유 가이드', value: `${recommendedHoldingBars}거래일`,
+          sub: `${holdingConfidence != null ? `근거 ${Math.round(holdingConfidence * 100)}% · ` : ''}D+${recommendedHoldingBars} 매도 검토`,
+        }]} />
+      )}
+      <MetricRow items={[
+        {
+          label: '신호 강도', value: fmtScore(card.signalStrength),
+          sub: confirmationLevel && card.strategyId.startsWith('strategy_one_') && (
+            <span style={{ color: confirmationColor(confirmationLevel) }}>{confirmationLabel(confirmationLevel)}</span>
+          ),
+        },
+        { label: '잠재력 점수', value: fmtScore(card.decisionScore) },
+        { label: '기회 점수', value: fmtScore(card.decisionRegretScore) },
+      ]} />
+    </>
+  );
 }
 
 export default React.memo(function TickerCard({ card, index }: { card: GridCard; index: number }) {
-  const { entry, stop, target1, signalStatus, signalFreshness, productType, source, confirmationLevel } = card;
+  const { signalStatus, signalFreshness, productType, source } = card;
   const standalone = source === 'AI 추천' || source === '스크리너';
   const status = signalStatusBadge(signalStatus);
-  const expiry = card.timeframe === '1h' ? expiryText(card.signalDate) : null;
-  const { score, state } = commonFields(card);
   const badges: Badge[] = (card.sources ?? []).map(label => ({ label }));
   if (card.excluded) badges.push({ label: '스크리너 제외 사유 있음', tone: 'var(--quality-warn)' });
   if (status) badges.push({ label: status.label, tone: status.color });
   if (signalFreshness?.plan_expired) badges.push({ label: '신호 만료', tone: 'var(--quality-warn)' });
-  if (expiry) badges.push(expiry === '만료' ? { label: '1시간봉 만료', tone: 'var(--quality-bad)' } : { label: `1시간봉 ${expiry}` });
 
   return (
     <CardShell
@@ -55,25 +74,16 @@ export default React.memo(function TickerCard({ card, index }: { card: GridCard;
       priceDisplay={card.priceDisplay} changeDisplay={card.changeDisplay} direction={card.direction}
       dimmed={!standalone && (signalStatus !== 'VALID' || signalFreshness?.plan_expired)}
     >
-      <MetricRow compact={Math.max(entry ?? 0, stop ?? 0, target1 ?? 0) >= 100_000} items={[
-        { label: '진입가', value: fmtPrice(entry), tone: 'var(--link)' },
-        { label: '손절가', value: fmtPrice(stop), tone: 'var(--quality-bad)' },
-        {
-          label: '목표가', value: fmtPrice(target1), tone: 'var(--quality-good)',
-          sub: target1 != null && card.targetEstimated && '추정',
-        },
-      ]} />
-      <MetricRow items={[
-        confidenceMetric(card.llm),
-        {
-          label: '점수', value: fmtScore(score),
-          sub: confirmationLevel && card.strategyId?.startsWith('strategy_one_') && (
-            <span style={{ color: confirmationColor(confirmationLevel) }}>{confirmationLabel(confirmationLevel)}</span>
-          ),
-        },
-        state,
-      ]} />
-      <MetricRow items={[buildReasonItem(card.signalComponents, card.strategyLabel)]} />
+      <LlmVerdict summary={card.llm} />
+      {standalone ? (
+        <MetricRow items={[
+          { label: '점수', value: card.score ?? '—' },
+          { label: '단계', value: card.stage || '—' },
+          source === 'AI 추천'
+            ? { label: '추천 순위', value: card.rank ?? '—' }
+            : { label: '판정', value: card.strategyLabel },
+        ]} />
+      ) : <SignalBody card={card} />}
     </CardShell>
   );
 });

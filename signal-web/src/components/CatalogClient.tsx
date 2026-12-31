@@ -1,13 +1,14 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
 import type { CardProps } from '@/lib/adapt';
 import { assetGroupOf, DEFAULT_ASSET_GROUP, filterCardsByAssetGroup, type AssetGroup } from '@/lib/asset-filter';
 import { activeSignalCards, groupSignalCards, isHidden } from '@/lib/catalog';
-import { cardsForSource, compareCards, mergeCards, sortableKeys, type homeMuse, type homeScreen, type SortKey } from '@/lib/home-grid';
+import { cardsForSource, compareCards, mergeCards, sortableKeys, type GridCard, type homeMuse, type homeScreen, type Source, type SortKey } from '@/lib/home-grid';
+import { fetchCatalog } from '@/lib/api';
 import { formatKST, isStale, timestamp } from '@/lib/judge';
 import { isBatchStale } from '@/lib/judge-screen';
 import { isPassed, llmNotice } from '@/lib/llm-judgments';
@@ -37,9 +38,11 @@ interface Props {
   vKospi?: VKospiSnapshot | null;
   scanFreshnessWarning?: boolean;
   generatedAt?: string;
+  // 서버 카탈로그가 정한 기본 목록·순서. 없으면 기존 계산으로 표시한다.
+  initialOrder?: Array<{ ticker: string; source: string }> | null;
 }
 
-export default function CatalogClient({ signalsFailed, muse, screen, llm, cards, marketIndices, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt }: Props) {
+export default function CatalogClient({ signalsFailed, muse, screen, llm, cards, marketIndices, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, scanFreshnessWarning, generatedAt, initialOrder }: Props) {
   const router = useRouter();
   const [source, setSource] = useState<SourceFilter>('ALL');
   const [assetGroup, setAssetGroup] = useState<AssetGroup>(DEFAULT_ASSET_GROUP);
@@ -73,7 +76,39 @@ export default function CatalogClient({ signalsFailed, muse, screen, llm, cards,
   const filtered = useMemo(() => filterCardsByAssetGroup(sourced, assetGroup), [sourced, assetGroup]);
   const availableSorts = useMemo(() => sortableKeys(filtered), [filtered]);
   const activeSort = availableSorts.has(sortBy) ? sortBy : 'composite';
-  const visible = useMemo(() => [...filtered].sort(compareCards(activeSort)), [filtered, activeSort]);
+  const clientVisible = useMemo(() => [...filtered].sort(compareCards(activeSort)), [filtered, activeSort]);
+
+  // 필터·정렬은 서버 카탈로그 API가 수행한다. 요청이 실패하면 기존 계산 결과를 유지한다.
+  const orderKey = [source, assetGroup, passedOnly, activeSort].join('|');
+  const defaultKey = useRef(orderKey).current;
+  const [serverOrder, setServerOrder] = useState<{
+    key: string; items: Array<{ ticker: string; source: string }>;
+  } | null>(() => initialOrder ? { key: defaultKey, items: initialOrder } : null);
+  useEffect(() => {
+    if (orderKey === defaultKey && initialOrder) return;
+    let cancelled = false;
+    fetchCatalog({ source, asset: assetGroup, aiPass: passedOnly, sort: activeSort }).then(data => {
+      if (!cancelled && data) {
+        setServerOrder({
+          key: orderKey,
+          items: data.items.map(item => ({ ticker: item.ticker, source: item.source })),
+        });
+      }
+    });
+    return () => { cancelled = true; };
+  }, [orderKey, source, assetGroup, passedOnly, activeSort, defaultKey, initialOrder]);
+  const visible = useMemo(() => {
+    if (!serverOrder || serverOrder.key !== orderKey) return clientVisible;
+    const byTicker = new Map(everything.map(card => [card.ticker.toUpperCase(), card]));
+    const ordered: GridCard[] = [];
+    for (const item of serverOrder.items) {
+      const card = byTicker.get(item.ticker.toUpperCase());
+      if (!card) continue;
+      const view = card.views?.find(v => v.source === (item.source as Source));
+      ordered.push(view ?? card);
+    }
+    return ordered;
+  }, [serverOrder, orderKey, everything, clientVisible]);
 
   // 만료 안내는 전략 신호가 목록에 포함될 때만 센다. 통과 종목만 볼 때는 빠진 이유가 만료가 아닐 수 있어 세지 않는다.
   const countedSignals = !passedOnly && (source === 'ALL' || source === '전략 신호')
@@ -145,12 +180,12 @@ export default function CatalogClient({ signalsFailed, muse, screen, llm, cards,
         <div role="status" className={styles.notice}>
           <p>현재 전략 신호가 없습니다</p>
           <p>전략 조건을 충족한 종목이 없습니다.</p>
-          <Link href="/candidates">신호 대기 종목 보기</Link>
+          <Link href="/candidates">후보 탭으로 이동</Link>
         </div>
       ) : visible.length === 0 && (!unavailable || hasExtras) && (
         <div role="status" className={styles.notice}>
           <p>{hiddenCount ? '현재 표시할 수 있는 신호가 없습니다' : '조건에 맞는 신호가 없습니다'}</p>
-          {all ? <Link href="/candidates">신호 대기 종목 보기</Link> : (
+          {all ? <Link href="/candidates">후보 탭으로 이동</Link> : (
             <button onClick={() => {
               setSource('ALL');
               setAssetGroup('ALL');

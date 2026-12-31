@@ -14,9 +14,6 @@ const minimal: Signal = {
     description: null,
   },
   trade_plan: {
-    entry: 1000,
-    stop: 950,
-    target_1: null,
     rr_ratio: null,
     rr_band: null,
     atr_14: null,
@@ -36,7 +33,6 @@ describe('adaptSignal', () => {
     expect(c.priceDisplay).toBe('—');
     expect(c.changeDisplay).toBe('—');
     expect(c.direction).toBe('flat');
-    expect([c.entry, c.stop, c.target1]).toEqual([1000, 950, null]);
     expect(c.reward1Pct).toBeNull();
     expect(c.signalStrength).toBeNull();
     expect(c.decisionRegretScore).toBeNull();

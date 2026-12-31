@@ -29,7 +29,7 @@ from core.decision.tradability_filter import (
     write_rejection_log,
 )
 from core.decision.tradability_filter import apply as apply_tradability_filter
-from core.judge.definitions import CORE_COMBOS
+from core.engine.judge.definitions import CORE_COMBOS
 from output.holding_recommender import (
     canonical_holding_strategy as _canonical_holding_strategy,
 )

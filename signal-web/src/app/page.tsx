@@ -1,13 +1,15 @@
-import { fetchJudgeScreen, fetchLlmSummaries, fetchMuseResults, fetchSignals } from '@/lib/api';
+import { fetchCatalog, fetchJudgeScreen, fetchLlmSummaries, fetchMuseResults, fetchSignals } from '@/lib/api';
 import { adaptSignal } from '@/lib/adapt';
 import CatalogClient from '@/components/CatalogClient';
 import { homeMuse, homeScreen } from '@/lib/home-grid';
 
 export default async function Page() {
-  const [data, screenData, museData] = await Promise.all([
+  const [data, screenData, museData, catalog] = await Promise.all([
     fetchSignals().catch(() => null),
     fetchJudgeScreen().catch(() => null),
     fetchMuseResults('home').catch(() => null),
+    // 홈 기본 목록·순서는 서버 카탈로그가 정한다(실패하면 기존 계산으로 표시).
+    fetchCatalog(),
   ]);
   const cards = data?.signals.map(s => adaptSignal(s, data.generated_at_display)) ?? [];
   const muse = homeMuse(museData);
@@ -35,6 +37,7 @@ export default async function Page() {
       muse={muse}
       screen={screen}
       llm={llm}
+      initialOrder={catalog?.items.map(item => ({ ticker: item.ticker, source: item.source })) ?? null}
     />
   );
 }
