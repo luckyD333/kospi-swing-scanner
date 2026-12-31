@@ -198,6 +198,7 @@ def test_null_clears_only_that_element(muse: dict[str, str]) -> None:
     {"confidence": 100.1}, {"confidence": -1}, {"confidence": True}, {"score": 101}, {"passed": None},
     {"expires_at": "2020-01-02T08:10:00+09:00"}, {"expires_at": "2099-01-02T08:10:00"}, {"expires_at": None},
     {"unknown": 1}, {"reason": "가" * 501}, {"reason": "보유 수량 10주"},
+    {"reason": "2차 목표가 120원"}, {"reason": "２ 차 목표가 120원"},
 ])
 def test_invalid_change_leaves_value_untouched(muse: dict[str, str], changes: dict[str, Any]) -> None:
     before = patch(muse, 0, **FIRST).json()["final"]
@@ -229,6 +230,19 @@ def test_expired_value_is_treated_as_empty(data: Path, muse: dict[str, str]) -> 
     assert final() == before
     after = patch(muse, 1, passed=True, target=78000).json()["final"]
     assert (after["version"], after["expired"], after["confidence"], after["entry"]) == (2, False, None, None)
+
+
+def test_stored_second_target_is_hidden_even_with_valid_prices(data: Path, muse: dict[str, str]) -> None:
+    now = datetime.now(KST)
+    with closing(connect(db_path(base_dir=data))) as conn:
+        fill_values(conn, JUDGED, TickerValues(
+            **{**FIRST, "reason": "2차 목표가 82000원"}, judged_at=now, expires_at=now + timedelta(days=1),
+        ))
+    current = final()
+    assert current == listed() and current["prices_valid"] and current["reason"] is None
+    assert representative()["reason"] is None
+    assert patch(muse, 0, score=80).json()["final"] == current
+    assert patch(muse, 1, score=80).json()["final"]["reason"] is None
 
 
 def test_price_sentence_is_hidden_when_prices_are_not_valid(data: Path) -> None:
@@ -384,7 +398,8 @@ def titles(headers: dict[str, str], query: str = "") -> list[str]:
 
 def test_news_is_latest_first_and_unique_by_url(muse: dict[str, str]) -> None:
     # 시간대가 달라도 실제 발행 시각으로 정렬한다
-    late = news(3, published_at="2026-12-30T01:00:00Z", publisher="예시일보", summary="외국인 보유 비중과 증권 계좌 증가")
+    url = "https://Example.com:443/3?q=%2F"
+    late = news(3, url=url, published_at="2026-12-30T01:00:00Z", publisher="예시일보", summary="외국인 보유 비중과 증권 계좌 증가")
     response = send(muse, [news(1), late, news(2)])
     assert (response.status_code, response.json()) == (
         201, {"status": "stored", "code": JUDGED, "received_count": 3})
@@ -394,12 +409,13 @@ def test_news_is_latest_first_and_unique_by_url(muse: dict[str, str]) -> None:
     first = client.get(f"/api/stocks/{JUDGED}/news", headers=muse)
     assert first.headers["cache-control"] == "no-store"
     assert first.json()["items"][0] == {
-        "title": "제목 3", "url": "https://example.com/3", "published_at": "2026-12-30T01:00:00.000000+00:00",
+        "title": "제목 3", "url": url, "published_at": "2026-12-30T01:00:00.000000+00:00",
         "publisher": "예시일보", "summary": "외국인 보유 비중과 증권 계좌 증가",
     }
 
 
 @pytest.mark.parametrize("bad", [
+    {"url": "https://?q=abc"}, {"url": "http:///path"}, {"url": "https://:443"},
     {"url": "javascript:alert(1)"}, {"url": "ftp://example.com/1"}, {"url": "https://" + "a" * 2000},
     {"title": ""}, {"title": " "}, {"title": "가" * 201}, {"summary": "가" * 2001}, {"unknown": 1},
     {"published_at": "2026-12-30T09:00:00"}, {"published_at": "2026-12-30"},

@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Annotated
+from urllib.parse import urlsplit
 
-from pydantic import BeforeValidator, Field
+from pydantic import BeforeValidator, Field, field_validator
 
 from .muse import _check_iso_datetime, _StrictModel
 from .muse_market import NonBlank
@@ -47,6 +48,13 @@ class StockNews(_StrictModel):
     published_at: AwareDatetime
     publisher: Annotated[str, Field(max_length=200)] | None = None
     summary: Annotated[str, Field(max_length=2000)] | None = None
+
+    @field_validator("url")
+    @classmethod
+    def check_host(cls, url: str) -> str:
+        if not urlsplit(url).hostname:
+            raise ValueError("뉴스 링크에 호스트가 필요합니다")
+        return url
 
 
 class StockNewsBatch(_StrictModel):

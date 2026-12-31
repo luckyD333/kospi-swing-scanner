@@ -15,6 +15,7 @@ from core.store.ticker_values import read_values
 
 from ..models.muse import KST
 from ..public_prices import optional_text, public_screen
+from ..public_text import forbidden
 from .external_auth import data_dir
 from .external_data import _num, ticker_info
 from .web_data import llm_summaries
@@ -29,6 +30,8 @@ def values_db() -> Path:
 
 def public_final(values: dict[str, Any]) -> dict[str, Any]:
     """유효한 가격이 없으면 LLM 판정의 근거와 같이 가격이 든 문장을 뺀다."""
+    if forbidden(values["reason"]):
+        return {**values, "reason": None}
     return values if values["prices_valid"] else {**values, "reason": optional_text(values["reason"])}
 
 

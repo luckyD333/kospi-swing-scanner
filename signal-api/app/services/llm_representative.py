@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from ..models.llm_judgment import StoredLlmJudgment
 from ..models.muse import KST
 from ..public_prices import optional_text
+from ..public_text import forbidden
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.dates import next_pre_open
@@ -202,7 +203,7 @@ def detail_view(row: StoredLlmJudgment | None, values: TickerValues | None, now:
         "status": _final_status(row, values, now),
         "confidence": _confidence(values, own),
         "price_confidence": _win_prob(parse_price_judgment, row.judgment.price) if same_prices else None,
-        "reason": reason,
+        "reason": None if forbidden(reason) else reason,
         "prices": prices,
         "judged_at": _iso(values.judged_at),
         "expires_at": _iso(values.expires_at),
