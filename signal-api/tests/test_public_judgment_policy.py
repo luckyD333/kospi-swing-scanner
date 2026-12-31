@@ -53,7 +53,7 @@ def test_nested_muse_copy() -> None:
     original = deepcopy(raw)
     out = public_muse(raw)
     pick, = out["picks"]
-    assert (pick["stage"], pick["core_matches"], pick["entry"], pick["price"]) == (None, ["돌파."], None, 71000)
+    assert (pick["stage"], pick["core_matches"], pick["entry"], pick["price"]) == (None, ["돌파."], 71200, 71000)
     assert out["discussion"] == []
     assert pick["votes_detail"]["masters"] == [{"name": "", "reason": None}]
     assert raw == original

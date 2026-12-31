@@ -184,7 +184,7 @@
 
 요약·상세·판정 대상 조회에서 감지한 조기 만료 시각을 해당 판정 이력에 저장한다. 시세가 돌아오거나 문서가 목록에서 빠져도 새 판정을 받기 전까지 만료가 유지된다. 요약의 `expires_at`은 전송된 값이고, 상세의 `expires_at`은 실제 적용되는 기한이다.
 
-홈, 후보, AI 추천, 스크리너가 이 응답으로 AI 매매 신뢰도, 상태, 진입가를 표시한다. 응답에 사유가 없으므로 제외와 `skip` 사유는 종목 상세에서만 보여 준다.
+홈, 후보, AI 추천, 스크리너가 이 응답으로 신뢰도와 상태를 표시한다. 진입가는 신호 대기와 스크리너 표에서 쓴다. 응답에 사유가 없으므로 제외와 `skip` 사유는 종목 상세에서만 보여 준다.
 
 ## GET /api/llm-judgments/{ticker}
 
@@ -237,12 +237,12 @@ cd signal-api
 
 ## 다른 공개 API의 가격
 
-수식으로 계산한 진입·손절·목표 가격은 공개하지 않는다. 아래 응답은 저장 파일의 복사본에서 가격을 `null`로 바꾸고 가격이 든 문장을 뺀다. 저장 파일, 주문, 원장은 원래 값을 유지한다.
+홈 카드가 세 출처를 같은 항목으로 표시하므로 아래 응답은 저장된 진입가, 손절가, 1차 목표가를 그대로 준다.
 
-- `/api/signals`, `/api/signals/{ticker}`
-- `/api/judge-screen`
-- `/api/muse-results`
-- `/api/plan-performance`, `/api/plan-judgments`
-- `/api/performance`
+- `/api/signals`, `/api/signals/{ticker}`: `trade_plan.entry`, `stop`, `target_1`. `target_2`, `max_chase`, `derived`는 `null`이다
+- `/api/muse-results`: `picks[].entry`, `stop`, `target`
+- `/api/judge-screen`: `stocks[].plan.entry`, `stop`, `target`
+
+`/api/plan-performance`와 `/api/performance`는 거래와 주문의 가격을 `null`로 바꾼다. `/api/muse-results`와 `/api/plan-judgments`는 가격이 든 문장을 뺀다. 저장 파일, 주문, 원장은 원래 값을 유지한다.
 
 `GET /api/plan-candidates`는 계획 판정의 입력이라 가격을 그대로 주며, `X-Muse-Token`이 있어야 조회할 수 있다.

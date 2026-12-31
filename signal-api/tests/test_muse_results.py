@@ -27,9 +27,9 @@ _VOTE_COUNTS = {"expert1_votes", "expert2_votes", "judges24"}
 
 
 def _published(pick: dict[str, Any]) -> dict[str, Any]:
-    """계획 가격과 투표 수는 저장만 하고 공개하지 않는다."""
+    """투표 수는 저장만 하고 공개하지 않는다."""
     kept = {key: value for key, value in pick.items() if key not in _VOTE_COUNTS}
-    return {**kept, "votes_detail": None, "group_conclusions": None, "entry": None, "stop": None, "target": None}
+    return {**kept, "votes_detail": None, "group_conclusions": None}
 
 
 def _pick(rank: int = 1, **overrides: Any) -> dict[str, Any]:

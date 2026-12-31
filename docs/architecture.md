@@ -14,7 +14,7 @@
       ▼
 [판정 engine] 조건식 50·조건식 조합·점수·단계, LLM 판정 검증, 재판정 필요 여부
       │  core.judge(순수), core.llm_judgment, core.llm_delta, 진입점 core.engine
-      ├──────────────► [web API] 공개 GET, 공개 가공(수식 가격·보유·투표 수 제거)
+      ├──────────────► [web API] 공개 GET, 공개 가공(가격 문장·원장 가격·보유·투표 수 제거)
       │                     └─► signal-web (홈·후보·스크리너·AI 추천·시황·성과·상세)
       └──────────────► [외부 API] 인증 GET으로 종목 제공, 인증 POST로 추가 정보 수신
                             └─► 외부 서비스(뮤즈·피클 등) LLM 분석·판정
@@ -60,7 +60,7 @@
 - 공개 금지 정보(보유·평단·잔고·투표 수)는 수신 단계에서 거부한다.
 
 ### 5. web API
-토큰 없는 공개 GET. 라우터 모음 `signal-api/app/api/web.py`. 공개 가공 규칙(`public_prices.py`)으로 수식 가격과 금지 문장을 제거한 응답만 나간다.
+토큰 없는 공개 GET. 라우터 모음 `signal-api/app/api/web.py`. 공개 가공 규칙(`public_prices.py`)으로 투표 수, 원장의 가격, 금지 문장을 제거한 응답만 나간다. 신호, AI 추천, 스크리너의 진입·손절·1차 목표 가격은 화면이 쓰므로 그대로 준다.
 
 | 엔드포인트 | 화면 |
 |---|---|
@@ -69,7 +69,7 @@
 | GET /api/muse-results | AI 추천 |
 | GET /api/muse-market, /api/market | 시황 |
 | GET /api/performance, /api/plan-performance | 성과 |
-| GET /api/llm-judgments/summary, /{ticker} | AI 매매 신뢰도·계획 표시 |
+| GET /api/llm-judgments/summary, /{ticker} | 신뢰도·AI 매매 계획 표시 |
 | GET /api/plan-judgments | 계획 판정 표시 |
 | GET /api/health | 상태 확인 |
 

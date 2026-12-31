@@ -68,7 +68,7 @@ it('확정 0건 안내와 표 머리글, 조합명, 남은 조건을 표시한�
   const html = renderToStaticMarkup(<HomeCandidates data={select([stock('가', { score: 75 })])} />);
   expect(html).toContain('아래에서 신호에 근접한 종목을 확인하세요.');
   expect([...html.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map(m => m[1]))
-    .toEqual(['종목', '현재가', '등락률', 'AI 매매 신뢰도', '점수', '단계', '판정', '남은 조건', '핵심조합']);
+    .toEqual(['종목', '현재가', '등락률', '신뢰도', '점수', '단계', '판정', '남은 조건', '핵심조합']);
   for (const text of ['75', '매집', '분할매수', '저점 급락 반전', '거래량 1.5배↑']) expect(html).toContain(text);
 });
 

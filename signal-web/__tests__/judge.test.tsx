@@ -14,6 +14,7 @@ const generated_at = '2026-12-28T15:40:00+09:00';
 const now = Date.parse(generated_at);
 const pick: MusePick = {
   rank: 1, code: '005930', name: '삼성전자', price: 100000, pct_change: 1.2,
+  entry: 99000, stop: 95000, target: 108000,
   score: 82.5, stage: '매수', core_matches: ['추세+수급'], filter_passed: true,
   win_prob: 57.1, expert1_votes: 5, expert2_votes: { short: 3, mid: 0, long: null },
   judges24: { buy: 15, neutral: 5, sell: 2, hold: 2 },
@@ -68,8 +69,8 @@ describe('추천 표시 헬퍼', () => {
 describe('AI 추천', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('순위대로 근거, 필터, 투표를 표시하고 응답에 섞인 수식 가격은 표시하지 않는다', () => {
-    const second = { ...pick, entry: 99000, stop: 95000, target: 108000,name: '두번째', code: '000660', rank: 2, pct_change: -1, filter_passed: false };
+  it('순위대로 근거, 필터, 투표, 매매 가격을 표시한다', () => {
+    const second = { ...pick, name: '두번째', code: '000660', rank: 2, pct_change: -1, filter_passed: false };
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, latest: { ...latest, picks: [second, pick] },
     }} />);
@@ -78,9 +79,8 @@ describe('AI 추천', () => {
     for (const text of [
       '삼성전자', '코스피 강보합', '거래량을 동반한 돌파', '단기 과열', '추세+수급',
       '50% 필터 통과', '50% 필터 미통과', '57.1%',
-      '100,000원', 'var(--gain)', 'var(--loss)',
+      '100,000원', '99,000원', '95,000원', '108,000원', 'var(--gain)', 'var(--loss)',
     ]) expect(html).toContain(text);
-    expect(html).not.toMatch(/99,000원|95,000원|108,000원/);
     expect(html).not.toContain('오래된 추천');
     expect(html).not.toContain('지난 추천');
   });
@@ -266,15 +266,15 @@ describe('AI 추천', () => {
   it('AI 판정을 의견보다 먼저 보여 주고 의견은 펼친 채로 둔다', () => {
     const html = renderVotes({ group_conclusions: { expert: '추세 확인', masters: '관망' } });
     const article = html.match(/<article[\s\S]*?<\/article>/)![0];
-    expect(article.indexOf('AI 매매 신뢰도')).toBeGreaterThan(-1);
-    expect(article.indexOf('AI 매매 신뢰도')).toBeLessThan(article.indexOf('거장 결론'));
+    expect(article.indexOf('신뢰도')).toBeGreaterThan(-1);
+    expect(article.indexOf('신뢰도')).toBeLessThan(article.indexOf('거장 결론'));
     expect(article).toContain('전문가 결론');
     expect(article).not.toContain('<details');
   });
 
-  it('현재가 바로 다음에 AI 신뢰도와 진입가를 표시하고 그 뒤에 선정 이유를 둔다', () => {
+  it('현재가 바로 다음에 진입가, 손절가, 목표가와 신뢰도를 표시하고 그 뒤에 선정 이유를 둔다', () => {
     const text = renderVotes({}).match(/<article[\s\S]*?<\/article>/)![0].replace(/<[^>]+>/g, ' ');
-    expect(text).toMatch(/\+[\d.]+%\s+AI 매매 신뢰도[\s\S]*AI 진입가[\s\S]*선정 이유/);
+    expect(text).toMatch(/\+[\d.]+%\s+진입가\s+99,000원\s+손절가\s+95,000원\s+목표가\s+108,000원\s+신뢰도[\s\S]*선정 이유/);
   });
 
   it('선정 이유와 반대 근거를 같은 이름표와 글자 모양으로 표시한다', () => {
@@ -411,13 +411,13 @@ describe('AI 추천', () => {
   it('nullable 필드가 모두 null이어도 종목과 결측값을 표시한다', () => {
     const sparse: MusePick = {
       rank: 1, code: pick.code, name: pick.name, reason: '', counter: '', core_matches: [],
-      price: null, pct_change: null, score: null, stage: null, filter_passed: null,
+      price: null, pct_change: null, entry: null, stop: null, target: null, score: null, stage: null, filter_passed: null,
       win_prob: null, expert1_votes: null, expert2_votes: null, judges24: null,
     };
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, latest: { ...latest, picks: [sparse] },
     }} />);
-    for (const text of ['삼성전자', '점수 — · 단계 —', '추정 승률 —', 'AI 판정 확인 불가']) {
+    for (const text of ['삼성전자', '점수 — · 단계 —', '추정 승률 —', '판정 확인 불가']) {
       expect(html).toContain(text);
     }
     expect(html).not.toMatch(/null|undefined|NaN|50% 필터/);

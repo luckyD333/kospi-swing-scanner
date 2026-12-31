@@ -30,6 +30,9 @@ export interface MusePick {
   counter: string;
   price: number | null;
   pct_change: number | null;
+  entry: number | null;
+  stop: number | null;
+  target: number | null;
   score: number | null;
   stage: string | null;
   core_matches: string[];
@@ -60,6 +63,6 @@ export interface MuseResultsResponse {
 export interface MusePreview {
   latest: {
     generated_at: string;
-    picks: Pick<MusePick, 'code' | 'name' | 'price' | 'pct_change' | 'score' | 'stage' | 'rank'>[];
+    picks: Pick<MusePick, 'code' | 'name' | 'price' | 'pct_change' | 'entry' | 'stop' | 'target' | 'score' | 'stage' | 'rank'>[];
   } | null;
 }
