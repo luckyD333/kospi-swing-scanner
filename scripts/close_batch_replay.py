@@ -107,10 +107,15 @@ def _install_yfinance() -> None:
         original = yfinance.Ticker.history
 
         def record(self, **options):
-            frame = original(self, **options)
-            if frame.empty:  # 제품은 조회 실패를 넘기므로 여기서 녹화를 실패로 끝낸다
-                raise _reject(history_key(self.ticker, options))
-            _save(history_key(self.ticker, options), {
+            key = history_key(self.ticker, options)
+            # 제품은 조회 실패를 넘기므로 여기서 녹화를 실패로 끝낸다
+            try:
+                frame = original(self, **options)
+            except Exception as exc:
+                raise _reject(key) from exc
+            if frame.empty:
+                raise _reject(key)
+            _save(key, {
                 "columns": {name: frame[name].tolist() for name in frame.columns},
                 "index": [stamp.isoformat() for stamp in frame.index],
                 "timezone": str(frame.index.tz),

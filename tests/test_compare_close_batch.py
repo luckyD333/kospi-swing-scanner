@@ -8,10 +8,13 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+import pandas as pd
 import pytest
+import yfinance
 
 from core import paper_trading, plan_ledger
 from core.plan_ledger import DayBar, TickerBars
+from scripts import close_batch_replay as replay
 from scripts import compare_close_batch as tool
 
 DAY = "2026-12-30"
@@ -86,6 +89,28 @@ def test_uncommitted_change_is_reported(repo, recording, capsys):
     assert _compare(repo) == 1
     out = capsys.readouterr().out
     assert "data/signals.json signals[005930 삼성전자].plan.entry: 71000 → 71100" in out
+
+
+@pytest.mark.parametrize("error", [None, TimeoutError()])
+def test_vix_recording_logs_failed_history(tmp_path, monkeypatch, error):
+    class FakeTicker:
+        ticker = "^VIX"
+
+        def history(self, **options):
+            if error:
+                raise error
+            return pd.DataFrame()
+
+    log = tmp_path / "unrecorded.txt"
+    monkeypatch.setenv("COMPARE_UNRECORDED", str(log))
+    monkeypatch.setattr(replay, "RECORDING_MODE", True)
+    monkeypatch.setattr(replay, "RECORDING", str(tmp_path))
+    monkeypatch.setattr(yfinance, "Ticker", FakeTicker)
+    replay._install_yfinance()
+
+    with pytest.raises(replay.UnrecordedRequest):
+        FakeTicker().history(period="5d")
+    assert log.read_text().splitlines() == ['yfinance ^VIX history {"period": "5d"}']
 
 
 def test_unrecorded_request_fails_even_if_product_swallows_it(repo, recording, capsys):
