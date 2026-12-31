@@ -54,6 +54,7 @@ from .muse_results import (
 from .plan_judgments import _error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from core.dates import _xkrx_calendar
 from core.engine.llm_delta import comparable_state
 from core.engine.llm_judgment import validate_judgment
 from core.llm_state import ensure_raw_state, latest_observations
@@ -209,8 +210,8 @@ def _public(row: StoredLlmJudgment, now: datetime) -> dict[str, Any]:
         "win_prob": result.win_prob,
         "action": result.action,
         "excludeCode": result.excludeCode,
-        "reason": reason,
-        "state_summary": state_summary,
+        "reason": None if forbidden(reason) else reason,
+        "state_summary": None if forbidden(state_summary) else state_summary,
         "judged_at": judgment.judged_at,
     }
 
@@ -256,8 +257,11 @@ def _payload_error(payload: LlmJudgmentPayload) -> str | None:
         return "state_summary_required"
     if _lacks_reason(payload):
         return "reason_required"
-    if datetime.fromisoformat(payload.judged_at) > datetime.now(KST) + timedelta(minutes=5):
+    judged_at = datetime.fromisoformat(payload.judged_at)
+    if judged_at > datetime.now(KST) + timedelta(minutes=5):
         return "judged_at_in_future"
+    if judged_at.date() < _xkrx_calendar().first_session.date():
+        return "invalid_judgment"
     return None
 
 
@@ -294,6 +298,9 @@ def _store(payload: LlmJudgmentPayload, accepted: set[tuple[str, str]] | None = 
                 history = retained(history, datetime.now(KST).date(), keep_ids)
             # 새로 대표가 된 판정만 최종 값이 된다. 다시 받은 판정은 여기 오지 않아 그 뒤의 수정을 되돌리지 않는다.
             values = judgment_values(row) if representative(history) is row else None
+            # SQLite INTEGER는 부호 있는 64비트 정수다.
+            if values and any(price is not None and price >= 2**63 for price in values.prices):
+                return 422, {"error": "invalid_judgment"}
             save_history(
                 payload.code, history, values and (lambda conn: apply_judgment(conn, payload.code, values)),
             )

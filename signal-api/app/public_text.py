@@ -57,7 +57,11 @@ _VOTES = re.compile(
 
 def forbidden(value: object) -> bool:
     if isinstance(value, str):
-        text = re.sub(r"[\s\u200b]+", "", unicodedata.normalize("NFKC", value))
+        text = unicodedata.normalize("NFKC", value)
+        # 공백을 지우면 'target2 12000'과 'target212000'을 구별할 수 없다.
+        if re.search(r"(?i:target_?2)[\s\u200b]+\d", text):
+            return True
+        text = re.sub(r"[\s\u200b]+", "", text)
         return bool(_PRIVATE.search(_MARKET.sub(" ", text)) or _VOTES.search(text))
     if isinstance(value, dict):
         return any(forbidden(v) for v in value.values())

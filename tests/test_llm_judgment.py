@@ -272,6 +272,8 @@ def test_documented_payload_is_stored_and_published(call_api: Callable[..., http
 
 
 @pytest.mark.parametrize(("text", "status"), [
+    ("target20", 201),
+    ("TARGET_2 12000", 422),
     ("현재 100주 갖고 있어", 422),
     ("1,000주를 가지고 있다", 422),
     ("24인 중 15인이 매수 의견", 422),
@@ -778,3 +780,36 @@ def test_expiry_hides_public_prices_but_preserves_the_received_result(
     assert (main["status"], main["prices"]) == ("expired", None)
     assert expired == {**row, "prices": None, "reason": "수급이 개선됐다."}
     assert path.read_bytes() == saved
+
+
+def test_old_public_history_hides_forbidden_text(
+    call_api: Callable[..., httpx.Response], clock: Callable[[str], None], tmp_path: Path,
+) -> None:
+    _batch(call_api, _strategy())
+    path = tmp_path / "llm_judgments" / f"{CODE}.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["history"][0]["judgment"].update(reason="2차 목표가 12000원", state_summary="target2 12000")
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    row, = call_api("GET", f"{API_URL}/{CODE}").json()["judgments"]
+    assert row["prices"]["entry"] == 10000
+    assert row["reason"] is row["state_summary"] is None
+
+
+@pytest.mark.parametrize("changes", [
+    {"price": {**APPROVED_PRICE, "targetPrice": 10**19}},
+    {"judged_at": "2000-01-01T09:00:00+09:00", "expires_at": "2000-01-02T09:00:00+09:00"},
+])
+def test_out_of_range_judgment_rejects_only_that_item(
+    call_api: Callable[..., httpx.Response], clock: Callable[[str], None], changes: dict,
+) -> None:
+    bad = _universe("000020", **changes)
+    response = call_api("POST", f"{API_URL}/batch", {"judgments": [bad, _universe()]})
+    body = response.json()
+    assert (response.status_code, body["status"], body["failed_count"], body["stored_count"]) == (200, "partial", 1, 1)
+    rejected, stored = body["results"]
+    assert rejected == {
+        "index": 0, "id": bad["id"], "code": bad["code"], "status": "rejected", "error": "invalid_judgment",
+    }
+    assert stored["status"] == "stored"
+    assert call_api("GET", f"{API_URL}/000020").json()["status"] == "empty"
+    assert _summary(call_api)["entry"] == 10000
