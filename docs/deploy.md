@@ -191,6 +191,18 @@ sudo systemctl start signal-api
 sudo systemctl status signal-api   # Active: active (running) 확인
 ```
 
+### 외부 서비스 등록
+
+signal-api 배포 후 저장소 루트에서 API 실행 계정으로 `python scripts/register_external_service.py <이름>`을 실행한다. DB가 없을 때 root로 먼저 실행하면 API 계정이 DB에 쓰지 못할 수 있다. systemd와 같은 `SIGBORA_DB_PATH`를 지정한다. 이 변수를 쓰지 않으면 `SIGNAL_API_DATA_DIR`을 같은 폴더로 맞춘다.
+
+```bash
+cd /opt/apps/kospi-scanner
+TOKEN=$(sudo -u www-data env SIGBORA_DB_PATH="$PWD/data/sigbora.sqlite3" \
+    .venv/bin/python scripts/register_external_service.py example-reader)
+```
+
+표준 오류에서 DB 경로를 확인하고 한 번만 발급한 토큰을 비밀 저장소에 보관한다. 같은 이름을 다시 등록하면 기존 토큰이 즉시 만료되고 읽기·쓰기 권한이 모두 활성화된다. [외부 서비스 API](./external-service-api.md)에서 헤더와 호출 예시를 확인한다.
+
 ### signal-web (Next.js)
 
 ```bash

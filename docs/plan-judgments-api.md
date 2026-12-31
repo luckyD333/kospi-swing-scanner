@@ -8,7 +8,7 @@
 | `POST` | `/api/plan-judgments` | `X-Muse-Token` | 판정 저장 |
 | `GET` | `/api/plan-judgments` | 없음 | 저장된 판정 조회 |
 
-토큰은 [muse-results](./muse-results-api.md#서버-설정)와 같은 `MUSE_INGEST_TOKEN`이다. 후보에는 공개하지 않는 계획 가격이 들어 있으므로 조회에도 토큰이 필요하다. **Muse cron은 후보를 조회할 때도 `X-Muse-Token` 헤더를 보내야 한다.** 헤더가 없으면 401을 받아 그날 판정을 만들 수 없다.
+공용 토큰(`MUSE_INGEST_TOKEN`)이나 [서비스 토큰](./external-service-api.md)을 `X-Muse-Token` 또는 `Authorization: Bearer`로 보낸다. 서비스 토큰은 조회에 읽기 권한, 전송에 쓰기 권한이 필요하다. 후보에는 공개하지 않는 계획 가격이 들어 있으므로 조회에도 토큰이 필요하다. **Muse cron은 후보를 조회할 때도 인증 헤더를 보내야 한다.** 헤더가 없으면 401을 받아 그날 판정을 만들 수 없다.
 
 ```
 data/judge_history/YYYY-MM-DD.json ─→ GET /api/plan-candidates ─→ Muse 판정

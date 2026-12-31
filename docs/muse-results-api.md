@@ -4,8 +4,10 @@ Muse 앱이 고른 최종 추천 종목(원칙 10개)을 받아 저장하고 조
 
 | 메서드 | 경로 | 인증 | 용도 |
 |---|---|---|---|
-| `POST` | `/api/muse-results` | `X-Muse-Token` | 추천 리스트 저장 |
+| `POST` | `/api/muse-results` | 쓰기 토큰 | 추천 리스트 저장 |
 | `GET` | `/api/muse-results` | 없음 | 최신 리스트만 반환 |
+
+공용 토큰(`MUSE_INGEST_TOKEN`)이나 [서비스 토큰](./external-service-api.md)을 `X-Muse-Token` 또는 `Authorization: Bearer`로 보낸다. 서비스 토큰에는 쓰기 권한이 필요하다. 서비스 토큰을 써도 서버에는 공용 토큰을 설정해야 한다.
 
 POST는 서버 간 호출 전용이다. CORS는 GET만 허용하므로 브라우저에서는 호출할 수 없다.
 
@@ -193,6 +195,10 @@ curl -X POST https://sigbora.com/api/muse-results \
 
 서버는 `SIGNAL_API_DATA_DIR`의 DB에 저장된 판정 문서의 주식 코드(stocks와 failed)로 검증한다. 판본과 관계없이 `generated_at` 당일 또는 직전 XKRX 거래일 판정을 허용한다. 평일 KST 08:45~15:45 매시 45분 AI 추천을 수신하며 홈·AI 추천 화면은 2분마다 재조회한다. 15:45 마감 확정본은 수신 시점의 최신 스크리너 목록으로 검증한다. ETF 등 목록 밖 코드는 422, 판정 문서 누락·날짜 불일치는 503이다. 마감본은 16:10 마감 배치 전에 도착해야 한다. 정산은 당일 목록으로 다시 확인하므로 당일 목록에서 빠진 종목은 주문하지 않는다.
 
+새로 저장한 추천이 최신본이면 종목별 최종 값에 `filter_passed`, `win_prob`, `score` 중 값이 있는 항목을 반영한다. 세 가격은 원 단위로 반올림한 뒤 1~10억 원 범위이고 손절가 < 진입가 < 목표가 순서일 때만 함께 반영한다. 중복 전송은 최종 값을 바꾸지 않는다.
+
+기존 값이 없거나 만료됐으면 새로 구성한다. 이때 통과 여부를 생략하면 통과로 본다. 새로 구성하거나 세 가격을 교체하면 근거를 비우고 추천 생성일 다음 거래일 08:10 KST에 만료한다. 그 외에는 기존 기한을 유지한다.
+
 ## GET /api/muse-results
 
 ```bash
@@ -205,7 +211,9 @@ curl https://sigbora.com/api/muse-results
 | `latest` | 생성 시각이 가장 최근인 리스트 전체(`received_at` 포함). 없으면 `null` |
 | `history` | 항상 빈 배열. 지난 추천은 제공하지 않으며 하위호환을 위해 필드만 유지한다 |
 
-`picks[]`의 `entry`, `stop`, `target`은 항상 `null`이고, 진입·손절·목표 가격이 든 문장은 빠진다. 투표 수 집계인 `expert1_votes`, `expert2_votes`, `judges24`는 필드 자체가 없다. 저장 파일에는 받은 값이 그대로 남는다.
+`picks[]`의 `entry`, `stop`, `target`은 종목별 최종 값이 통과했고 만료되지 않았으며 세 가격이 모두 있을 때만 최종 가격을 준다. 그 외에는 `null`이다. 진입·손절·목표 가격이 든 문장은 빠진다.
+
+만료 전에는 `win_prob`에 최종 신뢰도를 넣는다. 신뢰도를 비웠으면 `null`이다. 최종 값이 없거나 만료됐으면 추천의 승률을 준다. `score`와 `filter_passed`는 추천 원본을 유지한다. 투표 수 집계인 `expert1_votes`, `expert2_votes`, `judges24`는 필드 자체가 없다. 저장 파일에는 받은 값이 그대로 남는다.
 
 저장된 리스트가 없으면 `200 {"status":"empty","latest":null,"history":[]}`. 503을 포함한 모든 GET 응답에 `Cache-Control: no-cache`가 붙는다.
 
@@ -241,6 +249,7 @@ curl https://sigbora.com/api/muse-results
 | 상태 | 본문 | 원인과 조치 |
 |---|---|---|
 | 401 | `{"error":"unauthorized"}` | 헤더 없음 또는 토큰 불일치 |
+| 403 | `{"error":"scope_forbidden"}` | 서비스에 쓰기 권한 없음 |
 | 413 | `{"error":"payload_too_large"}` | 본문이 256KB 초과 |
 | 422 | `{"error":"generated_at_in_future"}` | 생성 시각이 서버보다 5분 넘게 미래 |
 | 422 | `{"detail":[...]}` | JSON 오류 또는 스키마 위반(길이·개수 상한 포함). `detail[].loc`에서 위치 확인 |
