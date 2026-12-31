@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import fcntl
-import hmac
 import logging
 import os
 import sys
@@ -24,6 +23,7 @@ from core.store import Store  # noqa: E402
 from core.store.files import write_json_atomic  # noqa: E402
 from ..public_prices import public_muse
 from ..public_text import forbidden
+from ..services.external_auth import shared_token, token_error
 
 logger = logging.getLogger(__name__)
 _MAX_BODY_BYTES = 256 * 1024
@@ -36,15 +36,9 @@ class MuseResultsMalformedError(Exception):
 
 
 def _auth_error(request: Request) -> JSONResponse | None:
-    token = os.getenv("MUSE_INGEST_TOKEN", "").strip()
-    if not token:
+    if not shared_token():
         return JSONResponse(status_code=503, content={"error": "muse_ingest_not_configured"})
-    # 비ASCII str 은 compare_digest 가 TypeError 를 내므로 bytes 로 비교한다.
-    # Starlette 은 헤더를 latin-1 로 디코딩하므로 같은 방식으로 원래 bytes 를 복원한다.
-    supplied = request.headers.get("X-Muse-Token", "").encode("latin-1")
-    if not hmac.compare_digest(supplied, token.encode("utf-8")):
-        return JSONResponse(status_code=401, content={"error": "unauthorized"})
-    return None
+    return token_error(request, "read" if request.method == "GET" else "write")
 
 
 async def _read_limited_body(request: Request, limit: int) -> bytes | None:

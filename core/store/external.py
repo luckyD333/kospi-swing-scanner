@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import paths
-from .database import StoreError, connect, transaction
+from .database import StoreError, connect, connect_existing, transaction
 
 KINDS = ("trade_plan", "price", "recommendation", "news", "market_commentary")
 SCOPES = ("read", "write")
@@ -94,6 +94,29 @@ class ExternalStore:
             conn.close()
         return self.get_service(service_id), token  # type: ignore[return-value]
 
+    def register_service(self, name: str) -> str:
+        """이름으로 등록하고 새 토큰 원문을 돌려준다. 이미 있으면 토큰을 바꾸고 다시 활성화한다."""
+        token = secrets.token_urlsafe(32)
+        now = _now()
+        conn = self._connect()
+        try:
+            with transaction(conn):
+                conn.execute(
+                    "INSERT INTO external_services (service_id, name, scopes_json,"
+                    " allowed_kinds_json, active, token_hash, token_issued_at, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)"
+                    " ON CONFLICT(name) DO UPDATE SET scopes_json = excluded.scopes_json, active = 1,"
+                    " token_hash = excluded.token_hash, token_issued_at = excluded.token_issued_at,"
+                    " updated_at = excluded.updated_at",
+                    ("svc_" + secrets.token_hex(6), name, json.dumps(SCOPES), json.dumps(KINDS),
+                     token_hash(token), now, now, now),
+                )
+        except sqlite3.Error as exc:
+            raise ExternalStoreError(f"서비스 등록 실패: {exc}") from exc
+        finally:
+            conn.close()
+        return token
+
     def list_services(self) -> list[dict[str, Any]]:
         if not self.db_path.exists():
             return []
@@ -122,12 +145,17 @@ class ExternalStore:
         """Bearer 토큰 원문으로 서비스를 찾는다. 비활성·폐기 토큰은 None."""
         if not token or not self.db_path.exists():
             return None
-        conn = self._connect()
+        # 인증은 요청마다 하므로 스키마를 쓰지 않는 연결로 읽는다. 배치가 쓰는 중에도 기다리지 않는다.
+        conn = connect_existing(self.db_path)
         try:
             row = conn.execute(
                 "SELECT * FROM external_services WHERE token_hash = ? AND active = 1",
                 (token_hash(token),),
             ).fetchone()
+        except sqlite3.OperationalError as exc:
+            if "no such table" in str(exc):  # 등록한 서비스가 아직 없는 DB
+                return None
+            raise
         finally:
             conn.close()
         return self._service(row) if row else None

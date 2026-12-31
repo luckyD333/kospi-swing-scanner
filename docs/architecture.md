@@ -141,11 +141,14 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 - 서비스: 등록 때 1회 발급하는 서비스별 Bearer 토큰. 해시만 SQLite
   (`external_services`)에 저장하고, 교체하면 이전 토큰은 즉시 무효,
   폐기하면 인증이 거부된다. 서비스별 `scopes`(read/write)와
-  `allowed_kinds`(추가 정보 종류)를 검사한다. 이 토큰이 통하는 곳은
-  `/api/external/*`뿐이다.
+  `allowed_kinds`(추가 정보 종류)를 검사한다. 이 토큰은
+  `/api/external/*`와 아래 기존 전용 API에 통하고 관리자 주소에는 통하지
+  않는다. 서버에서 `python scripts/register_external_service.py <이름>`으로도
+  등록하며, 같은 이름을 다시 등록하면 토큰을 새로 발급한다.
 - 기존 전용 API(판정 대상·원시 상태·계획 후보 조회와 LLM 판정·AI 추천·
-  시황·계획 판정 수신)는 서비스 토큰이 아니라 `X-Muse-Token` 공유 토큰
-  인증을 그대로 쓴다. 이 경로에서는 호출한 서비스가 구분되지 않는다.
+  시황·계획 판정 수신)는 공유 토큰(`MUSE_INGEST_TOKEN`)과 서비스 토큰을
+  모두 받는다. 헤더는 `X-Muse-Token`과 `Authorization: Bearer` 둘 다 된다.
+  공유 토큰을 설정하지 않은 서버는 어떤 토큰이어도 503이다.
 
 | 방향 | 엔드포인트 | 내용 |
 |---|---|---|
@@ -234,5 +237,5 @@ information은 공개용 변환을 거친다).
 - `signal-api`가 `sys.path`로 core를 import한다(signal-api/app 16파일,
   scripts도 27파일이 같은 방식). 패키지 경계 정리는 후속.
 - 전략 추가 시 정책 맵 여러 곳을 함께 고쳐야 한다.
-- 기존 전용 외부 API는 공유 토큰 1개라 서비스 구분이 없다. 서비스별
-  토큰은 `/api/external/*`에만 적용된다.
+- 기존 전용 외부 API는 공유 토큰과 서비스 토큰을 모두 받지만 어느
+  서비스가 보냈는지는 기록하지 않는다.
