@@ -19,7 +19,7 @@ const picks = Array.from({ length: 11 }, (_, i) => ({
 
 function mockData(failure = '', empty = false) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    const key = url.split('/').pop();
+    const key = new URL(url).pathname.split('/').pop();
     if (failure === key) throw new Error('조회 실패');
     if (key === 'signals') return Response.json({
       signals: [{ ticker: 'Ab1', name: '신호주식', signalComponents: [],strategyId: 'R1', strategyLabel: '전략', timeframe: '1d' }],
@@ -29,74 +29,90 @@ function mockData(failure = '', empty = false) {
     if (failure === 'unrun') return Response.json({ status: 'empty', generated_at: null, stocks: [] });
     return Response.json({ ...example, stocks: [
       stock('미달', 69.9), stock('미산정', null),
-      ...empty ? [] : [{ ...stock('aB1', 70), name: '종목1' }, { ...stock('고득점', 91), exclusions: failure === 'excluded' ? ['거래량'] : [] }],
+      ...empty ? [] : [{ ...stock('aB1', 70), name: '종목1' }, stock('기준점', 70), { ...stock('고득점', 91), exclusions: failure === 'excluded' ? ['거래량'] : [] }],
     ] });
   }));
 }
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+const cardsOf = (html: string) => html.split('<footer')[0].split('class="ticker-card"').slice(1);
+const sourcesOf = (card: string) => ['전략 신호', 'AI 추천', '스크리너'].filter(s => card.includes(`>${s}</span>`));
+const disabledSources = (html: string) => ['전략 신호', 'AI 추천', '스크리너']
+  .filter(s => new RegExp(`<option[^>]* disabled=""[^>]*>${s}<`).test(html));
+
 it('홈에 순위순 추천 10개와 70점 이상만 점수순으로 표시하고 출처를 교차 표시한다', async () => {
   mockData('excluded');
-  const page = await Page();
-  const html = renderToStaticMarkup(page.props.children);
-  const [ai, screen] = html.split('aria-label="스크리너 점수 70점 이상"');
-  expect(ai).toContain('href="/judge"');
-  expect(ai).toContain('1위 추천종목1');
-  expect(ai.indexOf('1위 추천종목1')).toBeLessThan(ai.indexOf('10위 추천종목10'));
-  expect(ai).not.toContain('추천종목11');
-  expect(ai).toContain('거래량 증가');
-  expect(ai).toContain('12,000원');
-  expect(ai).toContain('+2.00%');
-  const aiRows = ai.match(/<li>.*?<\/li>/g)!;
-  expect(aiRows).toHaveLength(10);
-  expect(aiRows[0]).toMatch(/1위 추천종목1<.*>전략 신호<.*>70점\+</);
-  expect(aiRows.slice(1).join('')).not.toMatch(/전략 신호|70점\+/);
-  expect(screen).toContain('href="/screen"');
-  expect(screen).toMatch(/고득점 · 91점.*종목1 · 70점/);
-  expect(screen).not.toMatch(/미달|미산정/);
-  const rows = screen.match(/<li>.*?<\/li>/g)!;
-  expect(rows).toHaveLength(2);
-  expect(rows[0]).toContain('제외 사유 있음');
-  expect(rows[0]).not.toMatch(/전략 신호|AI 추천/);
-  expect(rows[1]).toMatch(/종목1 · 70점.*>전략 신호<.*>AI 추천</);
-  expect(rows[1]).not.toContain('제외 사유 있음');
-  expect(html.match(/>전략 신호<\/span>/g)).toHaveLength(2);
-  expect(html).not.toMatch(/전체 신호 현황|단계별 관찰 후보/);
+  const html = renderToStaticMarkup(await Page());
+  const cards = cardsOf(html);
+  expect(cards).toHaveLength(12);
+  // 세 출처가 모두 고른 종목은 카드 하나로 합치고 출처를 모두 표시한다.
+  expect(cards[0]).toContain('>신호주식<');
+  expect(cards.map(sourcesOf)).toEqual([
+    ['전략 신호', 'AI 추천', '스크리너'], ...Array(9).fill(['AI 추천']), ['스크리너'], ['스크리너'],
+  ]);
+  cards.slice(1, 10).forEach((card, i) => {
+    expect(card).toContain(`>추천종목${i + 2}<`);
+    expect(card).toContain(`>추천 순위 ${i + 2}위<`);
+    expect(card).toContain('>12,000<');
+    expect(card).toContain('+2.00%');
+  });
+  expect(cards[10]).toMatch(/>고득점<.*>91\.0</);
+  expect(cards[11]).toMatch(/>기준점<.*>70\.0</);
+  expect(cards.map(card => card.includes('제외 사유 있음'))).toEqual(cards.map((_, i) => i === 10));
+  expect(html).not.toMatch(/추천종목11|미달|미산정/);
+  expect(html).toContain('href="/judge"');
+  expect(html).toContain('href="/screen"');
+  expect(html).not.toMatch(/전체 확정|단계별 관찰 후보/);
 });
 
-it('상단 지표, 필터, 신호 카드 순서를 유지하고 그 아래에 새 섹션을 표시하며 후보 단계는 없다', async () => {
+it('상단 지표, 필터, 신호, AI 추천, 스크리너 카드 순서를 유지하고 후보 단계는 없다', async () => {
   mockData();
   const html = renderToStaticMarkup(await Page());
-  const order = ['class="topnav"', '>추천순<', 'class="ticker-card"', '<h2>AI 추천</h2>', '<h2>스크리너 점수 70점 이상</h2>', '<footer']
+  const order = ['class="topnav"', '>추천순<', 'class="ticker-card"', '>신호주식<', '>추천종목2<', '>고득점<', '<footer']
     .map(text => html.indexOf(text));
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((a, b) => a - b));
-  // 필터와 카드 사이에는 제목을 넣지 않는다.
-  expect(html.slice(order[1], order[2])).not.toContain('<h2');
-  expect(html).not.toMatch(/전체 신호 현황|단계별 관찰 후보|신호 임박|준비 후보|일반 관심 종목|핵심조합 충족/);
+  // 한 그리드로 합쳤으므로 필터 아래에 출처별 제목을 넣지 않는다.
+  expect(html.slice(order[1], order[6])).not.toContain('<h2');
+  expect(html).not.toMatch(/전체 확정|단계별 관찰 후보|신호 임박|준비 후보|일반 관심 종목|핵심조합 충족/);
 });
 
 it.each(['signals', 'stale'])('전략 신호 오류나 지연에도 다른 목록을 표시한다 (%s)', async failure => {
   mockData(failure);
   const html = renderToStaticMarkup(await Page());
   expect(html).toContain(failure === 'signals' ? '전략 신호를 불러오지 못했습니다' : '데이터 갱신 중');
-  expect(html).toContain('추천종목1');
-  expect(html).toContain('고득점');
+  expect(html).toContain('>추천종목1<');
+  expect(html).toContain('>고득점<');
+  expect(html).not.toContain('신호주식');
   expect(html).not.toContain('>전략 신호</span>');
 });
 
 it('AI 조회 실패 시에도 스크리너를 표시한다', async () => {
   mockData('muse-results');
-  const html = renderToStaticMarkup((await Page()).props.children);
+  const html = renderToStaticMarkup(await Page());
   expect(html).toContain('AI 추천을 불러오지 못했습니다');
-  expect(html).toContain('고득점');
+  expect(html).not.toContain('스크리너를 불러오지 못했습니다');
+  expect(cardsOf(html).map(sourcesOf)).toEqual([['전략 신호', '스크리너'], ['스크리너'], ['스크리너']]);
+  expect(html).toContain('>고득점<');
 });
 
 it('빈 추천과 점수 미달을 조회 실패와 구분한다', async () => {
   mockData('', true);
-  const html = renderToStaticMarkup((await Page()).props.children);
-  expect(html).toContain('AI 추천 종목 없음');
-  expect(html).toContain('70점 이상 종목 없음');
+  const empty = renderToStaticMarkup(await Page());
+  expect(empty).not.toContain('불러오지 못했습니다');
+  expect(empty).not.toContain('미달');
+  expect(cardsOf(empty).map(sourcesOf)).toEqual([['전략 신호']]);
+  // 결과가 없는 출처는 필터에서 고를 수 없다.
+  expect(disabledSources(empty)).toEqual(['AI 추천', '스크리너']);
+
+  mockData('muse-results', true);
+  const museFailed = renderToStaticMarkup(await Page());
+  expect(museFailed).toContain('AI 추천을 불러오지 못했습니다');
+  expect(museFailed).not.toContain('스크리너를 불러오지 못했습니다');
+  mockData('judge-screen', true);
+  const screenFailed = renderToStaticMarkup(await Page());
+  expect(screenFailed).toContain('스크리너를 불러오지 못했습니다');
+  expect(screenFailed).not.toContain('AI 추천을 불러오지 못했습니다');
 });
 
 it('후보 메뉴를 활성화하고 요약과 확정 종목을 제외한 목록을 표시한다', async () => {
@@ -118,16 +134,22 @@ it.each(['signals', 'judge-screen', 'stale'])('후보 조회 실패 또는 스�
 
 it('판정 배치 미실행을 점수 미달과 구분한다', async () => {
   mockData('unrun');
-  const html = renderToStaticMarkup((await Page()).props.children);
-  expect(html).toContain('아직 배치가 실행되지 않았습니다');
-  expect(html).not.toContain('70점 이상 종목 없음');
+  const unrun = renderToStaticMarkup(await Page());
+  expect(unrun).toContain('스크리너 · 아직 배치가 실행되지 않았습니다');
+  expect(unrun).not.toContain('불러오지 못했습니다');
+  mockData('', true);
+  expect(renderToStaticMarkup(await Page())).not.toContain('아직 배치가 실행되지 않았습니다');
 });
 
-it('각 목록에 기준 시각과 오래됨 경고를 표시한다', async () => {
+it('오래된 목록마다 기준 시각과 오래됨 경고를 표시하고 최신이면 표시하지 않는다', async () => {
   mockData();
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-06T17:00:00+09:00'));
-  const html = renderToStaticMarkup((await Page()).props.children);
-  const [ai, screen] = html.split('</section>');
-  expect(ai).toMatch(/14:30:00 KST.*오래된 데이터/);
-  expect(screen).toMatch(/16:45:00 KST.*오래된 데이터/);
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-06T17:00:00+09:00'));
+  const html = renderToStaticMarkup(await Page());
+  const alerts = html.match(/<div role="alert".*?<\/div>/)![0].match(/<p>.*?<\/p>/g)!;
+  expect(alerts).toHaveLength(2);
+  expect(alerts[0]).toMatch(/AI 추천 · 오래된 데이터 · 마지막 갱신 .*28.* 14:30 KST/);
+  expect(alerts[1]).toMatch(/스크리너 · 오래된 데이터 · 마지막 갱신 .*28.* 16:45 KST/);
+
+  now.mockReturnValue(Date.parse('2026-12-28T17:00:00+09:00'));
+  expect(renderToStaticMarkup(await Page())).not.toMatch(/오래된 데이터|role="alert"/);
 });
