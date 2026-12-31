@@ -1,7 +1,8 @@
 """판정 결과(judge_screen) 읽기. 핵심 조합 전략의 신호원이자 전략 1·6·7 스캔 유니버스의 기준이다.
 
 scripts/build_judge.py 가 SQLite와 호환 파일(data/judge_screen.json)에 함께 쓴다.
-읽기는 core.store 계약을 거친다. 스키마: docs/judge-screen-api.md
+읽기는 core.store 계약을 거친다. API 조회는 DB 에서만 읽는다(api=True).
+스키마: docs/judge-screen-api.md
 """
 from __future__ import annotations
 
@@ -27,11 +28,15 @@ def resolve_judge_screen_path(path: Path | str | None = None) -> Path:
 
 def load_judge_screen(
     path: Path | str | None = None, *, target_date: str | None = None, allow_previous: bool = False,
+    api: bool = False,
 ) -> dict[str, Any] | None:
-    """판정 결과. 파일이 없거나 손상이면 경고를 남기고 None (예외를 던지지 않는다)."""
+    """판정 결과. 파일이 없거나 손상이면 경고를 남기고 None (예외를 던지지 않는다).
+
+    ``api=True`` 면 DB 에서만 읽는다. 배치는 DB 장애에도 호환 파일로 계속한다.
+    """
     resolved = resolve_judge_screen_path(path)
     try:
-        payload = Store(resolved.parent, batch=True).read("judge_screen", compat_path=resolved)
+        payload = Store(resolved.parent, batch=not api, api=api).read("judge_screen", compat_path=resolved)
     except StoreNotFoundError:
         logger.warning("판정 결과 파일 없음: %s (scripts/build_judge.py 실행 필요)", resolved)
         return None

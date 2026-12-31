@@ -38,7 +38,7 @@ class _ScreenFile(BaseModel):
 # 배치가 교체하면 즉시 새 응답을 만든다. 캐시 키는 store 버전(파일·DB 변경 감지)이다.
 @lru_cache(maxsize=1)
 def _snapshot(data_dir: Path, version: tuple[int, ...]) -> tuple[bytes, str]:
-    body = Store(data_dir).read("judge_screen")
+    body = Store(data_dir, api=True).read("judge_screen")
     _ScreenFile.model_validate(body)
     # ETag 도 공개본으로 계산해야 가격이 든 예전 응답이 304 로 계속 쓰이지 않는다
     payload = JSONResponse(content={**public_screen(body), "status": "ok"}).body
@@ -71,7 +71,7 @@ def get_judge_screen(
         )
     data_dir = Path(os.getenv("SIGNAL_API_DATA_DIR", "data"))
     try:
-        version = Store(data_dir).version("judge_screen")
+        version = Store(data_dir, api=True).version("judge_screen")
         if version is None:
             raise StoreNotFoundError("judge_screen 없음")
         payload, tag = _snapshot(data_dir, version)

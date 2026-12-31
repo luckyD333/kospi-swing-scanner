@@ -193,7 +193,7 @@ def _stock_codes(payload: MuseResultsPayload) -> set[str] | None:
 
     path = _screen_path()
     try:
-        screen = Store(path.parent).read("judge_screen", compat_path=path)
+        screen = Store(path.parent, api=True).read("judge_screen", compat_path=path)
         raw = screen["generated_at"]
         stamp = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
         if stamp.tzinfo is None:

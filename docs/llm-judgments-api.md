@@ -23,7 +23,7 @@
 
 | 환경변수 | 기본값 | 설명 |
 |---|---|---|
-| `SIGNAL_API_DATA_DIR` | `data` | `judge_screen.json` 등이 있는 디렉터리 |
+| `SIGNAL_API_DATA_DIR` | `data` | `sigbora.sqlite3`와 호환 JSON이 있는 디렉터리 |
 | `SIGNAL_API_CACHE_ROOT` | `SIGNAL_API_DATA_DIR` 옆의 `.cache` | 일봉과 1분봉 캐시. signal-api 실행 계정에 읽기 권한이 필요하다 |
 
 ## GET /api/llm-judgments/targets
@@ -64,7 +64,7 @@
 
 `input_hash`는 종목 코드, 최근 확정 봉 60개, 수급, 지지·저항, 52주 고저의 SHA-256이다. 조회 시각, 진행 중인 봉, 현재가, 순위, 거래대금은 넣지 않는다. 지수나 환율 같은 시장 공통 자료도 빠지므로 시장만 움직였을 때 전 종목이 대상이 되지 않는다.
 
-`judge_screen.json`이 없거나 손상됐으면 503 `{"error":"stock_universe_unavailable"}`이다. 일부 종목만 주지 않는다. 인증 오류는 아래 표와 같다.
+판정 문서가 DB에 없거나 손상됐으면 503 `{"error":"stock_universe_unavailable"}`이다. 일부 종목만 주지 않는다. 인증 오류는 아래 표와 같다.
 
 ## POST /api/llm-judgments
 

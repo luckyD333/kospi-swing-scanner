@@ -22,7 +22,7 @@ KOSPI/KOSDAQ 일봉 기반 1~7일 보유 단기 스윙 매수 후보 자동 스�
 - `strategies/` — 전략 plug-in (Strategy Protocol). 전략 1·6·7 × 다중 TF + fallback 변형(r1/r2) + 핵심 조합 4종(R1·R5·R3·R4)
 - `output/` — 포맷터 (table/json/csv/markdown/**signals_ui**) + signals_builder + snapshot_builder + holding_recommender
 - `backtest_engine/` — Strategy D v2 백테스트 엔진 (core/detectors/strategy/engine/screener)
-- `signal-api/` — FastAPI 서비스 (`/api/signals`, `/api/signals/{ticker}`). signals.json + market_snapshot.json 조인(`services/join.py`)
+- `signal-api/` — FastAPI 서비스 (`/api/signals`, `/api/signals/{ticker}`). 신호와 시장 스냅샷 문서를 `data/sigbora.sqlite3` 에서 읽어 조인(`services/join.py`)
 - `signal-web/` — Next.js 카탈로그/디테일 UI (`TopNav`, `DetailClient`, RR/점수/ATR/RSI 표시)
 - `scripts/` — collect.py (수집 + ETF + 매크로), backtest_run.py, wf_validate_*.py (WF 검증, wf_validate_s6.py 포함), wf_common.py (WF 공용 로더·S6/S7 팩토리), wf_strategy_compare.py (전략 1·6·7 OOS 비교), aggregate_holding_recommendations.py (상황별 holding 집계). 뒤 두 스크립트는 `--lookback-buffer-days` 로 과거 데이터 버퍼를 조절한다 — 기본 150 은 S6 기준이고 S7 은 320 이상 필요(부족하면 그 전략이 집계에서 조용히 빠짐)
 - `tests/` — 통합 테스트 (네이버 mock, CLI E2E, decision/market_axes/breadth/regret)
@@ -101,8 +101,9 @@ ETF 는 판정 목록과 별도로 더한다: `collect.py` 가 커버드콜·ETN
 *비핵심 문서는 필요 시에만 읽으세요.*
 
 ## Data Flow (SSOT)
-운영 데이터는 **`data/signals.json`**(전략 결과) + **`data/market_snapshot.json`**(시장 raw) 2-파일.
-signal-api 가 응답 시점에 `services/join.py`로 두 파일을 조인 — fundamentals/flow/external_links 는 latest snapshot 으로 override (live_quote/trade_plan 은 cli.py 동시점 freeze 유지).
+운영 데이터는 **`data/sigbora.sqlite3`** 의 신호(전략 결과)·시장 스냅샷(시장 raw) 문서 2종이고, 같은 내용을 `data/signals.json`·`data/market_snapshot.json` 호환 파일에도 함께 쓴다(다음 배치의 입력과 되돌리기용).
+signal-api 가 응답 시점에 `services/join.py`로 두 문서를 조인 — fundamentals/flow/external_links 는 latest snapshot 으로 override (live_quote/trade_plan 은 cli.py 동시점 freeze 유지).
+signal-api 와 `core/llm_state.py` 는 신호·시장 스냅샷·판정 세 문서를 `Store(api=True)` 로 DB 에서만 읽는다. 호환 JSON 이 남아 있어도 읽지 않으므로 DB 가 없거나 비면 그 JSON 이 없을 때와 같은 응답을 준다. 자세한 규칙 → `docs/architecture.md` 의 "저장 (store)".
 weights.yml(가중치)는 `--interview` 실행 또는 git 배포로 생성. `strategy_weights_by_regime` (3-label BULL/NEUTRAL/BEAR 매트릭스)로 regime-aware ensemble을 적용한다. 구형 `fng_modifier`는 설정 호환용이며 runtime에는 적용하지 않는다. `.cache/regime_analysis.json`(시장 국면)은 `collect.py` 실행 시 HMM 분석으로 자동 생성.
 `data/holding_recommendations.json`(상황별 최적 holding 추천)은 `scripts/aggregate_holding_recommendations.py` 로 WF 백테스트 결과를 marginal table 로 집계해 생성. signals_builder 가 응답 시점에 DecisionMeta.recommended_holding_bars/holding_confidence/holding_status 채움.
 

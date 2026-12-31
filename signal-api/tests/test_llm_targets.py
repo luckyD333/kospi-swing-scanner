@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 import requests
 
+from .conftest import store_delete, store_write
 from .llm_helpers import CODE, NOW, TOKEN, get, judgment, post_batch, set_now
 
 SAVED = "2026-12-28T16:20:00+09:00"
@@ -19,7 +20,16 @@ OTHER = "000020"
 BUILT = "2026-12-28T16:30:00+09:00"
 
 
+# API 가 DB 에서만 읽는 문서는 배치와 같은 저장 함수로 넣는다.
+_STORE_KINDS = {"judge_screen.json": "judge_screen", "market_snapshot.json": "market_snapshot",
+                "signals.json": "signals"}
+
+
 def _write(path: Path, body: Any) -> None:
+    kind = _STORE_KINDS.get(path.name)
+    if kind is not None:
+        store_write(path.parent, kind, body)
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
 
@@ -249,7 +259,7 @@ async def test_unreadable_sources_are_reported(root: Path) -> None:
 
 
 async def test_missing_universe_is_an_error(root: Path) -> None:
-    (root / "data/judge_screen.json").unlink()
+    store_delete(root / "data", "judge_screen")
     response = await get("llm-judgments/targets", TOKEN)
     assert (response.status_code, response.json()) == (503, {"error": "stock_universe_unavailable"})
 

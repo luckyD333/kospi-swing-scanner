@@ -36,6 +36,16 @@ def connect(path: str | Path) -> sqlite3.Connection:
     return conn
 
 
+def connect_existing(path: str | Path) -> sqlite3.Connection:
+    """이미 있는 DB를 조회용으로 연다. 스키마를 만들지 않아 빈 DB가 그대로 남는다.
+
+    조회 전용 연결(``mode=ro``)은 WAL DB의 ``-shm`` 을 못 만들면 실패하므로 쓰지 않는다.
+    """
+    conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_MS / 1000)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
 @contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     """BEGIN IMMEDIATE 트랜잭션. 예외면 rollback 한다."""

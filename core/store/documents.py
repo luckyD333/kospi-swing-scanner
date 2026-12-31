@@ -9,7 +9,7 @@
 다음 쓰기나 이관(scripts/migrate_store.py import)이 한다.
 읽기(sqlite 모드): DB 기준. 호환 파일이 DB 기록 당시와 다르면(외부에서 바뀐
 파일) 그 파일 값을 돌려준다(읽기는 파일을 만들거나 바꾸지 않는다).
-파일이 없으면 DB에서 읽는다.
+파일이 없으면 DB에서 읽는다. API의 신호·판정·시장 스냅샷은 DB에서만 읽는다.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import paths
-from .database import StoreError, connect, transaction
+from .database import StoreError, connect, connect_existing, transaction
 from .files import dumps_json, file_version, read_json_file, write_text_atomic
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,9 @@ _LIST_PATTERNS: dict[str, tuple[str, str, str, str]] = {
 }
 
 _SNAPSHOT_KINDS = {"judge_screen", "judge_history", "signals", "signals_archive", "market_snapshot"}
+
+# API(Store(api=True))가 DB 에서만 읽는 종류. 나머지 종류는 기존 읽기 규칙 그대로다.
+_API_DB_ONLY_KINDS = frozenset({"signals", "market_snapshot", "judge_screen"})
 
 
 def compat_relpath(kind: str, key: str = "current") -> Path:
@@ -132,7 +135,11 @@ def _history_rows(payload: Any) -> list[Any]:
 
 
 class Store:
-    """데이터 디렉터리 1개에 묶인 저장소. DB 경로는 paths.db_path 규칙을 따른다."""
+    """데이터 디렉터리 1개에 묶인 저장소. DB 경로는 paths.db_path 규칙을 따른다.
+
+    ``batch=True``: DB 장애에도 배치가 멈추지 않도록 조회·기록 실패를 기록하고 파일을 쓴다.
+    ``api=True``: 신호·시장 스냅샷·판정을 DB 에서만 읽고, 스키마를 만들지 않는다(sqlite 모드 한정).
+    """
 
     def __init__(
         self,
@@ -141,11 +148,17 @@ class Store:
         db_path: str | Path | None = None,
         mode: str | None = None,
         batch: bool = False,
+        api: bool = False,
     ) -> None:
         self.data_dir = paths.data_dir(data_dir)
         self.db_path = paths.db_path(db_path, base_dir=self.data_dir)
         self.mode = paths.store_mode(mode)
         self.batch = batch
+        self.api = api and self.mode == "sqlite"
+
+    def _db_only(self, kind: str) -> bool:
+        """API 가 DB 만 보는 종류. 호환 파일이 남아 있어도 읽지 않는다."""
+        return self.api and kind in _API_DB_ONLY_KINDS
 
     # -- 경로 -------------------------------------------------------------
     def compat_path(self, kind: str, key: str = "current", override: str | Path | None = None) -> Path:
@@ -160,11 +173,16 @@ class Store:
         if self.mode == "file" or not self.db_path.exists():
             return None
         try:
-            with closing(self._connect()) as conn:
+            with closing(connect_existing(self.db_path) if self.api else self._connect()) as conn:
                 return conn.execute(
                     "SELECT * FROM documents WHERE kind = ? AND doc_key = ?", (kind, key),
                 ).fetchone()
         except (OSError, sqlite3.Error) as exc:
+            if self.api:
+                # 빈 DB 에는 documents 테이블이 없다. 자료가 아직 없는 것과 같게 본다.
+                if isinstance(exc, sqlite3.OperationalError) and "no such table" in str(exc):
+                    return None
+                raise StoreMalformedError(f"SQLite 조회 실패: {kind}/{key} ({exc})") from exc
             if not self.batch:
                 raise StoreError(f"SQLite 조회 실패: {kind}/{key} ({exc})") from exc
             logger.error("SQLite 조회 실패, 배치에서 파일 사용: %s/%s (%s)", kind, key, exc)
@@ -331,6 +349,10 @@ class Store:
         if self.mode == "file":
             return self._read_file(kind, key, compat)
         row = self._db_row(kind, key)
+        if self._db_only(kind):
+            if row is None:
+                raise StoreNotFoundError(f"{kind}/{key} 없음")
+            return self._row_payload(row, kind, key)
         version = file_version(compat)
         if self.mode == "dual":
             if version is not None:
@@ -356,7 +378,7 @@ class Store:
 
     def exists(self, kind: str, key: str = "current", *, compat_path: str | Path | None = None) -> bool:
         compat = self.compat_path(kind, key, compat_path)
-        if compat.exists():
+        if not self._db_only(kind) and compat.exists():
             return True
         return self._db_row(kind, key) is not None
 
@@ -365,14 +387,16 @@ class Store:
     ) -> tuple[int, ...] | None:
         """캐시 키용 버전. 파일·DB 어느 쪽이 바뀌어도 달라지고, 둘 다 없으면 None."""
         compat = self.compat_path(kind, key, compat_path)
-        file_v = file_version(compat)
         row = self._db_row(kind, key)
-        if file_v is None and row is None:
-            return None
         db_v: tuple[int, ...] = (0, 0)
         if row is not None:
             stamp = datetime.fromisoformat(row["updated_at"]).timestamp()
             db_v = (int(stamp * 1_000_000_000), len(row["payload_json"]))
+        if self._db_only(kind):
+            return None if row is None else db_v
+        file_v = file_version(compat)
+        if file_v is None and row is None:
+            return None
         return (*db_v, *(file_v or (0, 0, 0, 0)))
 
     def list_keys(self, kind: str) -> list[str]:

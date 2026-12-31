@@ -86,7 +86,7 @@ class State(Record):
 
 def quotes(root: Path, last: str) -> dict:
     try:
-        snapshot = Store(root).read("market_snapshot")
+        snapshot = Store(root, api=True).read("market_snapshot")
         # 생성 시각 누락·파싱 실패는 종가 유지. offset 없는 시각은 KST로 해석한다.
         stamp = datetime.fromisoformat(snapshot["generated_at"])
         day = (stamp.astimezone(KST) if stamp.tzinfo else stamp).date()

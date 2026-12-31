@@ -9,8 +9,8 @@
 쿼리 파라미터는 없다. 필터링과 정렬은 클라이언트가 한다.
 
 ```
-scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge-screen
-  (네이버 수집 + 판정)        (원자적으로 교체)          (계획 가격을 빼고 반환)
+scripts/build_judge.py ──→ data/sigbora.sqlite3 의 판정 문서 ──→ GET /api/judge-screen
+  (네이버 수집 + 판정)        (호환 파일 judge_screen.json 도 함께)   (계획 가격을 빼고 반환)
 ```
 
 ## 응답 상태
@@ -252,7 +252,7 @@ python scripts/build_judge.py --data-dir data --cache-root .cache
 
 | 인자 | 기본값 | 설명 |
 |---|---|---|
-| `--data-dir` | `data` | `judge_screen.json`과 `judge_cache/`를 둘 디렉터리. signal-api의 `SIGNAL_API_DATA_DIR`과 같아야 한다 |
+| `--data-dir` | `data` | `sigbora.sqlite3`·`judge_screen.json`과 `judge_cache/`를 둘 디렉터리. signal-api의 `SIGNAL_API_DATA_DIR`과 같아야 한다 |
 | `--cache-root` | `.cache` | Job A가 만든 parquet 캐시 위치 |
 | `--max-seconds` | `600` | 네이버 수집 전체 제한 시간(초). 넘으면 새 요청을 보내지 않는다 |
 | `--save-history` | 꺼짐 | 마감 배치 전용. 거래일 15:30 이후면 `judge_history/YYYY-MM-DD.json`에도 저장한다. [보존 정책](./plan-ledger.md#1-마감본-보존-정책) |

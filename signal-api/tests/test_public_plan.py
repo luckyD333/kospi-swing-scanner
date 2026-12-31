@@ -13,6 +13,7 @@ from app.services.signal_loader import SignalLoader
 
 from core.paper_trading import LABELS
 
+from .conftest import store_write
 from .llm_helpers import TOKEN, get
 
 DAY = "2026-06-01"
@@ -33,7 +34,15 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+# API 가 DB 에서만 읽는 문서는 배치와 같은 저장 함수로 넣는다.
+_STORE_KINDS = {"signals.json": "signals", "market_snapshot.json": "market_snapshot",
+                "judge_screen.json": "judge_screen"}
+
+
 def _save(root: Path, name: str, body: Any) -> Path:
+    kind = _STORE_KINDS.get(name)
+    if kind is not None:
+        return store_write(root, kind, body)
     path = root / name
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")

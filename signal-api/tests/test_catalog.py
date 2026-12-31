@@ -10,6 +10,8 @@ from app.main import app
 from app.services.catalog import build_catalog, filter_catalog
 from httpx import ASGITransport, AsyncClient
 
+from tests.conftest import store_write
+
 
 def _signal(code: str, name: str, *, rank: int, strength: float, price: float,
             decision: float | None = None, regret: float | None = None,
@@ -110,14 +112,13 @@ def test_sorting_signal_decision_opportunity_price() -> None:
 @pytest.fixture()
 def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    (tmp_path / "signals.json").write_text(json.dumps(SIGNALS, ensure_ascii=False))
+    store_write(tmp_path, "signals", SIGNALS)
     (tmp_path / "muse_results.json").write_text(json.dumps(
         {"history": [{**MUSE["latest"], "picks": [
             {**pick, "entry": 1, "stop": 1, "target": 1} for pick in MUSE["latest"]["picks"]
         ]}]}, ensure_ascii=False))
-    (tmp_path / "judge_screen.json").write_text(json.dumps(
-        {**SCREEN, "universe": {"count": 3}, "algorithms": [], "failed": []},
-        ensure_ascii=False))
+    store_write(tmp_path, "judge_screen",
+                {**SCREEN, "universe": {"count": 3}, "algorithms": [], "failed": []})
     return tmp_path
 
 

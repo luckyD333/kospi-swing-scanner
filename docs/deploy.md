@@ -59,17 +59,18 @@ signal-web은 signal-api를 통해 신호, 시장 데이터, 판정 결과와 �
 ```
 
 **의존 파일 정리** (운영 시 `data/`/`.cache/`/프로젝트 루트에 존재해야 함):
-- `data/signals.json` — Job B 산출물. 없으면 `/api/signals` 가 `503 signals_not_generated` 반환.
-- `data/market_snapshot.json` — Job A 산출물. 없으면 fundamentals/flow overlay skip(stale 데이터 노출).
+- `data/sigbora.sqlite3` — 배치가 만드는 저장소. signal-api 는 신호·시장 스냅샷·판정 세 문서를 여기서만 읽습니다. 없거나 비면 아래 세 호환 파일이 남아 있어도 그 파일이 없을 때와 같은 응답입니다. 조회는 이 파일을 만들지 않으므로 배치를 먼저 실행해야 합니다(`deploy/deploy.sh` 와 `deploy/close.sh` 가 그 순서입니다).
+- `data/signals.json` — Job B 산출물의 호환 파일. 신호 문서가 없으면 `/api/signals` 가 `503 signals_not_generated` 반환.
+- `data/market_snapshot.json` — Job A 산출물의 호환 파일. 시장 스냅샷 문서가 없으면 fundamentals/flow overlay skip(stale 데이터 노출).
 - `data/paper_trading.json` — 8계좌의 누적 상태. `/api/performance`로 조회하며 재배포 시 보존합니다.
-- `data/judge_screen.json` — Job H 산출물. 없으면 `/api/judge-screen` 이 `status: "empty"` 를 반환. 스키마는 [judge-screen-api.md](./judge-screen-api.md).
+- `data/judge_screen.json` — Job H 산출물의 호환 파일. 판정 문서가 없으면 `/api/judge-screen` 이 `status: "empty"` 를 반환. 스키마는 [judge-screen-api.md](./judge-screen-api.md).
 - `data/judge_cache/` — Job H 의 종목별 네이버 응답 캐시. 지워도 다음 실행에서 다시 받는다.
 - `weights.yml` (프로젝트 루트) — `--decide` 와 ranking.decision 채움. 없으면 FACTOR BREAKDOWN 미노출.
 - `.cache/regime_analysis.json` — `core.decision.market_regime.save_regime_analysis` 산출물. 없으면 TopNav 국면 뱃지 누락.
 - `data/holding_recommendations.json` — 상황별 최적 보유기간 표. git 미추적. Job F 가 만든다.
 - `.cache_wf/1D/*.parquet` — WF 검증 전용 장기 일봉. git 미추적. Job G 가 만든다.
 
-**SQLite 저장**: 판정·신호·스냅샷·수신·정산 문서는 `data/sigbora.sqlite3`와 기존 JSON 호환 파일에 함께 기록됩니다. signal-api는 `deploy/signal-api.service`의 `SIGBORA_DB_PATH`로 배치와 같은 DB를 봅니다. 최초 전환 시 배치·API 쓰기를 멈추고 백업한 뒤 아래를 실행하고, 대조가 깨끗할 때 서비스를 재시작합니다. 롤백은 `export` 후 `SIGBORA_STORE_MODE=file`로 되돌립니다. 기존 파일과 DB는 지우지 않습니다.
+**SQLite 저장**: 판정·신호·스냅샷·수신·정산 문서는 `data/sigbora.sqlite3`와 기존 JSON 호환 파일에 함께 기록됩니다. signal-api는 `deploy/signal-api.service`의 `SIGBORA_DB_PATH`로 배치와 같은 DB를 봅니다. WAL 때문에 조회에도 `-shm`·`-wal` 파일을 만들 수 있으므로 API 사용자(`www-data`)가 DB 파일과 그 디렉터리에 쓸 수 있어야 합니다. `deploy/deploy.sh` 가 `data/` 소유권을 맞춥니다. 최초 전환 시 배치·API 쓰기를 멈추고 백업한 뒤 아래를 실행하고, 대조가 깨끗할 때 서비스를 재시작합니다. 롤백은 `export` 후 `SIGBORA_STORE_MODE=file`로 되돌립니다. 기존 파일과 DB는 지우지 않습니다.
 
 ```bash
 .venv/bin/python scripts/migrate_store.py import --data-dir data
@@ -476,13 +477,13 @@ tail -f /opt/apps/logs/kospi-scanner/live.log              # Job C 실시간 현
 | cron 미실행 | 시간대 불일치 | `timedatectl set-timezone Asia/Seoul` 후 재설정 |
 | `permission denied` on log/ | 실행 계정이 로그 디렉토리 쓰기 불가 | `mkdir -p /opt/apps/logs/kospi-scanner && chmod -R o+rwX /opt/apps/logs/kospi-scanner` |
 | 계좌 정산일 지연 | 마감 체인 실패 또는 거래일 누락 | [당일 재실행 및 수동 복구](#v5-recovery) |
-| 디테일 페이지가 빈 데이터 / FACTOR BREAKDOWN 미노출 | 로컬에 signal-api 미실행 또는 `data/signals.json`에 decision 부재 | 9번 섹션의 로컬 dev 가이드대로 둘 다 띄우고, `cli.py --format signals_ui` 재실행 |
+| 디테일 페이지가 빈 데이터 / FACTOR BREAKDOWN 미노출 | 로컬에 signal-api 미실행 또는 신호 문서에 decision 부재 | 9번 섹션의 로컬 dev 가이드대로 둘 다 띄우고, `cli.py --format signals_ui` 재실행 |
 
 ---
 
 ## 10. 로컬 개발 모드
 
-VM 배포 없이 로컬에서 web + api를 동시에 띄워 테스트할 때 흐름이에요. 운영과 동일한 SSOT 모델을 따라요 (data/signals.json → signal-api → signal-web fetch).
+VM 배포 없이 로컬에서 web + api를 동시에 띄워 테스트할 때 흐름이에요. 운영과 동일한 SSOT 모델을 따라요 (data/sigbora.sqlite3의 신호 문서 → signal-api → signal-web fetch).
 
 ### 9-1. 사전 준비
 
@@ -498,9 +499,9 @@ python3.12 -m venv .venv
 cd signal-web && npm install && cd ..
 ```
 
-### 9-2. 데이터 생성 (signals.json)
+### 9-2. 데이터 생성 (신호 문서)
 
-signal-api는 `data/signals.json` 파일이 있어야 응답해요. 없으면 `503 signals_not_generated`를 반환해요.
+signal-api는 `data/sigbora.sqlite3`에 신호 문서가 있어야 응답해요. 없으면 `503 signals_not_generated`를 반환해요. 아래 배치가 DB와 `data/signals.json` 호환 파일을 함께 만들어요.
 
 ```bash
 # 판정 → 수집 → 신호 (로컬 확인용)
@@ -561,7 +562,7 @@ tmux attach -t kospi
 [수동/cron Job B] cli.py --format signals_ui  →  data/signals.json 갱신 (시그널)
 [수동/cron Job C] collect_live.py             →  data/market_snapshot.json 갱신 (현재가·시장지수)
         ↓
-[자동] uvicorn --reload는 코드만 reload (signals.json / market_snapshot.json은 매 요청마다 read)
+[자동] uvicorn --reload는 코드만 reload (신호·시장 스냅샷 문서는 매 요청마다 DB에서 read)
         ↓
 [자동] signal-web: 2분마다 router.refresh() → 서버 컴포넌트 재실행 → 최신 현재가 표시
 ```
@@ -572,7 +573,7 @@ cron 없이 수동으로 `collect_live.py`를 재실행하면 즉시 반영돼�
 
 | 증상 | 원인 | 해결 |
 |------|------|------|
-| `/api/signals` → 503 | data/signals.json 미존재 | 9-2 단계 실행 |
+| `/api/signals` → 503 | DB에 신호 문서 미존재 | 9-2 단계 실행 |
 | 디테일 페이지 빈 화면 | `NEXT_PUBLIC_API_URL` 미설정 → 기본값 `http://localhost:8000` 사용. signal-api 미실행 | 9-3 터미널 A 실행 + .env.local 확인 |
 | FACTOR BREAKDOWN 안 보임 | weights.yml 미로드 → ranking.decision: null | 프로젝트 루트에 weights.yml 존재 확인. cli.py 로그에 `weights.yml 로드 실패` 경고 있는지 점검 |
 | market_regime null | regime_analysis.json 미존재 (1m 캐시 부족 시 1h 누락 가능) | `.venv/bin/python -c "from core.decision.market_regime import save_regime_analysis; save_regime_analysis('.cache')"` 후 cli.py 재실행 |
