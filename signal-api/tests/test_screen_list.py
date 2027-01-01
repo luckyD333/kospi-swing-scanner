@@ -157,7 +157,10 @@ def test_list_view_reports_unreadable_summaries(screen: Path, monkeypatch: pytes
     def fail(codes: list[str]) -> dict[str, Any]:
         raise StoreError("조회 실패")
 
-    for broken in (fail, lambda codes: {}):
+    def crash(codes: list[str]) -> dict[str, Any]:
+        raise IndexError("거래일 계산 실패")
+
+    for broken in (fail, crash, lambda codes: {}):
         monkeypatch.setattr(web_data, "llm_summaries", broken)
         body = get("view=list")
         assert body["llm_available"] is False and len(body["stocks"]) == 240

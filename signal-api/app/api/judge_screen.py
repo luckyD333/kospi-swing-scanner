@@ -88,7 +88,8 @@ def get_judge_screen(
             if ai_pass is not None or sort == "ai" or view == "list":
                 try:
                     llm = web_data.llm_summaries([s["code"] for s in body["stocks"]])
-                except (OSError, ValueError):
+                # 요약 계산이 어떤 오류로 실패해도 목록은 보여 준다.
+                except Exception:
                     if view != "list":
                         raise
                     logger.exception("스크리너 목록의 LLM 요약 조회 실패")
