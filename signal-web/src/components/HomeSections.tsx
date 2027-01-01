@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SCREEN_MIN_SCORE } from '@/lib/home-grid';
 import { isBatchStale } from '@/lib/judge-screen';
 import { formatChange, formatPrice, formatKST, isStale, timestamp } from '@/lib/judge';
 import type { JudgeScreenResponse } from '@/types/judge-screen';
@@ -38,7 +39,7 @@ export default function HomeSections({ confirmed, muse, screen }: Props) {
       <>
         {signals.has(code) && <span className={styles.badge}>전략 신호</span>}
         {source === 'screen' && recommended.has(code) && <span className={styles.badge}>AI 추천</span>}
-        {source === 'muse' && highScores.has(code) && <span className={styles.badge}>70점+</span>}
+        {source === 'muse' && highScores.has(code) && <span className={styles.badge}>{SCREEN_MIN_SCORE}점+</span>}
       </>
     );
   }
@@ -79,9 +80,9 @@ export default function HomeSections({ confirmed, muse, screen }: Props) {
           </ul>
         )}
       </section>
-      <section className={styles.panel} aria-label="스크리너 점수 70점 이상">
+      <section className={styles.panel} aria-label={`스크리너 점수 ${SCREEN_MIN_SCORE}점 이상`}>
         <div className={styles.heading}>
-          <h2>스크리너 점수 70점 이상</h2>
+          <h2>스크리너 점수 {SCREEN_MIN_SCORE}점 이상</h2>
           <Link href="/screen">스크리너 보기 →</Link>
         </div>
         {screen?.status === 'ok' && (
@@ -90,7 +91,7 @@ export default function HomeSections({ confirmed, muse, screen }: Props) {
         {screen?.status === 'empty' ? (
           <p role="status">아직 배치가 실행되지 않았습니다</p>
         ) : !stocks.length ? (
-          <p role="status">{screen ? '70점 이상 종목 없음' : '스크리너를 불러오지 못했습니다'}</p>
+          <p role="status">{screen ? `${SCREEN_MIN_SCORE}점 이상 종목 없음` : '스크리너를 불러오지 못했습니다'}</p>
         ) : (
           <ul>
             {stocks.map(stock => (

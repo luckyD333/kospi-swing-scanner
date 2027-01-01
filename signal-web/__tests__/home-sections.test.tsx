@@ -28,8 +28,8 @@ function mockData(failure = '', empty = false) {
     if (key === 'muse-results') return Response.json({ latest: empty ? null : { generated_at: '2026-12-28T14:30:00+09:00', picks } });
     if (failure === 'unrun') return Response.json({ status: 'empty', generated_at: null, stocks: [] });
     return Response.json({ ...example, stocks: [
-      stock('미달', 69.9), stock('미산정', null),
-      ...empty ? [] : [{ ...stock('aB1', 70), name: '종목1' }, stock('기준점', 70), { ...stock('고득점', 91), exclusions: failure === 'excluded' ? ['거래량'] : [] }],
+      stock('미달', 59.9), stock('미산정', null),
+      ...empty ? [] : [{ ...stock('aB1', 60), name: '종목1' }, stock('기준점', 60), { ...stock('고득점', 91), exclusions: failure === 'excluded' ? ['거래량'] : [] }],
     ] });
   }));
 }
@@ -40,7 +40,7 @@ const sourcesOf = (card: string) => ['전략 신호', 'AI 추천', '스크리너
 const disabledSources = (html: string) => ['전략 신호', 'AI 추천', '스크리너']
   .filter(s => new RegExp(`<option[^>]* disabled=""[^>]*>${s}<`).test(html));
 
-it('홈에 순위순 추천 10개와 70점 이상만 점수순으로 표시하고 출처를 교차 표시한다', async () => {
+it('홈에 순위순 추천 10개와 60점 이상만 점수순으로 표시하고 출처를 교차 표시한다', async () => {
   mockData('excluded');
   const html = renderToStaticMarkup(await Page());
   const cards = cardsOf(html);
@@ -57,7 +57,7 @@ it('홈에 순위순 추천 10개와 70점 이상만 점수순으로 표시하�
     expect(card).toContain('+2.00%');
   });
   expect(cards[10]).toMatch(/>고득점<.*>점수<\/div><div[^>]*>91\.0</);
-  expect(cards[11]).toMatch(/>기준점<.*>점수<\/div><div[^>]*>70\.0</);
+  expect(cards[11]).toMatch(/>기준점<.*>점수<\/div><div[^>]*>60\.0</);
   expect(cards.map(card => card.includes('제외 사유 있음'))).toEqual(cards.map((_, i) => i === 10));
   expect(html).not.toMatch(/추천종목11|미달|미산정/);
   expect(html).toContain('href="/judge"');

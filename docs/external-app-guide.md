@@ -22,7 +22,7 @@
 
 | 할 일 | 주소 | 토큰 |
 |---|---|---|
-| 홈에 나오는 종목(전략 신호, AI 추천, 스크리너 70점 이상) 조회 | `GET /api/catalog`의 `items[].ticker` | 선택 |
+| 홈에 나오는 종목(전략 신호, AI 추천, 스크리너 60점 이상) 조회 | `GET /api/catalog`의 `items[].ticker` | 선택 |
 | 종목 목록과 최종 값 조회 | `GET /api/stocks`, `GET /api/stocks/{code}` | 선택 |
 | 신뢰도, 매매 계획 가격, 근거 수정 | `PATCH /api/stocks/{code}` | 필요 |
 | 종목 뉴스 전송과 조회 | `POST`, `GET /api/stocks/{code}/news` | 필요 |

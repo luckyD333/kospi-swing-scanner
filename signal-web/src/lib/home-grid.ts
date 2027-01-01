@@ -6,7 +6,7 @@ import { formatChange, formatKST } from './judge';
 import { summaryFor } from './llm-judgments';
 
 // 이 점수부터 스크리너가 선정한 종목으로 본다.
-export const SCREEN_MIN_SCORE = 70;
+export const SCREEN_MIN_SCORE = 60;
 
 export function homeMuse(data: MusePreview | null) {
   if (!data?.latest) return data ? { picks: [], generated_at: null } : null;

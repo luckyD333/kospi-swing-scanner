@@ -41,13 +41,13 @@ MUSE = {"latest": {"generated_at": "2026-12-31T15:30:00+09:00", "picks": [
      "score": 80, "stage": "관심", "rank": 2},
 ]}}
 SCREEN = {"generated_at": "2026-12-31T15:30:00+09:00", "status": "ok", "stocks": [
-    {"code": "000005", "name": "마", "price": 7000, "pct_change": 2.0, "score": 75,
+    {"code": "000005", "name": "마", "price": 7000, "pct_change": 2.0, "score": 60,
      "stage": 2, "stage_name": "준비", "verdict": "관심", "exclusions": [],
      "plan": {"trade_allowed": True}},
     {"code": "000006", "name": "바", "price": 9000, "pct_change": 0.5, "score": 95,
      "stage": 3, "stage_name": "진입", "verdict": "매수", "exclusions": ["과열"],
      "plan": {"trade_allowed": False}},
-    {"code": "000007", "name": "사", "price": 11000, "pct_change": 0.1, "score": 60,
+    {"code": "000007", "name": "사", "price": 11000, "pct_change": 0.1, "score": 59.9,
      "stage": 1, "stage_name": "관심", "verdict": "관망", "exclusions": [],
      "plan": {"trade_allowed": True}},
 ]}
@@ -66,7 +66,7 @@ def _codes(result: dict[str, Any]) -> list[str]:
 def test_join_merges_sources_and_hides_target_reached() -> None:
     catalog = _catalog()
     codes = [item["ticker"] for item in catalog["items"]]
-    # 전략(가·나·라) + AI(마) 병합, 목표 도달(다)·차단 스크리너(바)·70점 미만(사) 제외
+    # 전략(가·나·라) + AI(마) 병합, 목표 도달(다)·차단 스크리너(바)·60점 미만(사) 제외
     assert codes == ["000001", "000002", "000004", "000005"]
     merged = next(i for i in catalog["items"] if i["ticker"] == "000002")
     assert merged["sources"] == ["전략 신호", "AI 추천"]
@@ -77,7 +77,7 @@ def test_visibility_blocked_and_expired_filters() -> None:
     catalog = _catalog()
     assert _codes(filter_catalog(catalog, target_reached=True)) == ["000003"]
     assert _codes(filter_catalog(catalog, expired=True)) == ["000003"]
-    # 차단 종목은 홈에 없고, 제외 사유 있는 스크리너 종목도 70점 이상만 들어온다
+    # 차단 종목은 홈에 없고, 제외 사유 있는 스크리너 종목도 60점 이상만 들어온다
     assert filter_catalog(catalog, blocked=True)["items"] == []
 
 
