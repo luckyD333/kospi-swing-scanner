@@ -45,7 +45,7 @@ def _load_signal_tickers() -> list[str]:
 def _fetch_market_indices(today: str) -> dict[str, dict]:
     """KOSPI/KOSDAQ(index_quote) + 매크로(macro) + VIX 수집.
 
-    공급처 설정 오류(미등록·toss)는 삼키지 않고 명시적으로 실패한다.
+    공급처 설정 오류(미등록)는 삼키지 않고 명시적으로 실패한다.
     """
     from core.collector import create_sources_for_kinds
     from core.collector.yfinance import fetch_vix

@@ -2,8 +2,7 @@
 
 새 공급처는 ``register_source(name, factory)`` 로 등록한다. 특정 종류만
 지원하면 ``kinds=[...]`` 로 한정한다. 등록되지 않은 공급처를 설정하면
-조용히 기본값으로 넘어가지 않고 명시적으로 실패한다. toss 는 아직 구현이
-없어 등록 여부와 무관하게 명시 오류다.
+조용히 기본값으로 넘어가지 않고 명시적으로 실패한다.
 """
 from __future__ import annotations
 
@@ -52,11 +51,6 @@ def available_sources(kind: str | None = None) -> list[str]:
 
 
 def _resolve_factory(name: str, kind: str | None) -> Callable[..., Any]:
-    if name == "toss":
-        raise NotImplementedError(
-            "toss open api 수집 공급처는 아직 구현되지 않았다. "
-            f"(요청 종류: {kind or '전역'}) DATA_SOURCE 설정을 naver 등 등록된 공급처로 바꿀 것."
-        )
     factory = _FACTORIES.get((name, kind)) if kind is not None else None
     if factory is None:
         factory = _FACTORIES.get((name, None))
@@ -89,7 +83,8 @@ def create_source(
 ) -> Any:
     """종류(kind)에 쓸 공급처를 만든다.
 
-    이름 결정: 명시적 name → DATA_SOURCE_<KIND> → DATA_SOURCE → naver.
+    이름 결정: 명시적 name → DATA_SOURCE_<KIND> →
+    DATA_SOURCE(daily, minute, quote 만) → naver.
     kind 가 없으면 전역 설정으로 만든다(기존 호출 호환).
     """
     resolved = resolve_source_name(kind, explicit=name)

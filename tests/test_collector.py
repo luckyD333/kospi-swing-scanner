@@ -2,6 +2,7 @@
 import pytest
 
 from core.collector import (
+    registry,
     DATA_KINDS,
     JudgeCollector,
     available_sources,
@@ -17,6 +18,16 @@ EXPECTED_KINDS = (
     "universe", "ranking", "etf", "quote", "daily", "minute", "index_quote",
     "index_daily", "macro", "flow", "financials", "news", "disclosure",
 )
+# DATA_SOURCE 하나로 바뀌는 종류. 나머지는 계속 naver 다.
+GLOBAL_KINDS = {"daily", "minute", "quote"}
+
+
+@pytest.fixture(autouse=True)
+def _격리된_공급처_설정(monkeypatch):
+    """등록한 공급처와 환경변수를 다른 테스트에 남기지 않는다."""
+    monkeypatch.setattr("core.collector.registry._FACTORIES", dict(registry._FACTORIES))
+    for name in ("DATA_SOURCE", *map(env_var_for, DATA_KINDS)):
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_데이터_종류_13종():
@@ -30,7 +41,8 @@ def test_config_우선순위(kind):
     env = {"DATA_SOURCE": "global-src", env_var_for(kind): "kind-src"}
     assert resolve_source_name(kind, explicit="explicit-src", environ=env) == "explicit-src"
     assert resolve_source_name(kind, environ=env) == "kind-src"
-    assert resolve_source_name(kind, environ={"DATA_SOURCE": "global-src"}) == "global-src"
+    expected = "global-src" if kind in GLOBAL_KINDS else "naver"
+    assert resolve_source_name(kind, environ={"DATA_SOURCE": "global-src"}) == expected
     assert resolve_source_name(kind, environ={}) == "naver"
 
 
@@ -56,18 +68,30 @@ def test_미등록_공급처는_명시_오류(monkeypatch):
 
 
 @pytest.mark.parametrize("kind", EXPECTED_KINDS)
-def test_toss는_종류마다_명시_오류(kind, monkeypatch):
+def test_등록하지_않은_toss는_종류마다_알_수_없는_공급처_오류(kind, monkeypatch):
     monkeypatch.setenv(env_var_for(kind), "toss")
-    with pytest.raises(NotImplementedError, match="toss"):
+    with pytest.raises(ValueError, match="알 수 없는 수집 공급처: 'toss'"):
         create_source(kind=kind)
 
 
-def test_toss_전역_설정과_명시_지정도_오류(monkeypatch):
+def test_등록하지_않은_toss는_전역_설정과_명시_지정도_오류(monkeypatch):
     monkeypatch.setenv("DATA_SOURCE", "toss")
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(ValueError, match="toss"):
         create_source()
-    with pytest.raises(NotImplementedError):
+    for kind in GLOBAL_KINDS:
+        with pytest.raises(ValueError, match="toss"):
+            create_source(kind=kind)
+    with pytest.raises(ValueError, match="toss"):
         create_source("toss", kind="daily")
+
+
+def test_toss도_등록하면_쓸_수_있다(monkeypatch):
+    sentinel = object()
+    register_source("toss", lambda: sentinel)
+    monkeypatch.setenv("DATA_SOURCE", "toss")
+    assert create_source() is sentinel
+    sources = create_sources_for_kinds(DATA_KINDS)
+    assert {kind for kind, source in sources.items() if source is sentinel} == GLOBAL_KINDS
 
 
 def test_종류_한정_등록():
@@ -145,7 +169,7 @@ def test_judge_collector_종류별_위임():
 
 def test_create_judge_collector_설정_오류는_생성_시점(monkeypatch):
     monkeypatch.setenv("DATA_SOURCE_NEWS", "toss")
-    with pytest.raises(NotImplementedError, match="toss"):
+    with pytest.raises(ValueError, match="toss"):
         create_judge_collector(10)
     monkeypatch.setenv("DATA_SOURCE_NEWS", "없는공급처")
     with pytest.raises(ValueError, match="없는공급처"):
@@ -155,3 +179,24 @@ def test_create_judge_collector_설정_오류는_생성_시점(monkeypatch):
 def test_create_judge_collector_기본은_인스턴스_공유():
     client = create_judge_collector(10)
     assert len({id(s) for s in client.sources.values()}) == 1
+
+
+def test_create_judge_collector는_DATA_SOURCE를_보지_않는다(monkeypatch):
+    monkeypatch.setenv("DATA_SOURCE", "없는공급처")
+    client = create_judge_collector(10)
+    assert {kind: source.name for kind, source in client.sources.items()} == dict.fromkeys(
+        ("ranking", "quote", "daily", "index_daily",
+         "flow", "financials", "news", "disclosure"), "naver",
+    )
+
+
+def test_create_judge_collector는_종류별_설정과_명시적_이름을_따른다(monkeypatch):
+    by_env, by_name = _RecordingProvider("env"), _RecordingProvider("name")
+    register_source("env-src", lambda: by_env)
+    register_source("name-src", lambda: by_name)
+    monkeypatch.setenv("DATA_SOURCE_DAILY", "env-src")
+    monkeypatch.setenv("DATA_SOURCE_QUOTE", "env-src")
+    client = create_judge_collector(10, names={"quote": "name-src"})
+    assert client.fetch_chart("item", "005930", "20260101", "20261228") == "env"
+    assert client.fetch_basic("005930") == "name"
+    assert client.sources["index_daily"].name == "naver"

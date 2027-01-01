@@ -7,7 +7,7 @@
 ## 데이터 흐름
 
 ```text
-[수집 collector] 종류별 공급처 선택: DATA_SOURCE_<KIND> → DATA_SOURCE → naver
+[수집 collector] 종류별 공급처 선택: DATA_SOURCE_<KIND> → DATA_SOURCE(봉·현재가만) → naver
       │  전략 경로: 유니버스·일봉·1분봉 / 판정 경로: 순위·기본정보·일봉·수급·재무·뉴스·공시
       │  주봉·월봉과 1h/2h/4h는 수집하지 않고 일봉·1분봉 리샘플·집계로 만든다
       ▼
@@ -45,7 +45,13 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
   선택은 `core/collector/registry.py`·`config.py`. 종류는 universe, ranking,
   etf, quote, daily, minute, index_quote, index_daily, macro, flow,
   financials, news, disclosure 이고, 설정 우선순위는 명시적 주입 →
-  `DATA_SOURCE_<KIND>` → `DATA_SOURCE` → 기본 `naver`다.
+  `DATA_SOURCE_<KIND>` → `DATA_SOURCE` → 기본 `naver`다. `DATA_SOURCE`는
+  종목 봉과 현재가(daily, minute, quote)에만 적용하고 나머지 종류는 무시한다.
+  판정 입력 수집(`create_judge_collector()`)은 quote와 daily도 `DATA_SOURCE`를
+  보지 않는다. 판정은 전략용 일봉과 판정 일봉의 공급처 이름이 같을 때만 전략
+  수집이 저장한 일봉 캐시(`.cache/1D`)를 읽고, 다르면 판정 공급처에서 일봉을
+  받는다. 캐시 파일에는 공급처 구분이 없으므로 일봉이나 분봉 공급처를 바꿀
+  때(되돌릴 때 포함) `.cache`의 봉을 비워야 두 공급처의 봉이 섞이지 않는다.
 - 네이버 구현은 `core/collector/naver.py` 하나다. 전략 수집
   (`core/data_fetch.py` DataClient), 실시간(`scripts/collect_live.py`),
   지수·매크로(`scripts/collect.py`), WF 일봉
@@ -54,14 +60,14 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
   운영 배치가 아닌 조사용 `scripts/probe_naver_minute.py`의 직접 호출뿐이다.
 - V-KOSPI(증권플러스 `core/collector/stockplus.py`), VIX(yfinance
   `core/collector/yfinance.py`), 다른 사이트 공포탐욕지수
-  (`core/collector/peers.py`)는 고정 공급처라 `DATA_SOURCE` 일괄 적용에서
-  제외된다.
+  (`core/collector/peers.py`)는 고정 공급처라 이 설정들의 대상이 아니다.
 - **확장 지점**: 새 공급처는 같은 프로세스 안에서
-  `register_source(name, factory, kinds=[...])`로 등록한 뒤 종류별
-  환경변수로 지정한다. 플러그인 자동 로딩은 없어 환경변수만으로는 새
-  공급처가 생기지 않는다. 미등록 공급처와 아직 구현이 없는 `toss`는
-  명시적 오류다(`toss`는 등록해도 오류가 먼저 난다). 계약의 선택 메서드를
-  구현하지 않은 공급처를 그 종류로 지정하면 빈 결과(시총·펀더멘털·ETF
+  `register_source(name, factory, kinds=[...])`로 등록한 뒤 `DATA_SOURCE`나
+  종류별 환경변수로 지정한다. 플러그인 자동 로딩은 없어 환경변수만으로는 새
+  공급처가 생기지 않는다. 미등록 공급처는 명시적 오류다. `toss`도
+  아직 구현이 없어 등록하기 전에는 같은 오류가 난다. 토스의 1분봉 시각은 봉이
+  끝난 시각이므로, 토스 공급처를 만들 때 시작 시각으로 바꿔야 한다.
+  계약의 선택 메서드를 구현하지 않은 공급처를 그 종류로 지정하면 빈 결과(시총·펀더멘털·ETF
   목록)나 `NotImplementedError`(현재가·지수·매크로·순위·판정 입력)로
   드러나며, 조용히 다른 공급처로 넘어가지 않는다. 기존
   `core.data_sources.*`, `core.judge_data.client` import는 호환 shim이다.
