@@ -12,7 +12,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from .context import JudgeContext
-from .indicators import avg, js_round, total
+from .indicators import avg, ema_series, js_round, total
 from .jsfmt import number_str, round_locale, to_fixed
 from .plan import SUB_DOWNTREND
 from .screen import tri_any
@@ -184,6 +184,65 @@ def _account_weights(comp: Computed) -> tuple[float | None, float | None]:
     return weight, risk
 
 
+def _ema(ctx: JudgeContext, period: int, back: int = 0) -> float | None:
+    if ctx.n < period + back:
+        return None
+    return ema_series(ctx.closes, period)[-1 - back]
+
+
+def _adr20(ctx: JudgeContext) -> float | None:
+    if ctx.n < 20:
+        return None
+    return avg([(b.h - b.l) / b.c for b in ctx.bars[-20:] if b.c]) * 100
+
+
+def _trading_value20(ctx: JudgeContext) -> float | None:
+    if ctx.n < 20:
+        return None
+    return avg([b.c * b.v for b in ctx.bars[-20:]])
+
+
+def _demand_surge(ctx: JudgeContext) -> Tri:
+    bars, n = ctx.bars, ctx.n
+    if n < 36:
+        return None
+    return any(
+        bars[i].c / bars[i - 1].c - 1 >= 0.10
+        and bars[i].v >= avg([b.v for b in bars[i - 20 : i]]) * 2
+        for i in range(n - 15, n)
+    )
+
+
+def _dry_pullback(ctx: JudgeContext) -> Tri:
+    bars, n = ctx.bars, ctx.n
+    if n < 36:
+        return None
+    surge = [i for i in range(n - 15, n) if bars[i].c / bars[i - 1].c - 1 >= 0.10 and bars[i].v >= avg([b.v for b in bars[i - 20 : i]]) * 2]
+    if not surge:
+        return False
+    i = surge[-1]
+    if i >= n - 1:
+        return False
+    return avg([b.v for b in bars[i + 1 :]]) <= bars[i].v * 0.6
+
+
+def _darvas_box(ctx: JudgeContext) -> tuple[Tri, Tri]:
+    """(박스 형성 확인, 박스 상단 돌파). 상단·하단 각 3거래일 유지 규칙 근사."""
+    bars, n = ctx.bars, ctx.n
+    if n < 30:
+        return None, None
+    win = bars[-30:-1]
+    top_i = max(range(len(win)), key=lambda i: win[i].h)
+    top = win[top_i].h
+    if len(win) - top_i < 4:
+        return False, False
+    after = win[top_i + 1 :]
+    bottom = min(b.l for b in after)
+    formed = len(after) >= 3 and all(b.h <= top for b in after) and min(b.l for b in after[-3:]) >= bottom
+    width_ok = top / bottom - 1 <= 0.20 if bottom else False
+    return (formed and width_ok), (formed and width_ok and bars[-1].c > top)
+
+
 def judge_specs(comp: Computed) -> list[JudgeSpec]:
     """24명의 조건표. 7번은 5·6번의 점수 차이를 조건으로 쓴다."""
     ctx, c, m, plan = comp.ctx, comp.conditions, comp.metrics, comp.plan
@@ -227,6 +286,22 @@ def judge_specs(comp: Computed) -> list[JudgeSpec]:
     weight_pct, risk_pct = _account_weights(comp)
 
     foreign_or_organ = tri_any(c["C45"], c["C46"])
+    ema9, ema21, ema50 = _ema(ctx, 9), _ema(ctx, 21), _ema(ctx, 50)
+    ema_stack = None if None in (ema9, ema21, ema50) else ema9 > ema21 > ema50 and ema9 > (_ema(ctx, 9, 5) or 0)
+    pullback_ema = None if ema9 is None or ema21 is None else (
+        close > ema9 and min(abs(bars[-1].l / ema9 - 1), abs(bars[-1].l / ema21 - 1)) <= 0.02
+    )
+    ema9_touch = None if ema9 is None else bars[-1].l <= ema9 * 1.01 and close > ema9
+    adr20, tv20 = _adr20(ctx), _trading_value20(ctx)
+    darvas_formed, darvas_break = _darvas_box(ctx)
+    ma20 = ctx.ma_at(20)
+    hh60 = ctx.hh(60, 1)
+    confluence = None if ma20 is None or hh60 is None else abs(close / ma20 - 1) <= 0.03 and abs(hh60 / ma20 - 1) <= 0.10
+    momentum20 = None if ctx.n < 21 else close / bars[-21].c - 1 >= 0.20 or bool(c["C24"])
+    index_rising = None
+    if extra.indexBars is not None and len(extra.indexBars) >= 70:
+        ic = [b.c for b in extra.indexBars]
+        index_rising = avg(ic[-60:]) > avg(ic[-70:-10])
     low_debt = _at_most(f.debtRatio, 100)
     not_bad = None if extra.badDisclosure is None else not extra.badDisclosure
 
@@ -308,58 +383,62 @@ def judge_specs(comp: Computed) -> list[JudgeSpec]:
             JudgeCond("손익비 1.5 이상", 30, rr_15),
         ), cap_neutral=capped),
         # ── 거장 12명 ──
-        JudgeSpec(8, "마틴 럭", "단기~스윙", "상승 추세 눌림, 짧은 손절 (앱 해석 모델)", (
-            JudgeCond("중기 정배열", 20, c["C02"]),
-            JudgeCond("20일선 눌림 지지", 20, c["C14"]),
-            JudgeCond("20일선 상승", 15, c["C07"]),
-            JudgeCond("손절폭 5% 이하", 15, stop_width is not None and stop_width <= 0.05),
-            JudgeCond("변동성 축소", 10, c["C17"]),
+        JudgeSpec(8, "마틴 럭", "단기~스윙", "EMA 첫 눌림, 짧은 손절 (일봉 근사)", (
+            JudgeCond("EMA9>21>50 상승", 20, ema_stack),
+            JudgeCond("EMA 눌림 지지", 25, pullback_ema),
+            JudgeCond("손절폭 3% 이하", 15, stop_width is not None and stop_width <= 0.03),
+            JudgeCond("ADR20 3% 이상", 10, _at_least(adr20, 3)),
             JudgeCond("지수 대비 강세", 10, c["C44"]),
-            JudgeCond("거래대금 충족", 10, c["C34"]),
+            JudgeCond("거래대금 100억 이상", 10, _at_least(tv20, 10_000_000_000)),
+            JudgeCond("앵커드 VWAP·분봉 트리거", 10, None),
         )),
-        JudgeSpec(9, "고베르단 가잘라", "단기~스윙", "거래량 실린 모멘텀 돌파 (앱 해석 모델)", (
-            JudgeCond("20일 고가 돌파", 25, c["C19"]),
-            JudgeCond("거래량 급증", 20, c["C28"]),
-            JudgeCond("기준 장대양봉", 15, c["C24"]),
-            JudgeCond("지수 대비 강세", 15, c["C44"]),
-            JudgeCond("상승 추세 강도", 10, c["C41"]),
-            JudgeCond("거래대금 충족", 5, c["C34"]),
-            JudgeCond("실적·뉴스 촉매", 10, extra.goodNews),
+        JudgeSpec(9, "고베르단 가잘라", "단기~스윙", "수요 후 저거래량 눌림 9EMA 반등 (일봉 근사)", (
+            JudgeCond("수요 급등", 20, _demand_surge(ctx)),
+            JudgeCond("저거래량 눌림", 25, _dry_pullback(ctx)),
+            JudgeCond("9EMA 터치·반등", 25, ema9_touch),
+            JudgeCond("지수 대비 강세", 10, c["C44"]),
+            JudgeCond("거래대금 100억 이상", 10, _at_least(tv20, 10_000_000_000)),
+            JudgeCond("5분봉 9EMA 이중 반등", 10, None),
         )),
-        JudgeSpec(10, "제이 로", "단기~스윙", "수렴 구간 손익비 선별 (앱 해석 모델)", (
-            JudgeCond("볼린저 스퀴즈", 20, c["C15"]),
-            JudgeCond("5·20일선 수렴", 20, c["C11"]),
-            JudgeCond("손익비 2.0 이상", 20, rr_20),
-            JudgeCond("60일선 상승", 15, c["C08"]),
-            JudgeCond("상승일 거래량 우위", 15, c["C33"]),
-            JudgeCond("20일선 위", 10, c["C04"]),
+        JudgeSpec(10, "제이 로", "단기~스윙", "J Law 다중 근거 눌림", (
+            JudgeCond("모멘텀 급등", 15, momentum20),
+            JudgeCond("저거래량 눌림", 20, _dry_pullback(ctx)),
+            JudgeCond("전고점·20일선 겹침 지지", 25, confluence),
+            JudgeCond("지수 대비 강세", 10, c["C44"]),
+            JudgeCond("손절폭 5% 이하·손익비 2.0 이상", 15,
+                      stop_width is not None and stop_width <= 0.05 and rr is not None and rr >= 2.0),
+            JudgeCond("촉매 확인", 10, extra.goodNews),
+            JudgeCond("테마·업종 동반 강세", 5, None),
         )),
         JudgeSpec(11, "마크 미너비니", "단기~스윙", "추세 템플릿·변동성 축소", (
             JudgeCond("150·200일선 위", 15, close > ma150 and close > ma200 if long_ma else None),
             JudgeCond("200일선 상승", 15, c["C09"]),
             JudgeCond("MA150 > MA200", 10, ma150 > ma200 if long_ma else None),
-            JudgeCond("MA50 > MA150", 10, None if ma50 is None or ma150 is None else ma50 > ma150),
+            JudgeCond("MA50 > MA150·MA200", 10, None if ma50 is None or ma150 is None or ma200 is None else ma50 > ma150 and ma50 > ma200),
             JudgeCond("50일선 위", 10, None if ma50 is None else close > ma50),
             JudgeCond("52주 저점 대비 +30%", 10, c["C23"]),
             JudgeCond("52주 고가의 75% 이상", 10, None if high250 is None else close >= high250 * 0.75),
-            JudgeCond("변동성 축소", 10, c["C17"]),
+            JudgeCond("VCP 근사(변동성 축소)", 10, c["C17"]),
             JudgeCond("지수 대비 강세", 5, c["C44"]),
-            JudgeCond("전 종목 RS 순위", 5, None),
+            JudgeCond("RS 순위 70 이상", 5, None),
+            JudgeCond("실적 가속(Code 33)", 0, None),
         )),
-        JudgeSpec(12, "제시 리버모어", "중기~스윙", "시장 방향·전환점 돌파", (
-            JudgeCond("60일 고가 돌파", 25, c["C20"]),
-            JudgeCond("거래량 동반", 20, c["C29"]),
-            JudgeCond("장기 정배열", 15, c["C03"]),
+        JudgeSpec(12, "제시 리버모어", "중기~스윙", "시장 방향·전환점 돌파·피라미딩", (
+            JudgeCond("시장 방향(지수 MA60 위·상승)", 20,
+                      None if index_above_ma60 is None or index_rising is None else index_above_ma60 and index_rising),
+            JudgeCond("전환점 돌파(60일·52주 고가)", 25, tri_any(c["C20"], c["C22"])),
+            JudgeCond("거래량 동반", 15, c["C29"]),
             JudgeCond("지수 대비 강세", 15, c["C44"]),
-            JudgeCond("지수 MA60 위", 15, index_above_ma60),
-            JudgeCond("돌파 단계", 10, stage == 4),
+            JudgeCond("돌파 후 지지 확인", 15, _breakout_held(ctx)),
+            JudgeCond("주도 업종 동반 강세", 10, None),
         )),
-        JudgeSpec(13, "니콜라스 다바스", "중기~스윙", "박스 상단 돌파", (
-            JudgeCond("박스 상단 돌파", 25, c["C19"]),
-            JudgeCond("박스 폭 15% 이하", 20, _box_within_15pct(ctx)),
+        JudgeSpec(13, "니콜라스 다바스", "중기~스윙", "박스 상단 돌파(3일 확인)", (
+            JudgeCond("박스 상단 돌파", 25, darvas_break),
+            JudgeCond("박스 형성·폭 20% 이하", 20, darvas_formed),
             JudgeCond("거래량 동반", 20, c["C29"]),
-            JudgeCond("52주 고가 근접", 20, c["C21"]),
-            JudgeCond("저점 상승", 15, c["C27"]),
+            JudgeCond("52주 고가 근접", 15, c["C21"]),
+            JudgeCond("저점 상승", 10, c["C27"]),
+            JudgeCond("실적·업종 강세", 10, None),
         )),
         JudgeSpec(14, "윌리엄 오닐", "중기~스윙", "CAN SLIM", (
             JudgeCond(
@@ -376,47 +455,47 @@ def judge_specs(comp: Computed) -> list[JudgeSpec]:
             JudgeCond("I: 기관 순매수", 10, c["C46"]),
             JudgeCond("M: 지수 MA60 위", 10, index_above_ma60),
         )),
-        JudgeSpec(15, "스탠리 드러켄밀러", "중기~스윙", "거시 흐름·추세", (
-            JudgeCond("지수 MA60 위", 15, index_above_ma60),
-            JudgeCond("60일선 상승", 15, c["C08"]),
+        JudgeSpec(15, "스탠리 드러켄밀러", "중기~스윙", "유동성·18~24개월 선행", (
+            JudgeCond("지수 MA60 위", 10, index_above_ma60),
             JudgeCond("지수 대비 강세", 15, c["C44"]),
-            JudgeCond("동반 매수", 15, c["C47"]),
-            JudgeCond("60일선 위", 10, c["C05"]),
-            JudgeCond("금리·유동성 방향", 20, None),
-            JudgeCond("이익 전망 상향", 10, None),
+            JudgeCond("동반 매수", 10, c["C47"]),
+            JudgeCond("60일선 위·상승", 15, tri_any(c["C05"], c["C08"])),
+            JudgeCond("금리·유동성 방향", 30, None),
+            JudgeCond("이익 전망 상향", 20, None),
         )),
         JudgeSpec(16, "피터 린치", "장기 투자", "성장 대비 합리적 가격", (
-            JudgeCond("PER 20 이하", 20, per_le(20), "적자" if is_loss else per_detail),
-            JudgeCond("ROE 12% 이상", 15, _at_least(f.roe, 12)),
-            JudgeCond("PBR 3 이하", 10, _positive_at_most(f.pbr, 3)),
-            JudgeCond("60일선 위", 10, c["C05"]),
-            JudgeCond("PEG 1.0 이하", 25, _at_most(peg, 1)),
-            JudgeCond("EPS 꾸준한 증가(3년)", 10, f.epsSteadyGrowth),
+            JudgeCond("PEG 1.0 이하", 30, _at_most(peg, 1)),
+            JudgeCond("EPS 꾸준한 증가(3년)", 20, f.epsSteadyGrowth),
             JudgeCond("낮은 부채비율", 10, low_debt),
+            JudgeCond("기업 유형·사업 이해", 10, None),
+            JudgeCond("PER 20 이하(앱 기준)", 15, per_le(20), "적자" if is_loss else per_detail),
+            JudgeCond("ROE 12% 이상", 10, _at_least(f.roe, 12)),
+            JudgeCond("PBR 3 이하(앱 기준)", 5, _positive_at_most(f.pbr, 3)),
         )),
         JudgeSpec(17, "벤저민 그레이엄", "장기 투자", "안전마진", (
-            JudgeCond("PER 15 이하", 25, c["C49"]),
-            JudgeCond("PBR 1.5 이하", 20, _positive_at_most(f.pbr, 1.5)),
-            JudgeCond("PER×PBR 22.5 이하", 20, per_pbr),
-            JudgeCond("당좌비율 200% 이상", 15, _at_least(f.quickRatio, 200)),
-            JudgeCond("연속 흑자(3년)", 10, f.consecutiveProfit),
+            JudgeCond("PER 15 이하", 20, c["C49"]),
+            JudgeCond("PBR 1.5 이하 또는 PER×PBR 22.5 이하", 20,
+                      tri_any(_positive_at_most(f.pbr, 1.5), per_pbr)),
+            JudgeCond("유동·당좌비율 200% 이상", 20, _at_least(f.quickRatio, 200)),
+            JudgeCond("연속 흑자", 15, f.consecutiveProfit),
             JudgeCond("연속 배당", 10, _at_least(f.dividendYears, 3)),
+            JudgeCond("장기 EPS 성장·규모", 15, None),
         )),
         JudgeSpec(18, "찰리 멍거", "장기 투자", "좋은 기업을 적정 가격에", (
-            JudgeCond("ROE 15% 이상", 30, _at_least(f.roe, 15)),
-            JudgeCond("PER 25 이하", 15, per_le(25)),
-            JudgeCond("변동성 40% 이하", 10, _at_most(_volatility(ctx.closes), 40)),
-            JudgeCond("장기 ROIC", 20, None),
-            JudgeCond("경쟁 우위(해자)", 15, None),
-            JudgeCond("경영진 평가", 10, None),
+            JudgeCond("경쟁 우위(해자)", 25, None),
+            JudgeCond("장기 ROIC", 25, None),
+            JudgeCond("경영진 평가", 15, None),
+            JudgeCond("낮은 부채비율", 10, low_debt),
+            JudgeCond("ROE 15% 이상", 15, _at_least(f.roe, 15)),
+            JudgeCond("PER 25 이하(앱 기준)", 10, per_le(25)),
         )),
         JudgeSpec(19, "워런 버핏", "장기 투자", "우량 기업 장기 보유", (
-            JudgeCond("ROE 15% 이상", 25, _at_least(f.roe, 15)),
-            JudgeCond("PER 20 이하", 15, per_le(20)),
-            JudgeCond("고점 대비 할인", 10, None if high250 is None else close <= high250 * 0.85),
             JudgeCond("꾸준한 ROE(3년 10%↑)", 20, f.consistentRoe),
-            JudgeCond("잉여현금흐름", 15, None),
+            JudgeCond("잉여현금흐름", 20, None),
+            JudgeCond("해자·사업 이해", 20, None),
             JudgeCond("낮은 부채비율", 15, low_debt),
+            JudgeCond("PER 20 이하(앱 기준)", 15, per_le(20)),
+            JudgeCond("ROE 15% 이상", 10, _at_least(f.roe, 15)),
         )),
         # ── 실전 매매·리스크 ──
         JudgeSpec(20, "공격형", "실전 매매·리스크", "돌파 추격, 계획 물량 50% 진입", (
