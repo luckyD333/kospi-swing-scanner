@@ -1,5 +1,5 @@
 import { formatPrice } from '@/lib/judge';
-import { formatConfidence, isPassed, llmStatuses } from '@/lib/llm-judgments';
+import { formatConfidence, llmStatuses, priceSourceLabel } from '@/lib/llm-judgments';
 import type { LlmStatus, LlmSummary } from '@/types/llm-judgment';
 import type { Metric } from './CardShell';
 import styles from './Card.module.css';
@@ -13,29 +13,47 @@ function LlmBadge({ status }: { status?: LlmStatus }) {
   return <span className={styles.badges}><span style={{ color: tone }}>{label}</span></span>;
 }
 
-// 표의 한 칸. 열 제목이 신뢰도이므로 이름표를 반복하지 않고, 진입가는 통과한 종목에만 있어 그때만 적는다.
+const priceConfidenceText = (summary?: LlmSummary) =>
+  summary?.price_confidence != null && `가격 승률 ${formatConfidence(summary.price_confidence)}`;
+
+// 표의 한 칸. 열 제목이 신뢰도이므로 이름표를 반복하지 않는다. 가격은 판정 결과와 관계없이 적는다.
 export function LlmCell({ summary }: { summary?: LlmSummary }) {
   const { label, tone } = statusOf(summary?.status);
+  const priceConfidence = priceConfidenceText(summary);
+  const source = priceSourceLabel(summary?.price_source);
   return (
     <>
-      <p>{formatConfidence(summary?.confidence)} <span style={{ color: tone }}>{label}</span></p>
-      {isPassed(summary) && <p>진입가 <span style={{ color: 'var(--link)' }}>{formatPrice(summary!.entry)}</span></p>}
+      <p>
+        {formatConfidence(summary?.confidence)} <span style={{ color: tone }}>{label}</span>
+        {priceConfidence && ` · ${priceConfidence}`}
+      </p>
+      {summary?.entry != null && (
+        <p>
+          진입 <span style={{ color: 'var(--link)' }}>{formatPrice(summary.entry)}</span>
+          {' '}손절 <span style={{ color: 'var(--quality-bad)' }}>{formatPrice(summary.stop)}</span>
+          {' '}목표 <span style={{ color: 'var(--quality-good)' }}>{formatPrice(summary.target)}</span>
+          {source && ` (${source})`}
+        </p>
+      )}
     </>
   );
 }
 
 // 홈 카드와 AI 추천이 함께 쓰는 신뢰도 항목. 판정이 통과가 아니어도 상태를 함께 보여 준다.
 export const confidenceMetric = (summary?: LlmSummary): Metric => ({
-  label: '신뢰도', value: formatConfidence(summary?.confidence), sub: <LlmBadge status={summary?.status} />,
+  label: '신뢰도', value: formatConfidence(summary?.confidence),
+  sub: <><LlmBadge status={summary?.status} />{priceConfidenceText(summary)}</>,
 });
 
-// 세 가격은 종목의 최종 값이다. 통과했고 만료되지 않은 판정에만 있으며 어느 화면에서나 같다.
+// 세 가격은 어느 화면에서나 같고, 탈락하거나 만료된 종목도 신뢰도 항목의 상태와 함께 보여 준다.
 export const priceMetrics = (summary?: LlmSummary, format = formatPrice): Metric[] => {
-  const prices = isPassed(summary) ? summary : undefined;
   return [
-    { label: '진입가', value: format(prices?.entry ?? null), tone: 'var(--link)' },
-    { label: '손절가', value: format(prices?.stop ?? null), tone: 'var(--quality-bad)' },
-    { label: '목표가', value: format(prices?.target ?? null), tone: 'var(--quality-good)' },
+    {
+      label: '진입가', value: format(summary?.entry ?? null), tone: 'var(--link)',
+      sub: priceSourceLabel(summary?.price_source),
+    },
+    { label: '손절가', value: format(summary?.stop ?? null), tone: 'var(--quality-bad)' },
+    { label: '목표가', value: format(summary?.target ?? null), tone: 'var(--quality-good)' },
   ];
 };
 

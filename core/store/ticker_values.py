@@ -78,19 +78,17 @@ _SELECT = f"SELECT code, version, {', '.join(_COLUMNS)} FROM ticker_values"
 
 # -- 값 계산 --------------------------------------------------------------
 def view(version: int, values: TickerValues | None, now: datetime) -> dict[str, Any]:
-    """조회용 표현. 만료되면 가격만 숨기고 신뢰도는 남긴다. 값이 없던 종목은 버전 0이다."""
+    """조회용 표현. 탈락하거나 만료돼도 가격을 주고 passed, expired 로 구분한다. 값이 없던 종목은 버전 0이다."""
     if values is None:
         return {"version": version, **dict.fromkeys(_COLUMNS), "expired": False, "prices_valid": False}
-    expired = values.expired(now)
-    result = {
+    return {
         "version": version,
         **{name: getattr(values, name) for name in _COLUMNS},
         "judged_at": values.judged_at.isoformat(),
         "expires_at": values.expires_at.isoformat(),
-        "expired": expired,
+        "expired": values.expired(now),
         "prices_valid": values.prices_valid(now),
     }
-    return {**result, **dict.fromkeys(PRICES)} if expired else result
 
 
 def _ascending(prices: Iterable[int | None]) -> bool:
@@ -99,18 +97,23 @@ def _ascending(prices: Iterable[int | None]) -> bool:
 
 
 def with_judgment(current: TickerValues | None, judgment: TickerValues) -> TickerValues:
-    """LLM 대표 판정으로 전체를 바꾸고 점수만 유지한다. 탈락한 판정의 가격은 비운다."""
+    """LLM 대표 판정으로 전체를 바꾸고 점수만 유지한다. 탈락한 판정의 가격도 저장한다.
+
+    가격이 없는 판정이면 판정할 때 만료되지 않은 기존 가격을 유지한다.
+    """
     result = replace(
         judgment,
         score=current.score if current else None,
         reason=judgment.reason and judgment.reason[:MAX_REASON],
     )
-    return result if result.passed else replace(result, **dict.fromkeys(PRICES))
+    if current and None in result.prices and not current.expired(judgment.judged_at):
+        return replace(result, **dict(zip(PRICES, current.prices, strict=True)))
+    return result
 
 
-def _whole_prices(rec: Recommendation) -> dict[str, int] | None:
+def whole_prices(stop: float | None, entry: float | None, target: float | None) -> dict[str, int] | None:
     """세 가격이 모두 있고 순서가 맞을 때만 원 단위로 반올림해서 준다."""
-    raw = (rec.stop, rec.entry, rec.target)
+    raw = (stop, entry, target)
     if any(price is None or not 0 < price <= MAX_PRICE for price in raw):
         return None
     prices = [math.floor(price + 0.5) for price in raw]
@@ -124,7 +127,7 @@ def with_recommendation(current: TickerValues | None, rec: Recommendation, now: 
     """
     if current and current.expired(now):
         current = None
-    prices = _whole_prices(rec) or {}
+    prices = whole_prices(rec.stop, rec.entry, rec.target) or {}
     given = {name: value for name in ("passed", "confidence", "score")
              if (value := getattr(rec, name)) is not None}
     if current and (not prices or tuple(prices.values()) == current.prices):

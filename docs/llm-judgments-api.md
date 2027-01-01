@@ -15,7 +15,7 @@
 
 공용 토큰(`SIG_BORA_INGEST_TOKEN`)이나 [서비스 토큰](./external-service-api.md)을 `X-Sig-Bora-Token` 또는 `Authorization: Bearer`로 보낸다. 서비스 토큰은 조회에 읽기 권한, 전송에 쓰기 권한이 필요하다. 서버에 공용 토큰이 없으면 서비스 토큰을 보내도 503이다.
 
-새 대표 판정을 저장하면 종목별 최종 값에서 점수만 유지한다. 다른 서비스가 수정한 값도 새 판정의 값으로 바뀌며 탈락하면 세 가격을 비운다. 중복 전송이나 대표가 되지 않은 판정은 최종 값을 바꾸지 않는다.
+새 대표 판정을 저장하면 종목별 최종 값에서 점수만 유지한다. 다른 서비스가 수정한 값도 새 판정의 값으로 바뀐다. 탈락한 판정의 가격도 저장한다. 판정에 쓸 수 있는 가격이 없으면 만료되지 않은 기존 가격을 유지한다. 중복 전송이나 대표가 되지 않은 판정은 최종 값을 바꾸지 않는다.
 
 ## GET /api/llm-state/{ticker}
 
@@ -94,13 +94,14 @@
 
 본문 전체는 `state`를 포함해 256KB 이하여야 한다. `state`에는 [허용한 필드](./llm-judgments.md#금지-필드-검사)만 넣을 수 있다.
 
-성공 시 `201`. 탈락도 201이므로 `passed`를 확인한다.
+성공 시 `201`. 탈락도 201이므로 `passed`를 확인한다. `prices`는 탈락해도 세 가격의 순서가 맞으면 준다.
 
 ```json
 {
   "status": "stored", "id": "req-1", "code": "005930", "duplicate": false,
   "received_at": "2026-12-30T10:05:03+09:00", "history_count": 1,
-  "passed": false, "reject_reasons": ["rr_insufficient"], "prices": null
+  "passed": false, "reject_reasons": ["rr_insufficient"],
+  "prices": {"entry": 10000, "stop": 9600, "target": 10100, "chaseLimit": 10100}
 }
 ```
 
@@ -171,20 +172,28 @@
 
 ```json
 {
-  "judgments": [{"code": "005930", "status": "valid", "confidence": 72,
-                 "entry": 70000, "stop": 67000, "target": 76000,
+  "judgments": [{"code": "005930", "status": "valid", "confidence": 72, "price_confidence": 64,
+                 "entry": 70000, "stop": 67000, "target": 76000, "price_source": "final",
                  "judged_at": "2026-12-30T10:05:00+09:00", "expires_at": "2026-12-30T15:30:00+09:00"}],
   "unavailable": []
 }
 ```
 
-요약과 상세의 `representative`는 종목별 최종 값을 쓴다. 대표 판정이 없어도 추천이나 외부 서비스의 수정으로 최종 값이 생길 수 있다. `confidence`는 최종 신뢰도다. `entry`, `stop`, `target`은 통과했고 만료되지 않았으며 세 가격이 모두 있을 때만 값이 있다. 이력 파일이 손상된 종목은 `judgments`에서 빠지고 `unavailable`에 들어간다.
+요약과 상세의 `representative`는 종목별 최종 값을 쓴다. 대표 판정이 없어도 추천이나 외부 서비스의 수정으로 최종 값이 생길 수 있다. `confidence`는 최종 신뢰도다. `price_confidence`는 가격 판정의 승률이며 판정이 계산한 가격이 아니면 `null`이다. `entry`, `stop`, `target`은 탈락하거나 만료돼도 주므로 `status`와 함께 판단한다. 세 가격은 항상 같은 곳의 값이며 어디서 왔는지는 `price_source`에 있다. 이력 파일이 손상된 종목은 `judgments`에서 빠지고 `unavailable`에 들어간다.
+
+| `price_source` | 가격을 계산한 곳. 위에서부터 먼저 있는 것을 쓴다 |
+|---|---|
+| `final` | 종목별 최종 값(LLM 판정, 새 추천, 외부 서비스의 수정) |
+| `recommendation` | 저장된 최신 AI 추천 |
+| `strategy` | 전략 신호의 매매 계획 |
+| `screener` | 스크리너의 매매 계획 |
+| `null` | 세 가격을 모두 계산한 곳이 없음 |
 
 | `status` | 의미 |
 |---|---|
 | `pending` | 대표 판정과 최종 값이 모두 없음 |
 | `delayed` | 최종 값이 만료됐고 대표 판정 뒤 2거래일 이상 지남 |
-| `expired` | 최종 값이 [만료](#만료)됨. 가격을 공개하지 않는다 |
+| `expired` | 최종 값이 [만료](#만료)됨 |
 | `excluded` | 필터가 제외했거나 필터 승률이 기준 미만. 최종 값만 탈락한 경우도 포함 |
 | `skip` | 가격 응답이 `skip`이거나, 가격 승률 또는 손익비가 기준 미만 |
 | `invalid` | 응답 형식이나 가격 규칙이 틀렸거나 `state`가 없음 |
@@ -192,7 +201,7 @@
 
 ### 만료
 
-아래 중 하나라도 해당하면 만료다. 전략 등 다른 출처의 판정에도 같은 규칙으로 가격을 뺀다.
+아래 중 하나라도 해당하면 만료다. 전략 등 다른 출처의 판정에도 같은 규칙을 쓴다. 만료돼도 가격은 계속 보여 준다.
 
 - `expires_at`이 지났다.
 - 판정일의 다음 거래일 08:10 KST에 도달했다. `expires_at`이 더 늦거나 없어도 마찬가지다.
@@ -201,20 +210,20 @@
 
 요약·상세·판정 대상, 종목과 AI 추천 조회에서 감지한 조기 만료 시각을 해당 판정 이력에 저장한다. 시세가 돌아오거나 문서가 목록에서 빠져도 새 판정을 받기 전까지 만료가 유지된다. 최종 값의 판정 시각이 해당 판정과 같으면 최종 값도 조기 만료된다. 요약은 판정 시각과 실제 만료 시각이 대표 판정과 같으면 전송된 `expires_at`을 주고 그 외에는 최종 값의 기한을 준다. 상세는 실제 적용되는 기한을 준다.
 
-홈, 후보, AI 추천이 이 응답으로 AI 매매 신뢰도, 상태, 진입가를 표시한다. 스크리너는 같은 요약을 `GET /api/judge-screen?view=list` 의 `llm` 으로 받는다. 응답에 사유가 없으므로 제외와 `skip` 사유는 종목 상세에서만 보여 준다.
+홈, 후보, AI 추천이 이 응답으로 신뢰도, 상태, 가격 승률, 세 가격을 표시한다. 스크리너는 같은 요약을 `GET /api/judge-screen?view=list` 의 `llm` 으로 받는다. 응답에 사유가 없으므로 제외와 `skip` 사유는 종목 상세에서만 보여 준다.
 
 ## GET /api/llm-judgments/{ticker}
 
 `status`(`ok` 또는 `empty`), `code`, `name`, `representative`, `judgments`를 준다.
 
-대표 판정 없이 최종 값만 있어도 `status`는 `ok`이고 `representative`가 있다. 같은 판정을 `judgments`에는 넣지 않는다.
+대표 판정 없이 최종 값이나 출처의 가격만 있어도 `status`는 `ok`이고 `representative`가 있다. 같은 판정을 `judgments`에는 넣지 않는다.
 
 | 필드 | 설명 |
 |---|---|
 | `status` | [summary](#get-apillm-judgmentssummary)와 같은 상태 |
 | `confidence`, `price_confidence` | 최종 신뢰도와 가격 응답의 승률. 가격이 대표 판정과 다르면 가격 승률은 `null` |
-| `reason` | 외부 서비스가 근거를 바꾸면 수정한 값. 대표 판정에서 서버 규칙으로 탈락했으면 "손익비 1.5 미만" 같은 탈락 사유, LLM이 거부했으면 LLM의 사유. `prices`가 없으면 가격이 든 문장을 빼고, 거부 사유가 사라지면 `excludeCode`에 해당하는 문구를 표시한다 |
-| `prices` | 요약의 진입가와 같은 조건에서만 최종 가격을 준다. 가격이 대표 판정과 다르면 `chaseLimit`은 진입가다. 공개 조건을 충족하지 않으면 `prices`는 `null` |
+| `reason` | 외부 서비스가 근거를 바꾸면 수정한 값. 대표 판정에서 서버 규칙으로 탈락했으면 "손익비 1.5 미만" 같은 탈락 사유, LLM이 거부했으면 LLM의 사유. |
+| `prices`, `price_source` | 요약과 같은 가격과 출처. 가격이 대표 판정과 다르면 `chaseLimit`은 진입가다. 가격이 없으면 둘 다 `null` |
 | `judged_at`, `expires_at` | 최종 값의 판정 시각과 실제 기한. 대표 판정은 전송한 기한, 다음 거래일 08:10 KST, 조기 만료 시각 중 가장 이른 시각을 적용한다 |
 
 `judgments`에는 출처·전략·시간봉·매매 유형마다 `judged_at`이 가장 늦은 1건이 있다. `final`이 먼저이고 나머지는 최신순이다.
@@ -224,8 +233,8 @@
 | `source`, `strategy`, `timeframe`, `style` | 판정을 구분하는 값 |
 | `passed`, `reject_reasons` | 서버의 검증 결과와 [탈락 사유](./llm-judgments.md#검증-규칙) |
 | `action`, `excludeCode`, `win_prob` | [최종 결과](./llm-judgments.md#검증-결과). 손익비 미달이면 LLM이 진입을 골랐어도 `skip`, `rr_insufficient`다 |
-| `prices` | 호가 단위로 보정한 가격. 탈락했거나 [만료](#만료)됐으면 `null` |
-| `reason`, `state_summary` | 보낸 값. `reason`이 없으면 최종 결과의 근거. `prices`가 `null`이면 가격이 든 문장을 뺀다. 그 뒤에도 2차 목표가 등 금지 문구가 남은 항목은 기존 이력이라도 전체를 `null`로 준다 |
+| `prices` | 호가 단위로 보정한 가격. 탈락했거나 [만료](#만료)돼도 주고, 쓸 수 있는 가격이 없으면 `null` |
+| `reason`, `state_summary` | 보낸 값. `reason`이 없으면 최종 결과의 근거. 2차 목표가 등 금지 문구가 있는 항목은 기존 이력이라도 전체를 `null`로 준다 |
 | `judged_at` | 보낸 값 |
 
 승률과 진입 판단을 저장하지 않던 이전 이력은 원문에서 `win_prob`, `action`, `excludeCode`, `reason`을 복원해 보여 준다. 원장은 고치지 않으며, 통과 여부와 탈락 사유, 가격은 수신 시점의 결과를 유지한다.

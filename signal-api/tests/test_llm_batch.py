@@ -61,7 +61,7 @@ async def test_server_rules_are_applied_to_each_item() -> None:
         (True, []), (False, ["stop_cap_exceeded"]), (False, ["rr_insufficient"]),
         (False, ["filter_win_prob_low"]), (False, ["price_win_prob_low"]),
     ]
-    assert all(r["prices"] is None for r in body["results"][1:])
+    assert [r["prices"]["stop"] for r in body["results"][1:]] == [9000, 9600, 9600, 9600]
 
 
 async def test_exclusion_and_skip_are_stored(root: Path) -> None:

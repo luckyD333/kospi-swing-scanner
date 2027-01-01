@@ -127,10 +127,6 @@ def public_screen(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def optional_text(value: str | None) -> str | None:
-    return (strip_price_text(value) or None) if value else value
-
-
 def _clean_strings(value: Any) -> Any:
     """stage, core_matches, 화자명 등에도 자유 형식의 문장이 올 수 있다."""
     if isinstance(value, str):

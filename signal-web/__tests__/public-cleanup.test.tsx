@@ -101,11 +101,11 @@ it('목표가에 도달한 전략만 제외하고 AI 추천 출처는 홈에 유
   }
 });
 
-it.each(['expired', 'delayed'] as const)('%s 판정은 재판정 대기로 안내하고 가격과 유효 기한을 숨긴다', status => {
+it.each(['expired', 'delayed'] as const)('%s 판정은 재판정 대기로 안내하고 지난 유효 기한을 숨긴다', status => {
   const html = renderToStaticMarkup(<LlmPlan judgment={{
-    status, confidence: 70, price_confidence: 55, reason: '수급 개선', prices: null,
+    status, confidence: 70, price_confidence: 55, reason: '수급 개선', prices: null, price_source: null,
     judged_at: generated_at, expires_at: '2026-12-31T15:30:00+09:00',
   }} />);
   expect(html).toContain('재판정 대기');
-  expect(html).not.toMatch(/진입가|유효 기한/);
+  expect(html).not.toMatch(/유효 기한/);
 });

@@ -30,19 +30,19 @@ from ..models.llm_judgment import (
     StoredResult,
 )
 from ..models.muse import KST
-from ..public_prices import optional_text
 from ..public_text import forbidden
 from ..services.llm_representative import (
     by_judged_at,
     detail_view,
-    hidden_price_reason,
     is_expired,
     is_representative,
     judgment_values,
     representative,
     retained,
+    shown_prices,
     summary_view,
 )
+from ..services.source_plans import source_plans
 from .muse_results import (
     _MAX_BODY_BYTES,
     _NO_CACHE,
@@ -176,14 +176,13 @@ def _lacks_reason(payload: LlmJudgmentPayload) -> bool:
     return legacy and payload.reason is None
 
 
-def _outcome(result: StoredResult) -> dict[str, Any]:
-    """탈락한 판정의 가격은 기록용이므로 응답에 넣지 않는다."""
-    prices = result.prices.model_dump() if result.passed and result.prices else None
-    return {"passed": result.passed, "reject_reasons": result.reasons, "prices": prices}
+def _outcome(row: StoredLlmJudgment) -> dict[str, Any]:
+    """탈락한 판정의 가격도 준다. 통과 여부는 passed 로 구분한다."""
+    return {"passed": row.result.passed, "reject_reasons": row.result.reasons, "prices": shown_prices(row)}
 
 
-def _public(row: StoredLlmJudgment, now: datetime) -> dict[str, Any]:
-    """공개 필드. 원문과 입력 상태는 넣지 않는다. 만료됐거나 탈락한 판정은 가격과 가격이 든 문장도 뺀다.
+def _public(row: StoredLlmJudgment) -> dict[str, Any]:
+    """공개 필드. 원문과 입력 상태는 넣지 않는다.
 
     표시 값을 저장하지 않던 이전 이력은 원문에서 복원한다. 통과 여부와 사유, 가격은 수신 시점의 결과를 유지한다.
     """
@@ -194,19 +193,13 @@ def _public(row: StoredLlmJudgment, now: datetime) -> dict[str, Any]:
             key: getattr(restored, key)
             for key in ("win_prob", "action", "excludeCode", "reason") if getattr(result, key) is None
         })
-    outcome = _outcome(result)
     reason, state_summary = judgment.reason or result.reason, judgment.state_summary
-    if is_expired(row, now):
-        outcome["prices"] = None
-    if outcome["prices"] is None:
-        reason = hidden_price_reason(reason, result.excludeCode)
-        state_summary = optional_text(state_summary)
     return {
         "source": judgment.source,
         "strategy": judgment.strategy,
         "timeframe": judgment.timeframe,
         "style": judgment.style,
-        **outcome,
+        **_outcome(row),
         "win_prob": result.win_prob,
         "action": result.action,
         "excludeCode": result.excludeCode,
@@ -310,7 +303,7 @@ def _store(payload: LlmJudgmentPayload, accepted: set[tuple[str, str]] | None = 
         accepted.add((payload.code, payload.id))
     return 201, {
         "status": "stored", "id": payload.id, "code": payload.code, "duplicate": duplicate,
-        "received_at": row.received_at, "history_count": len(history), **_outcome(row.result),
+        "received_at": row.received_at, "history_count": len(history), **_outcome(row),
     }
 
 
@@ -431,12 +424,15 @@ def summaries(codes: list[str], now: datetime) -> tuple[list[dict[str, Any]], li
         logger.exception("최종 값 조회 실패")
         return [], codes
     judgments = [summary_view(code, row, values.get(code), now) for code, row in rows.items()]
+    if any(row["entry"] is None for row in judgments):
+        plans = source_plans()
+        judgments = [{**row, **plans.get(row["code"], {})} if row["entry"] is None else row for row in judgments]
     return judgments, [code for code in codes if code not in rows]
 
 
 @router.get("/llm-judgments/summary")
 def get_llm_summary(codes: str = "") -> JSONResponse:
-    """종목별 최종 값의 상태와 유효 진입가. 요청한 순서로 주고, 판정도 최종 값도 없는 종목은 pending 이다."""
+    """종목별 최종 값의 상태, 신뢰도, 세 가격. 요청한 순서로 주고, 판정도 최종 값도 없는 종목은 pending 이다."""
     wanted = list(dict.fromkeys(code.strip().upper() for code in codes.split(",")))
     if len(wanted) > MAX_SUMMARY_CODES or not all(re.fullmatch(r"[0-9A-Z]{6}", code) for code in wanted):
         return _error(422, "invalid_codes")
@@ -473,10 +469,18 @@ def get_llm_judgments(ticker: Ticker) -> JSONResponse:
     else:
         rows = observed
     final = detail_view(main, values, now)
+    status = "ok" if history or final else "empty"
+    if (final is None or final["prices"] is None) and (plan := source_plans().get(code)):
+        source = plan.pop("price_source")
+        final = {
+            **(final or {"status": "pending", **dict.fromkeys(
+                ("confidence", "price_confidence", "reason", "judged_at", "expires_at"))}),
+            "prices": {**plan, "chaseLimit": plan["entry"]}, "price_source": source,
+        }
     return JSONResponse(content={
-        "status": "ok" if history or final else "empty",
+        "status": status,
         "code": code,
         "name": next((row.judgment.name for row in reversed(history) if row.judgment.name), None),
         **({"representative": final} if final else {}),
-        "judgments": [_public(row, now) for row in rows],
+        "judgments": [_public(row) for row in rows],
     }, headers=_NO_CACHE)

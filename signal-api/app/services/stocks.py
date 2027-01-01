@@ -11,10 +11,10 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.store import Store, StoreNotFoundError, db_path
 from core.store.ticker_info import read_ticker_list
-from core.store.ticker_values import PRICES, read_values
+from core.store.ticker_values import read_values
 
 from ..models.muse import KST
-from ..public_prices import optional_text, public_screen
+from ..public_prices import public_screen
 from ..public_text import forbidden
 from .external_auth import data_dir
 from .external_data import _num, ticker_info
@@ -29,10 +29,8 @@ def values_db() -> Path:
 
 
 def public_final(values: dict[str, Any]) -> dict[str, Any]:
-    """유효한 가격이 없으면 LLM 판정의 근거와 같이 가격이 든 문장을 뺀다."""
-    if forbidden(values["reason"]):
-        return {**values, "reason": None}
-    return values if values["prices_valid"] else {**values, "reason": optional_text(values["reason"])}
+    """저장된 값 그대로 준다. 지금 규칙으로 공개할 수 없는 근거만 비운다."""
+    return {**values, "reason": None} if forbidden(values["reason"]) else values
 
 
 def _final_values(codes: Iterable[str]) -> dict[str, dict[str, Any]]:
@@ -71,13 +69,7 @@ class _Universe:
                 self.rows.setdefault(row["code"].upper(), row)
         self.tickers = _read("market_snapshot").get("tickers") or {}
 
-    def item(
-        self, code: str, row: dict[str, Any], values: dict[str, Any], *, keep_prices: bool,
-    ) -> dict[str, Any]:
-        """keep_prices 는 값을 고치는 서비스의 조회다. 아니면 유효하지 않은 가격을 숨긴다."""
-        final = public_final(values)
-        if not (keep_prices or values["prices_valid"]):
-            final = {**final, **dict.fromkeys(PRICES)}
+    def item(self, code: str, row: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
         judged, ticker = self.judged.get(code), self.tickers.get(code) or {}
         price, change = (
             (judged.get("price"), judged.get("pct_change")) if judged
@@ -91,14 +83,13 @@ class _Universe:
             "price": _num(price) or None,  # 시세를 받지 못한 종목은 0 으로 저장돼 있다
             "pct_change": _num(change) if price else None,
             "judgment": judged and {key: judged.get(key) for key in _SUMMARY},
-            "final": final,
+            "final": public_final(values),
         }
 
 
 def list_stocks(
     type_: str | None = None, codes: Collection[str] | None = None, *, ai_pass: bool | None = None,
     min_confidence: float | None = None, sort: str | None = None, descending: bool = True,
-    keep_prices: bool = False,
 ) -> dict[str, Any]:
     universe = _Universe()
     rows = {
@@ -106,7 +97,7 @@ def list_stocks(
         if (type_ is None or row["type"] == type_) and (codes is None or code in codes)
     }
     values = _final_values(rows)
-    items = [universe.item(code, row, values[code], keep_prices=keep_prices) for code, row in rows.items()]
+    items = [universe.item(code, row, values[code]) for code, row in rows.items()]
     if ai_pass is not None:
         items = [item for item in items
                  if (item["final"]["passed"] is True and not item["final"]["expired"]) is ai_pass]
@@ -122,7 +113,7 @@ def list_stocks(
     return {"generated_at": universe.generated_at, "total": len(items), "items": items}
 
 
-def stock_detail(code: str, *, keep_prices: bool = False) -> dict[str, Any] | None:
+def stock_detail(code: str) -> dict[str, Any] | None:
     """목록에 있거나, 공개된 신호가 있거나, 최종 값이 있는 종목만 준다. 시세만 있는 종목은 보유 종목일 수 있다."""
     universe, values = _Universe(), _final_values([code])[code]
     row = universe.rows.get(code)
@@ -135,7 +126,7 @@ def stock_detail(code: str, *, keep_prices: bool = False) -> dict[str, Any] | No
         row = {"name": (signal or {}).get("name"), "type": type_}
     judged = universe.judged.get(code)
     return {
-        **universe.item(code, row, values, keep_prices=keep_prices),
+        **universe.item(code, row, values),
         "generated_at": universe.generated_at,
         "info": ticker_info(universe.tickers.get(code) or {}),
         "judgment": judged and public_screen({"algorithms": [], "stocks": [judged]})["stocks"][0],

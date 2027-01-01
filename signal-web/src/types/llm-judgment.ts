@@ -10,14 +10,20 @@ export interface LlmPrices {
   chaseLimit: number;
 }
 
-// /api/llm-judgments/summary 의 종목별 항목. 판정이 없으면 pending 이고 나머지는 null 이다.
+// 가격을 계산한 곳. final 은 외부 판정이나 수정으로 정한 최종 값이고, 나머지는 종목을 고른 출처의 계산값이다.
+export type PriceSource = 'final' | 'recommendation' | 'strategy' | 'screener';
+
+// /api/llm-judgments/summary 의 종목별 항목. 판정이 없으면 pending 이다. 가격은 판정 결과와 관계없이 온다.
 export interface LlmSummary {
   code: string;
   status: LlmStatus;
   confidence: number | null;
+  // 가격 판정의 승률. 판정이 계산한 가격이 아니면 null 이다.
+  price_confidence: number | null;
   entry: number | null;
   stop: number | null;
   target: number | null;
+  price_source: PriceSource | null;
   judged_at: string | null;
   expires_at: string | null;
 }
@@ -32,7 +38,9 @@ export interface LlmRepresentative {
   price_confidence: number | null;
   reason: string | null;
   prices: LlmPrices | null;
-  judged_at: string;
+  price_source: PriceSource | null;
+  // 판정 없이 출처의 가격만 있으면 null 이다.
+  judged_at: string | null;
   expires_at: string | null;
 }
 

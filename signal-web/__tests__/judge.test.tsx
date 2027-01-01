@@ -272,7 +272,7 @@ describe('AI 추천', () => {
   });
 
   it('현재가 바로 다음에 진입가, 손절가, 목표가와 신뢰도를 표시하고 그 뒤에 선정 이유를 둔다', () => {
-    const llm = { '005930': { code: '005930', status: 'valid' as const, confidence: 70, entry: 99000, stop: 95000, target: 108000,
+    const llm = { '005930': { code: '005930', status: 'valid' as const, confidence: 70, price_confidence: null, price_source: 'final' as const, entry: 99000, stop: 95000, target: 108000,
       judged_at: null, expires_at: null } };
     const text = renderToStaticMarkup(<JudgeList now={now} data={data} llm={llm} />).match(/<article[\s\S]*?<\/article>/)![0].replace(/<[^>]+>/g, ' ');
     expect(text).toMatch(/\+[\d.]+%\s+진입가\s+99,000원\s+손절가\s+95,000원\s+목표가\s+108,000원\s+신뢰도[\s\S]*선정 이유/);

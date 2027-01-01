@@ -91,7 +91,7 @@ ETF 는 판정 목록과 별도로 더한다: `collect.py` 가 커버드콜·ETN
 
 `signal-api/app/services/join.py`는 최신 스냅샷으로 재무·수급·외부 링크와 현재가를 갱신한다. 신호 시각과 전략 계획은 스캔 기준을 유지한다. 공개 응답에는 별도의 가격 공개 규칙을 적용한다.
 
-대표 LLM 판정, 최신 AI 추천, 외부 PATCH는 `ticker_values`를 공유한다. 조회 시 만료와 `prices_valid`를 확인한다. 정산에는 원본을 쓴다.
+대표 LLM 판정, 최신 AI 추천, 외부 PATCH는 `ticker_values`를 공유한다. 화면에는 탈락하거나 만료된 종목의 가격도 판정 상태와 함께 표시하고, 최종 가격이 없으면 선정 출처의 계획 가격을 쓴다. 매매에 쓸 수 있는지는 `prices_valid`로 확인한다. 정산에는 원본을 쓴다.
 
 weights.yml(가중치)는 `--interview` 실행 또는 git 배포로 생성. `strategy_weights_by_regime` (3-label BULL/NEUTRAL/BEAR 매트릭스)로 regime-aware ensemble을 적용한다. 구형 `fng_modifier`는 설정 호환용이며 runtime에는 적용하지 않는다. `.cache/regime_analysis.json`(시장 국면)은 `collect.py` 실행 시 HMM 분석으로 자동 생성.
 `data/holding_recommendations.json`(상황별 최적 holding 추천)은 `scripts/aggregate_holding_recommendations.py` 로 WF 백테스트 결과를 marginal table 로 집계해 생성. signals_builder 가 응답 시점에 DecisionMeta.recommended_holding_bars/holding_confidence/holding_status 채움.

@@ -211,9 +211,9 @@ curl https://sigbora.com/api/muse-results
 | `latest` | 생성 시각이 가장 최근인 리스트 전체(`received_at` 포함). 없으면 `null` |
 | `history` | 항상 빈 배열. 지난 추천은 제공하지 않으며 하위호환을 위해 필드만 유지한다 |
 
-`picks[]`의 `entry`, `stop`, `target`은 종목별 최종 값이 통과했고 만료되지 않았으며 세 가격이 모두 있을 때만 최종 가격을 준다. 그 외에는 `null`이다. 진입·손절·목표 가격이 든 문장은 빠진다.
+`picks[]`의 `entry`, `stop`, `target`은 [LLM 요약](llm-judgments-api.md#get-apillm-judgmentssummary)과 같은 가격이다. 탈락하거나 만료돼도 주고, 최종 가격이 없으면 추천 원본의 가격을 쓴다. 진입·손절·목표 가격이 든 문장은 빠진다.
 
-만료 전에는 `filter_passed`, `score`, `win_prob`에 각각 종목별 최종 통과 여부, 점수, 신뢰도를 넣는다. 비운 점수나 신뢰도는 `null`이다. 최종 값이 없거나 만료되면 세 필드는 추천 원본을 사용하고 가격은 공개하지 않는다. [종목별 수정](external-service-api.md)은 원본 추천으로 정산하는 가상 계좌에 영향을 주지 않는다.
+만료 전에는 `filter_passed`, `score`, `win_prob`에 각각 종목별 최종 통과 여부, 점수, 신뢰도를 넣는다. 비운 점수나 신뢰도는 `null`이다. 최종 값이 없거나 만료되면 세 필드는 추천 원본을 사용한다. [종목별 수정](external-service-api.md)은 원본 추천으로 정산하는 가상 계좌에 영향을 주지 않는다.
 
 투표 수 집계인 `expert1_votes`, `expert2_votes`, `judges24`는 필드 자체가 없다. 저장 파일에는 받은 값이 그대로 남는다.
 

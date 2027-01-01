@@ -160,13 +160,13 @@ it('AI 추천과 함께 있어도 판정 이력과 추천의 승률과 가격은
 
 const representative: LlmRepresentative = {
   status: 'valid', confidence: 72, price_confidence: 64, reason: '눌림 이후 거래량 회복',
-  prices: { entry: 20000, stop: 19200, target: 21800, chaseLimit: 20300 },
+  prices: { entry: 20000, stop: 19200, target: 21800, chaseLimit: 20300 }, price_source: 'final',
   judged_at: '2026-06-01T16:40:00+09:00', expires_at: '2026-06-02T15:30:00+09:00',
 };
 
 it('대표 판정은 맨 위에 계획 전체를 표시하고 전략별 판정은 아래에 따로 둔다', async () => {
   const { host, text, plan, articles } = await render({ representative, judgments: [final], ai: true });
-  expect(plan).toMatch(/AI 매매 계획.*신뢰도72%.*유효 상태통과.*가격 신뢰도64%/);
+  expect(plan).toMatch(/AI 매매 계획.*신뢰도72%.*유효 상태통과.*가격 승률64%/);
   expect(plan).toMatch(/진입가20,000원.*추격 한도20,300원.*손절가19,200원.*목표가21,800원/);
   expect(plan).toMatch(/근거 · 눌림 이후 거래량 회복.*판정 2026-06-01 16:40 KST · 유효 기한 2026-06-02 15:30 KST/);
   expect(plan).toContain('모델이 추정한 값');
@@ -181,22 +181,32 @@ it('가격 없이 통과한 종목은 통과와 신뢰도를 표시하고 가격
   const { text, plan } = await render({
     representative: { ...representative, price_confidence: null, prices: null }, judgments: [final], ai: true,
   });
-  expect(plan).toMatch(/신뢰도72%.*유효 상태통과.*가격 신뢰도—/);
+  expect(plan).toMatch(/신뢰도72%.*유효 상태통과.*가격 승률—/);
   expect(text).not.toMatch(/진입가|추격 한도|손절가|목표가|null|undefined|NaN/);
 });
 
 it.each([
   ['excluded', '매매 제외', '제외 사유'],
-  ['skip', '계획 없음', '계획이 없는 사유'],
+  ['skip', '진입 보류', '보류 사유'],
   ['invalid', '안전 기준 미충족', '근거'],
   ['expired', '판정 만료', '근거'],
   ['delayed', '갱신 지연', '근거'],
   ['pending', '판정 대기 중', '근거'],
-] as const)('대표 판정이 %s 이면 상태와 사유만 표시하고, 가격이 섞여 와도 숨긴다', async (status, label, reason) => {
+] as const)('대표 판정이 %s 이면 상태와 사유를 가격과 함께 표시한다', async (status, label, reason) => {
   const { plan } = await render({ representative: { ...representative, status } });
   expect(plan).toContain('유효 상태' + label);
   expect(plan).toContain(reason + ' · 눌림 이후 거래량 회복');
-  expect(plan).not.toMatch(/진입가|추격 한도|손절가|목표가|20,000|19,200|21,800|20,300/);
+  expect(plan).toMatch(/진입가20,000원.*추격 한도20,300원.*손절가19,200원.*목표가21,800원/);
+  expect(plan).not.toContain('가격 출처');
+});
+
+it('판정 없이 출처의 가격만 있으면 대기 중 상태와 가격 출처를 표시한다', async () => {
+  const { plan } = await render({ representative: {
+    status: 'pending', confidence: null, price_confidence: null, reason: null, judged_at: null, expires_at: null,
+    prices: { entry: 20000, stop: 19200, target: 21800, chaseLimit: 20000 }, price_source: 'strategy',
+  } });
+  expect(plan).toMatch(/유효 상태판정 대기 중.*진입가20,000원.*가격 출처 · 전략 계산/);
+  expect(plan).not.toMatch(/판정 \d|null|undefined|NaN/);
 });
 
 it('대표 판정만 있는 종목도 상세를 열고, 대표 판정이 없으면 대기 중으로 표시한다', async () => {

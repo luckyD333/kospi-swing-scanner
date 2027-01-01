@@ -188,7 +188,7 @@ it('전략 신호, AI 추천, 스크리너 카드는 같은 항목을 같은 순
   const cards = mergeCards([signal],
     homeMuse({ latest: { generated_at: '2026-12-28T14:30:00+09:00', picks: [picks[10]] } } as unknown as MuseResultsResponse),
     homeScreen({ ...example, stocks: [stock('Z', 90)] } as unknown as JudgeScreenResponse),
-    { S: { code: 'S', status: 'valid', confidence: 70, entry: 124000, stop: 118000, target: 139000, judged_at: null, expires_at: null } });
+    { S: { code: 'S', status: 'valid', confidence: 70, price_confidence: null, price_source: 'final', entry: 124000, stop: 118000, target: 139000, judged_at: null, expires_at: null } });
   const host = document.createElement('div');
   const rows = cards.map((card, i) => {
     host.innerHTML = renderToStaticMarkup(<TickerCard card={card} index={i} />);
