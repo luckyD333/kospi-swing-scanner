@@ -2,9 +2,9 @@ import { CORE_NAMES } from './labels';
 
 // 전략 id의 접두어로 화면 이름을 정한다. API의 label은 등록되지 않은 전략에만 쓴다.
 const STRATEGY_NAMES: Record<string, string> = {
-  one: '과매도 반등',
-  six: '돌파 후 지지 확인',
-  seven: '추세 전환',
+  one: CORE_NAMES.S1,
+  six: CORE_NAMES.S6,
+  seven: CORE_NAMES.S7,
 };
 
 export function formatStrategyLabel(id: string, fallback: string): string {

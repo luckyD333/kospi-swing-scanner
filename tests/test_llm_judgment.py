@@ -22,6 +22,7 @@ from core.llm_judgment import (
     round_krx_tick,
     validate_judgment,
 )
+from core.store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads((Path(__file__).parent / "fixtures" / "llm_prices.json").read_text(encoding="utf-8"))
@@ -87,11 +88,18 @@ def test_entry_actions_can_pass(action: str) -> None:
     assert validate_judgment({**FILTER, "action": action}, PRICE, "swing").passed
 
 
-def test_skip_fails_with_its_code_and_ignores_prices() -> None:
+def test_skip_fails_with_its_code_and_keeps_prices() -> None:
     result = validate_judgment({"action": "skip", "win_prob": 80, "excludeCode": EXCLUDE_CODES[0]}, PRICE, "swing")
-    assert (result.passed, result.reasons, result.excludeCode, result.prices) == (
-        False, ("filter_skip",), EXCLUDE_CODES[0], None,
-    )
+    assert (result.passed, result.reasons, result.excludeCode) == (False, ("filter_skip",), EXCLUDE_CODES[0])
+    assert (result.prices.entry, result.prices.stop, result.prices.target) == (10000, 9600, 10600)
+
+
+@pytest.mark.parametrize("price_raw", [
+    None, [], {**PRICE, "entry": "10000"}, {**PRICE, "stop": 10000}, {**PRICE, "stop": -5}, {**PRICE, "target": 9000},
+])
+def test_skip_drops_unusable_prices(price_raw: object) -> None:
+    result = validate_judgment({"action": "skip", "win_prob": 80, "excludeCode": "other"}, price_raw, "swing")
+    assert (result.reasons, result.prices) == (("filter_skip",), None)
 
 
 @pytest.mark.parametrize(("filter_raw", "price_raw", "reasons"), [
@@ -106,9 +114,9 @@ def test_skip_fails_with_its_code_and_ignores_prices() -> None:
     (FILTER, {**PRICE, "chaseLimit": "10100"}, ("price_invalid:chaseLimit",)),
     ({**FILTER, "win_prob": 40}, None, ("filter_win_prob_low", "price_missing")),
 ])
-def test_malformed_responses_fail_without_prices(filter_raw: object, price_raw: object, reasons: tuple) -> None:
+def test_malformed_responses_fail(filter_raw: object, price_raw: object, reasons: tuple) -> None:
     result = validate_judgment(filter_raw, price_raw, "swing")
-    assert (result.passed, result.reasons, result.prices) == (False, reasons, None)
+    assert (result.passed, result.reasons, result.prices is None) == (False, reasons, price_raw is not PRICE)
 
 
 def test_unknown_style_is_a_caller_error() -> None:
@@ -157,8 +165,8 @@ def test_price_skip_never_passes_and_keeps_code(code: str) -> None:
     """P0-4, P1-6: 규칙을 모두 만족하는 가격이 있어도 skip 이면 탈락이다."""
     for prices in ({}, {"entryPrice": None, "chaseLimit": None, "stopPrice": None, "targetPrice": None}):
         result = _approved(action="skip", excludeCode=code, **prices)
-        assert (result.passed, result.reasons, result.action, result.excludeCode, result.prices) == (
-            False, ("price_skip",), "skip", code, None,
+        assert (result.passed, result.reasons, result.action, result.excludeCode, result.prices is None) == (
+            False, ("price_skip",), "skip", code, bool(prices),
         )
 
 
@@ -239,13 +247,13 @@ def call_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., h
 
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", "test-token")
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", "test-token")
 
     def call(method: str, url: str, body: dict | None = None) -> httpx.Response:
         async def send() -> httpx.Response:
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-                return await client.request(method, url, json=body, headers={"X-Muse-Token": "test-token"})
+                return await client.request(method, url, json=body, headers={"X-Sig-Bora-Token": "test-token"})
 
         return asyncio.run(send())
 
@@ -271,6 +279,8 @@ def test_documented_payload_is_stored_and_published(call_api: Callable[..., http
 
 
 @pytest.mark.parametrize(("text", "status"), [
+    ("target20", 201),
+    ("TARGET_2 12000", 422),
     ("현재 100주 갖고 있어", 422),
     ("1,000주를 가지고 있다", 422),
     ("24인 중 15인이 매수 의견", 422),
@@ -365,15 +375,17 @@ def test_state_must_describe_the_judged_stock(
 
 
 def test_judgment_without_state_is_recorded_as_rejected(call_api: Callable[..., httpx.Response]) -> None:
-    """P1-13: state 를 보내지 않으면 두 응답이 모두 맞아도 탈락이고 가격을 내보내지 않는다."""
+    """P1-13: state 를 보내지 않으면 두 응답이 모두 맞아도 탈락이다. 가격은 표시한다."""
     without_state = {key: value for key, value in _body().items() if key != "state"}
     for body in (without_state, _body(id="null", state=None)):
         response = call_api("POST", API_URL, body)
         assert response.status_code == 201
         outcome = response.json()
-        assert (outcome["passed"], outcome["reject_reasons"], outcome["prices"]) == (False, ["state_missing"], None)
+        assert (outcome["passed"], outcome["reject_reasons"]) == (False, ["state_missing"])
+        assert outcome["prices"]["entry"] == 10000
     (public,) = call_api("GET", f"{API_URL}/005930").json()["judgments"]
-    assert (public["passed"], public["reject_reasons"], public["prices"]) == (False, ["state_missing"], None)
+    assert (public["passed"], public["reject_reasons"]) == (False, ["state_missing"])
+    assert public["prices"] == outcome["prices"]
     web = (ROOT / "signal-web/src/lib/llm-judgments.ts").read_text(encoding="utf-8")
     assert "state_missing:" in web, "웹이 사유를 한국어로 표시한다"
 
@@ -443,9 +455,8 @@ def test_ledger_rows_saved_before_the_fix_show_restored_values(
 
     before = old_row()
     assert (before["win_prob"], before["action"], before["excludeCode"]) == shown
-    # 오래된 판정은 만료 규칙으로 가격이 숨겨진다
     assert (before["passed"], before["reject_reasons"], before["prices"]) == (
-        result["passed"], result["reasons"], None,
+        result["passed"], result["reasons"], prices,
     )
     assert call_api("POST", API_URL, _body()).status_code == 201
     assert old_row() == before
@@ -500,10 +511,9 @@ def test_muse_results_hide_vote_counts_but_store_them(
         "judges24": {"buy": 15, "neutral": 5, "sell": 2, "hold": 2},
     }
     members = {"judges24": [{"name": "최위원", "stance": "buy", "reason": None}]}
-    path = tmp_path / "judge_screen.json"
-    path.write_text(json.dumps({
+    Store(tmp_path).write("judge_screen", {
         "generated_at": "2026-12-28T15:30:00+09:00", "stocks": [{"code": "005930"}], "failed": [],
-    }), encoding="utf-8")
+    }, indent=None)
     posted = call_api("POST", "/api/muse-results", {
         "generated_at": "2026-12-28T15:40:00+09:00",
         "picks": [{"rank": 1, "code": "005930", "name": "가나", "reason": "돌파", **counts, "votes_detail": members}],
@@ -574,15 +584,16 @@ def _assert_open(call_api: Callable[..., httpx.Response]) -> None:
     assert main["reason"] == strategy["reason"] == strategy["state_summary"] == PRICED_REASON
 
 
-def _assert_hidden(call_api: Callable[..., httpx.Response]) -> None:
+def _assert_expired(call_api: Callable[..., httpx.Response]) -> None:
     summary, main, strategy = _views(call_api)
-    assert (summary["status"], summary["entry"], main["status"], main["prices"]) == ("expired", None, "expired", None)
-    assert strategy["prices"] is None
-    assert main["reason"] == strategy["reason"] == strategy["state_summary"] == "수급이 개선됐다."
+    """만료는 상태로만 알리고 가격과 근거는 그대로 보여 준다."""
+    assert (summary["status"], main["status"]) == ("expired", "expired")
+    assert summary["entry"] == main["prices"]["entry"] == strategy["prices"]["entry"] == 10000
+    assert main["reason"] == strategy["reason"] == strategy["state_summary"] == PRICED_REASON
 
 
 @pytest.mark.parametrize("expires_at", ["2026-12-31T16:30:00+09:00", None], ids=["늦은 만료", "만료 없음"])
-def test_prices_never_outlive_the_next_pre_open(
+def test_judgment_expires_at_the_next_pre_open(
     call_api: Callable[..., httpx.Response], clock: Callable[[str], None], tmp_path: Path, expires_at: str | None,
 ) -> None:
     assert [row["status"] for row in _batch(call_api, _universe(), _strategy())] == ["stored"] * 2
@@ -595,10 +606,10 @@ def test_prices_never_outlive_the_next_pre_open(
     clock("2026-12-29T08:09:59+09:00")
     _assert_open(call_api)
     clock("2026-12-29T08:10:00+09:00")
-    _assert_hidden(call_api)
+    _assert_expired(call_api)
 
 
-@pytest.mark.parametrize(("live", "screen", "hidden"), [
+@pytest.mark.parametrize(("live", "screen", "expired"), [
     ((10199, "16:40"), (10000, "16:20"), False),
     ((10200, "16:40"), (10000, "16:20"), True),
     ((9800, "16:40"), (10000, "16:20"), True),
@@ -607,23 +618,23 @@ def test_prices_never_outlive_the_next_pre_open(
     (None, (10200, "16:40"), True),
     (None, None, False),
 ], ids=["2% 미만", "2% 상승", "2% 하락", "스크리너가 최신", "live 가 과거", "스크리너만", "가격 없음"])
-def test_price_move_hides_the_plan(
+def test_price_move_expires_the_plan(
     call_api: Callable[..., httpx.Response], clock: Callable[[str], None], tmp_path: Path,
-    live: tuple[int, str] | None, screen: tuple[int, str] | None, hidden: bool,
+    live: tuple[int, str] | None, screen: tuple[int, str] | None, expired: bool,
 ) -> None:
     _batch(call_api, _universe(), _strategy())
     _assert_open(call_api)
     if live:
-        (tmp_path / "market_snapshot.json").write_text(json.dumps({
+        Store(tmp_path).write("market_snapshot", {
             "generated_at": "2026-12-28T16:00:00+09:00",
             "tickers": {CODE: {"current_price": live[0], "quoted_at": f"2026-12-28T{live[1]}:00+09:00"}},
-        }), encoding="utf-8")
+        }, indent=None)
     if screen:
-        (tmp_path / "judge_screen.json").write_text(json.dumps({
+        Store(tmp_path).write("judge_screen", {
             "generated_at": f"2026-12-28T{screen[1]}:00+09:00", "failed": [],
             "stocks": [{"code": CODE, "name": "가나", "price": screen[0]}],
-        }), encoding="utf-8")
-    (_assert_hidden if hidden else _assert_open)(call_api)
+        }, indent=None)
+    (_assert_expired if expired else _assert_open)(call_api)
 
 
 @pytest.mark.parametrize(("changes", "status", "reason"), [
@@ -698,9 +709,11 @@ def test_index_follows_a_history_changed_elsewhere(
     _batch(call_api, _universe())
     path = tmp_path / "llm_judgments" / f"{CODE}.json"
     saved = json.loads(path.read_text(encoding="utf-8"))
-    saved["history"][0]["judgment"]["filter"]["win_prob"] = 88
+    # 신뢰도와 가격은 최종 값에서 오므로, 판정에서 그대로 주는 만료 기한으로 확인한다.
+    expires_at = "2027-01-04T16:30:00+09:00"
+    saved["history"][0]["judgment"]["expires_at"] = expires_at
     path.write_text(json.dumps(saved), encoding="utf-8")
-    assert _summary(call_api)["confidence"] == 88
+    assert _summary(call_api)["expires_at"] == expires_at
     path.write_text("{", encoding="utf-8")
     assert call_api("GET", f"{API_URL}/summary?codes={CODE}").json()["unavailable"] == [CODE]
     path.unlink()
@@ -743,10 +756,10 @@ def test_batch_prunes_old_universe_history(
 
 
 @pytest.mark.parametrize("source", ["final", "screener"])
-def test_expiry_hides_public_prices_but_preserves_the_received_result(
+def test_expiry_keeps_public_prices_and_the_received_result(
     call_api: Callable[..., httpx.Response], clock: Callable[[str], None], tmp_path: Path, source: str,
 ) -> None:
-    """만료 시각이 없는 일반 판정과 만료 시각이 늦은 대표 판정 모두 다음 거래일 장중에는 가격을 숨긴다."""
+    """만료 시각이 없는 일반 판정과 만료 시각이 늦은 대표 판정 모두 다음 거래일 장중에도 가격을 보여 준다."""
     payload = _body(
         source=source, judged_at=JUDGED_AT, filter=LEGACY_FILTER, price=LEGACY_PRICE,
         reason=PRICED_REASON, state_summary="20일선 위에서 외국인 보유율 상승",
@@ -772,7 +785,40 @@ def test_expiry_hides_public_prices_but_preserves_the_received_result(
 
     clock("2026-12-29T15:00:00+09:00")
     summary, main, expired = _views(call_api)
-    assert (summary["status"], summary["confidence"], summary["entry"]) == ("expired", 70, None)
-    assert (main["status"], main["prices"]) == ("expired", None)
-    assert expired == {**row, "prices": None, "reason": "수급이 개선됐다."}
+    assert (summary["status"], summary["confidence"], summary["entry"]) == ("expired", 70, 10000)
+    assert (main["status"], main["prices"]["entry"]) == ("expired", 10000)
+    assert expired == row
     assert path.read_bytes() == saved
+
+
+def test_old_public_history_hides_forbidden_text(
+    call_api: Callable[..., httpx.Response], clock: Callable[[str], None], tmp_path: Path,
+) -> None:
+    _batch(call_api, _strategy())
+    path = tmp_path / "llm_judgments" / f"{CODE}.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["history"][0]["judgment"].update(reason="2차 목표가 12000원", state_summary="target2 12000")
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    row, = call_api("GET", f"{API_URL}/{CODE}").json()["judgments"]
+    assert row["prices"]["entry"] == 10000
+    assert row["reason"] is row["state_summary"] is None
+
+
+@pytest.mark.parametrize("changes", [
+    {"price": {**APPROVED_PRICE, "targetPrice": 10**19}},
+    {"judged_at": "2000-01-01T09:00:00+09:00", "expires_at": "2000-01-02T09:00:00+09:00"},
+])
+def test_out_of_range_judgment_rejects_only_that_item(
+    call_api: Callable[..., httpx.Response], clock: Callable[[str], None], changes: dict,
+) -> None:
+    bad = _universe("000020", **changes)
+    response = call_api("POST", f"{API_URL}/batch", {"judgments": [bad, _universe()]})
+    body = response.json()
+    assert (response.status_code, body["status"], body["failed_count"], body["stored_count"]) == (200, "partial", 1, 1)
+    rejected, stored = body["results"]
+    assert rejected == {
+        "index": 0, "id": bad["id"], "code": bad["code"], "status": "rejected", "error": "invalid_judgment",
+    }
+    assert stored["status"] == "stored"
+    assert call_api("GET", f"{API_URL}/000020").json()["status"] == "empty"
+    assert _summary(call_api)["entry"] == 10000

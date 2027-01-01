@@ -14,7 +14,7 @@ from core.cache.ohlcv_disk import OhlcvDiskCache
 from core.data_fetch import DataClient, OhlcvCache
 from core.dates import is_same_trading_day, trading_days_since
 from core.judge_data.collect import MARKET_CLOSE, RawCache
-from core.store import Store, StoreNotFoundError
+from core.store import Store, StoreError, StoreNotFoundError
 from core.store.files import file_mtime
 from core.judge_screen_file import judge_universe, load_judge_screen
 from core.paper_trading import KST, account_tickers, advance, initial_state, validate_state
@@ -47,7 +47,7 @@ def load_bars(state: dict, day: str, root: Path) -> dict:
 def run(day: str, data_dir: Path, cache_root: Path) -> bool:
     current = date.fromisoformat(day)
     day = current.isoformat()
-    store = Store(data_dir)
+    store = Store(data_dir, batch=True)
     try:
         state = store.read("paper_trading")
         validate_state(state)
@@ -65,10 +65,14 @@ def run(day: str, data_dir: Path, cache_root: Path) -> bool:
     target = payload.get("target_date") or payload.get("generated_at", "")[:10]
     if target.replace("-", "") != day.replace("-", ""):
         raise ValueError("당일 signals.json이 필요합니다")
-    muse_store = Store(Path(os.getenv("MUSE_DATA_DIR") or data_dir))
+    muse_store = Store(Path(os.getenv("MUSE_DATA_DIR") or data_dir), batch=True)
     try:
         history = muse_store.read("muse_results")["history"]
     except StoreNotFoundError:
+        history = []
+    except StoreError as exc:
+        # 없는 것이 정상인 선택 입력이라 조회 실패도 추천 없음으로 두고 정산을 끝낸다.
+        logger.error("muse_results 조회 실패, 뮤즈 추천 없이 정산: %s", exc)
         history = []
     stock_codes = judge_universe(
         load_judge_screen(

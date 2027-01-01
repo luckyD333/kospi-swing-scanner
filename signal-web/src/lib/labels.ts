@@ -2,6 +2,9 @@
 
 // 핵심 조합 이름. 스크리너, 전략 신호, 성과 계좌가 함께 쓴다.
 export const CORE_NAMES: Record<string, string> = {
+  S1: '과매도 반등',
+  S6: '돌파 후 지지 확인',
+  S7: '추세 전환',
   R1: '저점 급락 반전',
   R5: '신저가 반등',
   R3: '수렴 돌파+수급 확인',
@@ -57,7 +60,7 @@ export function expandTerms(text: string) {
 
 // 'R1 저점권 급락 반전 핵심'이나 '핵심 R1'처럼 코드가 붙은 핵심 조합 이름을 바꾼다.
 export function coreMatchLabel(text: string) {
-  const id = text.match(/^(?:핵심 ?(?:조합 ?)?)?(R[1345])(?![A-Za-z0-9])/)?.[1];
+  const id = text.match(/^(?:핵심 ?(?:조합 ?)?)?(R[1345]|S[167])(?![A-Za-z0-9])/)?.[1];
   return id ? CORE_NAMES[id] : expandTerms(text);
 }
 

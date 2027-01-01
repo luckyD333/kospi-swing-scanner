@@ -17,8 +17,8 @@ import DetailClient from '@/components/DetailClient';
 import FearGreedGauge from '@/components/FearGreedGauge';
 import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
 import type { Signal } from '@/types/signal';
-import type { ScreenData } from '@/types/judge-screen';
-import example from './fixtures/judge-screen.json';
+import type { ScreenList } from '@/types/judge-screen';
+import { resultsProps, screenData, screenList } from './fixtures/screen-list';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams(location.search) }));
 vi.mock('@/lib/api', () => ({
@@ -27,7 +27,11 @@ vi.mock('@/lib/api', () => ({
   fetchJudgeScreen: async () => null, fetchPlanPerformance: async () => null,
   fetchPlanJudgments: async () => null, fetchLlmSummaries: async () => ({}),
   fetchCatalog: async () => null, fetchCandidates: async () => null,
-  fetchJudgeScreenFiltered: async () => null, fetchInformation: async () => [],
+  fetchScreenList: async () => null, fetchScreenStock: async () => ({
+    ...screenData.stocks[0], judges: Array.from({ length: 24 }, (_, i) => ({
+      ...screenData.stocks[0].judges[0], no: i + 1, name: '위원' + (i + 1),
+    })),
+  }),
 }));
 
 const host = document.createElement('div');
@@ -64,7 +68,7 @@ it.each([
   ['/judge', JudgePage],
   ['/candidates', CandidatesPage],
   ['/market', () => MarketPage({ searchParams: Promise.resolve({}) })],
-  ['/screen', ScreenPage],
+  ['/screen', () => ScreenPage({ searchParams: Promise.resolve({}) })],
   ['/performance', PerformancePage],
 ] as const)('%s 메뉴는 해당 탭만 활성화하고 전략 필터를 표시하지 않는다', async (href, page) => {
   host.innerHTML = render(await page());
@@ -141,7 +145,7 @@ it('현재가는 첫 HTML과 마운트 후 같고, 응답에 수식 가격이 �
   expect(raf).not.toHaveBeenCalled();
 });
 
-it('상세 화면의 점수 설명을 한국어로 표시한다', () => {
+it('상세 화면은 전략 선정 근거만 유지한다', () => {
   const factor = { weight: 40, normalized: 0.6, contribution: 24 };
   const detail = adaptDetailV2({
     ticker: '000001', name: '테스트', potential_score: 75, fundamentals: { per: 12 },
@@ -150,16 +154,15 @@ it('상세 화면의 점수 설명을 한국어로 표시한다', () => {
   });
   host.innerHTML = render(<DetailClient detail={detail} marketIndices={{}} />);
   checkMenu(null);
-  expect(host.textContent!.match(/점수 구성 요소/g)).toHaveLength(2);
-  expect(host.textContent).toContain('가중치 × 백분위');
-  expect(host.textContent).toContain('12배');
+  expect(host.textContent).toContain('전략 선정 근거');
+  expect(host.textContent).not.toMatch(/점수 구성 요소|가중치 × 백분위|12배/);
   expect(host.textContent).not.toMatch(/Factor Breakdown|weights\.yml|percentile/);
 });
 
-it('거래량만 있어도 참고 지표를 표시하고 아무 값도 없으면 생략한다', () => {
+it('거래량은 헤더에 표시하고 이전 참고 지표는 생략한다', () => {
   const detail = (live_quote: object) => adaptDetailV2({ ticker: '000001', name: '테스트', live_quote });
   host.innerHTML = render(<DetailClient detail={detail({ volume: 1234 })} marketIndices={{}} />);
-  expect(host.textContent).toMatch(/주가 참고 지표.*거래량1,234/);
+  expect(host.textContent).toContain('거래량 1,234');
   host.innerHTML = render(<DetailClient detail={detail({})} marketIndices={{}} />);
   expect(host.textContent).not.toContain('주가 참고 지표');
 });
@@ -167,7 +170,7 @@ it('거래량만 있어도 참고 지표를 표시하고 아무 값도 없으면
 it('핵심 조합을 고른 뒤 점수 필터를 적용해도 조합을 유지한다', () => {
   history.replaceState(null, '', '/screen?a=R1');
   try {
-    mount(<JudgeScreen data={example as ScreenData} now={Date.now()} />);
+    mount(<JudgeScreen data={screenList()} query="a=R1" now={Date.now()} />);
     const score = [...host.querySelectorAll('button')].find(b => b.textContent === '점수 60점 이상')!;
     score.click();
     expect(location.search).toBe('?a=R1&preset=score');
@@ -176,15 +179,15 @@ it('핵심 조합을 고른 뒤 점수 필터를 적용해도 조합을 유지�
   }
 });
 
-it('스크리너 행은 상세로 연결하고, 링크를 눌러도 행을 펼치지 않는다', () => {
-  mount(<Results stocks={(example as ScreenData).stocks} ids={[]} labels={new Map()} unknownCount={0} />);
+it('스크리너 행은 상세로 연결하고, 링크를 눌러도 행을 펼치지 않는다', async () => {
+  mount(<Results data={screenList()} {...resultsProps} />);
   const link = host.querySelector<HTMLAnchorElement>('tbody a')!;
   expect([link.getAttribute('href'), link.getAttribute('aria-label')]).toEqual(['/signals/000010', '가나 상세 보기']);
   const row = host.querySelector('tbody button')!;
   link.addEventListener('click', event => event.preventDefault());
   act(() => { link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
   expect(row.getAttribute('aria-expanded')).toBe('false');
-  act(() => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   expect(row.getAttribute('aria-expanded')).toBe('true');
   expect(host.textContent).toContain('규칙 판정 24명');
   expect(host.textContent).not.toContain('매수 15');
@@ -219,9 +222,8 @@ it('없는 페이지에서 첫 화면으로 이동할 수 있다', () => {
 it('표 스크롤과 데이터 변경, 0건 후 재표시 시 오른쪽 흐림을 갱신한다', () => {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390);
   const width = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(1200);
-  const stocks = (example as ScreenData).stocks;
-  const results = (rows: ScreenData['stocks']) =>
-    <Results stocks={rows} ids={[]} labels={new Map()} unknownCount={0} />;
+  const { stocks } = screenList();
+  const results = (rows: ScreenList['stocks']) => <Results data={screenList(rows)} {...resultsProps} />;
   mount(results(stocks));
   expect(host.textContent).toContain('옆으로 밀어 보기');
   const scroller = host.querySelector('table')!.parentElement!;
@@ -259,4 +261,24 @@ it('전체 신호가 만료되면 후보 링크를, 필터 적용 후에는 초�
   expect(host.textContent).toContain('신호 1개 중 0개 표시');
   choose('출처', 'AI 추천');
   expect(host.textContent).not.toContain('신호 1개 중 0개 표시');
+});
+
+it('상세는 5개 조회를 병렬로 시작하고 수급 실패와 무관하게 차트와 시세를 표시한다', async () => {
+  const fetcher = vi.fn(async (url: string) => {
+    const key = url.split('/').at(-1);
+    if (key === 'flow') return new Response(null, { status: 503 });
+    const data = key === 'quote' ? { price: 43210, change: -1.2, volume: 1100 }
+      : key === 'chart' ? [{ date: '20261228', close: 43000, volume: 1000 }] : [];
+    return Response.json({ data, fetched_at: '2026-12-28T16:45:00+09:00' });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const detail = adaptDetailV2({ ticker: '000001', name: '테스트' });
+  await act(async () => {
+    mount(<DetailClient detail={detail} marketIndices={{}} />);
+    expect(fetcher.mock.calls.map(([url]) => url.split('/').at(-1))).toEqual(['quote', 'flow', 'chart', 'disclosure', 'news']);
+  });
+  expect(host.textContent).toContain('43,210원');
+  expect(host.textContent).toContain('조회 실패');
+  expect(host.querySelector('svg[aria-label*="종가"]')?.innerHTML).not.toMatch(/NaN|Infinity/);
+  expect(host.querySelector('[aria-label="거래일별 종가"]')?.getAttribute('aria-valuetext')).toContain('43,000원');
 });

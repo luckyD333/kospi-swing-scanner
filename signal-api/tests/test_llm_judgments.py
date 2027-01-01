@@ -23,7 +23,7 @@ SKIP = {"action": "skip", "win_prob": 30, "excludeCode": "market_headwind"}
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     return tmp_path
 
 
@@ -45,7 +45,7 @@ def _strategy(strategy: str, timeframe: str, **changes: Any) -> dict[str, Any]:
 
 
 async def _post(body: Any, token: str | None = TOKEN) -> Response:
-    headers = {} if token is None else {"X-Muse-Token": token}
+    headers = {} if token is None else {"X-Sig-Bora-Token": token}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.post(URL, json=body, headers=headers)
 
@@ -67,8 +67,7 @@ async def test_store_and_read_public_fields(root: Path) -> None:
     body = response.json()
     assert (body["status"], body["code"], body["name"]) == ("ok", CODE, "가나")
     (row,) = body["judgments"]
-    # 오래된 판정은 만료 규칙으로 가격이 숨겨진다
-    assert (row["source"], row["passed"], row["prices"]) == ("final", True, None)
+    assert (row["source"], row["passed"], row["prices"]) == ("final", True, ADJUSTED)
     assert row["reason"] == "거래량을 동반한 돌파"
     # 추천과 모의 계좌 파일은 만들지 않는다 (SQLite DB는 이중 기록 대상이다)
     assert sorted(path.name for path in root.iterdir()) == ["llm_judgments", "sigbora.sqlite3"]
@@ -91,12 +90,14 @@ async def test_store_and_read_public_fields(root: Path) -> None:
 async def test_rejected_judgment_is_stored_as_rejected(
     changes: dict[str, Any], reasons: list[str], win_prob: float | None, action: str | None, exclude_code: str | None,
 ) -> None:
-    """서버가 다시 검증한 결과로 탈락을 정하고, 탈락한 판정의 가격은 어디에도 내보내지 않는다."""
+    """서버가 다시 검증한 결과로 탈락을 정한다. 쓸 수 있는 가격을 보냈으면 탈락과 함께 공개한다."""
     response = await _post(_payload(**changes))
     body = response.json()
-    assert (response.status_code, body["passed"], body["reject_reasons"], body["prices"]) == (201, False, reasons, None)
+    assert (response.status_code, body["passed"], body["reject_reasons"]) == (201, False, reasons)
+    unpriced = reasons[0].startswith("price_missing") or reasons[0].startswith("price_invalid")
+    assert (body["prices"] is None) == unpriced
     (public,) = (await _get()).json()["judgments"]
-    assert (public["passed"], public["reject_reasons"], public["prices"]) == (False, reasons, None)
+    assert (public["passed"], public["reject_reasons"], public["prices"]) == (False, reasons, body["prices"])
     assert (public["win_prob"], public["action"], public["excludeCode"]) == (win_prob, action, exclude_code)
 
 
@@ -149,7 +150,7 @@ async def test_future_judgment_is_rejected() -> None:
 async def test_auth(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for token in (None, "wrong"):
         assert (await _post(_payload(), token)).status_code == 401
-    monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     response = await _post(_payload())
     assert (response.status_code, response.json()) == (503, {"error": "muse_ingest_not_configured"})
     assert not (root / "llm_judgments").exists()
@@ -293,7 +294,7 @@ async def test_approved_responses_and_state_are_kept_privately(root: Path) -> No
 async def test_price_skip_is_rejected_with_its_code(code: str) -> None:
     """P0-4, P1-6"""
     body = (await _post(_approved(action="skip", excludeCode=code))).json()
-    assert (body["passed"], body["reject_reasons"], body["prices"]) == (False, ["price_skip"], None)
+    assert (body["passed"], body["reject_reasons"], body["prices"]["entry"]) == (False, ["price_skip"], 10000)
     (public,) = (await _get()).json()["judgments"]
     assert (public["action"], public["excludeCode"], public["reason"]) == ("skip", code, "가격 근거")
 
@@ -305,7 +306,7 @@ async def test_insufficient_rr_is_recorded_as_skip_with_original(root: Path) -> 
     assert (row["result"]["action"], row["result"]["excludeCode"]) == ("skip", "rr_insufficient")
     assert row["judgment"]["price"] == {**APPROVED_PRICE, "targetPrice": 10100}
     (public,) = (await _get()).json()["judgments"]
-    assert (public["action"], public["excludeCode"], public["prices"]) == ("skip", "rr_insufficient", None)
+    assert (public["action"], public["excludeCode"], public["prices"]["target"]) == ("skip", "rr_insufficient", 10100)
 
 
 async def test_filter_rejection_shows_filter_values() -> None:

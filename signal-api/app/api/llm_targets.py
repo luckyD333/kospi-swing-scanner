@@ -36,7 +36,7 @@ _NO_STORE = {"Cache-Control": "no-store"}
 
 
 def _exposed(data_dir: Path, screen: dict[str, Any], unavailable: list[str]) -> Iterator[tuple[str, str | None, str]]:
-    """(코드, 종목명, 출처). 스크리너는 유니버스 전체를 보이고, 홈과 후보 화면은 아래 세 파일에서만 종목을 고른다."""
+    """(코드, 종목명, 출처). 유니버스, 추천, 보유, 전략 신호를 합친다."""
     for row in (*screen["stocks"], *screen["failed"]):
         yield row["code"], row.get("name"), "universe"
     try:
@@ -46,7 +46,18 @@ def _exposed(data_dir: Path, screen: dict[str, Any], unavailable: list[str]) -> 
     except MuseResultsMalformedError:
         unavailable.append("final")
     try:
-        signals = Store(data_dir).read("signals")["signals"]
+        accounts = Store(data_dir).read("paper_trading")["accounts"]
+        for account in accounts.values():
+            for position in account["positions"]:
+                if not re.fullmatch(r"[0-9A-Za-z]{6}", position["ticker"]):
+                    raise ValueError("보유 종목 코드 형식 오류")
+                yield position["ticker"], position.get("name"), "holding"
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        unavailable.append("holding")
+    try:
+        signals = Store(data_dir, api=True).read("signals")["signals"]
         rows = [
             (row["ticker"], row.get("name"), "strategy") for row in signals
             if row.get("signal_status") != "TARGET_REACHED"
@@ -100,7 +111,7 @@ def get_llm_targets(request: Request, mode: str = "full") -> JSONResponse:
     data_dir = Path(os.getenv("SIGNAL_API_DATA_DIR", "data"))
     cache_root = Path(os.getenv("SIGNAL_API_CACHE_ROOT") or data_dir.parent / ".cache")
     now = datetime.now(KST)
-    screen = load_judge_screen(data_dir / "judge_screen.json")
+    screen = load_judge_screen(data_dir / "judge_screen.json", api=True)
     if screen is None:
         # 일부 종목만 주면 유니버스가 줄어든 것으로 읽힌다
         return JSONResponse(status_code=503, content={"error": "stock_universe_unavailable"}, headers=_NO_STORE)

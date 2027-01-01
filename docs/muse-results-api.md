@@ -4,8 +4,10 @@ Muse 앱이 고른 최종 추천 종목(원칙 10개)을 받아 저장하고 조
 
 | 메서드 | 경로 | 인증 | 용도 |
 |---|---|---|---|
-| `POST` | `/api/muse-results` | `X-Muse-Token` | 추천 리스트 저장 |
+| `POST` | `/api/muse-results` | 쓰기 토큰 | 추천 리스트 저장 |
 | `GET` | `/api/muse-results` | 없음 | 최신 리스트만 반환 |
+
+공용 토큰(`SIG_BORA_INGEST_TOKEN`)이나 [서비스 토큰](./external-service-api.md)을 `X-Sig-Bora-Token` 또는 `Authorization: Bearer`로 보낸다. 서비스 토큰에는 쓰기 권한이 필요하다. 서비스 토큰을 써도 서버에는 공용 토큰을 설정해야 한다.
 
 POST는 서버 간 호출 전용이다. CORS는 GET만 허용하므로 브라우저에서는 호출할 수 없다.
 
@@ -13,7 +15,7 @@ POST는 서버 간 호출 전용이다. CORS는 GET만 허용하므로 브라우
 
 | 환경변수 | 기본값 | 설명 |
 |---|---|---|
-| `MUSE_INGEST_TOKEN` | 없음 | 공유 토큰. 없거나 비어 있으면 POST는 503 |
+| `SIG_BORA_INGEST_TOKEN` | 없음 | 공유 토큰. 없거나 비어 있으면 POST는 503 |
 | `SIGNAL_API_DATA_DIR` | `data` | 저장 디렉터리 |
 | `MUSE_DATA_DIR` | `SIGNAL_API_DATA_DIR` | Muse 전용 저장 디렉터리 |
 
@@ -22,7 +24,7 @@ POST는 서버 간 호출 전용이다. CORS는 GET만 허용하므로 브라우
 ```bash
 # root로 최초 1회 실행
 install -d -o www-data -g www-data -m 0700 /var/lib/signal-api-muse
-(umask 077; set -C; echo "MUSE_INGEST_TOKEN=$(openssl rand -hex 32)" > /etc/signal-api-muse.env)
+(umask 077; set -C; echo "SIG_BORA_INGEST_TOKEN=$(openssl rand -hex 32)" > /etc/signal-api-muse.env)
 systemctl edit signal-api
 # [Service]
 # EnvironmentFile=/etc/signal-api-muse.env
@@ -128,7 +130,7 @@ systemctl restart signal-api
 ```bash
 curl -X POST https://sigbora.com/api/muse-results \
   -H "Content-Type: application/json" \
-  -H "X-Muse-Token: <YOUR_TOKEN>" \
+  -H "X-Sig-Bora-Token: <YOUR_TOKEN>" \
   -d '{
     "generated_at": "2026-12-28T15:40:00+09:00",
     "edition": "close",
@@ -191,7 +193,11 @@ curl -X POST https://sigbora.com/api/muse-results \
 
 같은 `source`와 KST로 정규화한 `generated_at`의 재전송은 최초 저장본과 수신 시각을 유지한다. 변경본은 새 생성 시각으로 전송한다. 서버는 최신본과 최신 마감본(`edition=close`)만 보관하므로 `history_count`는 최대 2다. 더 새로운 추천이 이미 있어 저장하지 않은 전송은 201과 `status=outside_history`로 응답하며 재전송하지 않는다. 정산기는 당일 KST 최신 `close`가 없으면 신규 AI 주문을 보류한다.
 
-서버는 `SIGNAL_API_DATA_DIR/judge_screen.json`의 주식 코드(stocks와 failed)로 검증한다. 판본과 관계없이 `generated_at` 당일 또는 직전 XKRX 거래일 파일을 허용한다. 평일 KST 08:45~15:45 매시 45분 AI 추천을 수신하며 홈·AI 추천 화면은 2분마다 재조회한다. 15:45 마감 확정본은 수신 시점의 최신 스크리너 목록으로 검증한다. ETF 등 목록 밖 코드는 422, 검증 파일 누락·날짜 불일치는 503이다. 마감본은 16:10 마감 배치 전에 도착해야 한다. 정산은 당일 목록으로 다시 확인하므로 당일 목록에서 빠진 종목은 주문하지 않는다.
+서버는 `SIGNAL_API_DATA_DIR`의 DB에 저장된 판정 문서의 주식 코드(stocks와 failed)로 검증한다. 판본과 관계없이 `generated_at` 당일 또는 직전 XKRX 거래일 판정을 허용한다. 평일 KST 08:45~15:45 매시 45분 AI 추천을 수신하며 홈·AI 추천 화면은 2분마다 재조회한다. 15:45 마감 확정본은 수신 시점의 최신 스크리너 목록으로 검증한다. ETF 등 목록 밖 코드는 422, 판정 문서 누락·날짜 불일치는 503이다. 마감본은 16:10 마감 배치 전에 도착해야 한다. 정산은 당일 목록으로 다시 확인하므로 당일 목록에서 빠진 종목은 주문하지 않는다.
+
+새로 저장한 추천이 최신본이면 종목별 최종 값에 `filter_passed`, `win_prob`, `score` 중 값이 있는 항목을 반영한다. 세 가격은 원 단위로 반올림한 뒤 1~10억 원 범위이고 손절가 < 진입가 < 목표가 순서일 때만 함께 반영한다. 중복 전송은 최종 값을 바꾸지 않는다.
+
+기존 값이 없거나 만료됐으면 새로 구성한다. 이때 통과 여부를 생략하면 통과로 본다. 새로 구성하거나 세 가격을 교체하면 근거를 비우고 추천 생성일 다음 거래일 08:10 KST에 만료한다. 그 외에는 기존 기한을 유지한다.
 
 ## GET /api/muse-results
 
@@ -205,13 +211,17 @@ curl https://sigbora.com/api/muse-results
 | `latest` | 생성 시각이 가장 최근인 리스트 전체(`received_at` 포함). 없으면 `null` |
 | `history` | 항상 빈 배열. 지난 추천은 제공하지 않으며 하위호환을 위해 필드만 유지한다 |
 
-`picks[]`의 `entry`, `stop`, `target`은 항상 `null`이고, 진입·손절·목표 가격이 든 문장은 빠진다. 투표 수 집계인 `expert1_votes`, `expert2_votes`, `judges24`는 필드 자체가 없다. 저장 파일에는 받은 값이 그대로 남는다.
+`picks[]`의 `entry`, `stop`, `target`은 [LLM 요약](llm-judgments-api.md#get-apillm-judgmentssummary)과 같은 가격이다. 탈락하거나 만료돼도 주고, 최종 가격이 없으면 추천 원본의 가격을 쓴다. 진입·손절·목표 가격이 든 문장은 빠진다.
+
+만료 전에는 `filter_passed`, `score`, `win_prob`에 각각 종목별 최종 통과 여부, 점수, 신뢰도를 넣는다. 비운 점수나 신뢰도는 `null`이다. 최종 값이 없거나 만료되면 세 필드는 추천 원본을 사용한다. [종목별 수정](external-service-api.md)은 원본 추천으로 정산하는 가상 계좌에 영향을 주지 않는다.
+
+투표 수 집계인 `expert1_votes`, `expert2_votes`, `judges24`는 필드 자체가 없다. 저장 파일에는 받은 값이 그대로 남는다.
 
 저장된 리스트가 없으면 `200 {"status":"empty","latest":null,"history":[]}`. 503을 포함한 모든 GET 응답에 `Cache-Control: no-cache`가 붙는다.
 
 ## 저장 파일
 
-`<MUSE_DATA_DIR>/muse_results.json`
+기본 모드에서 SQLite의 `muse_results` 문서와 호환 파일 `<MUSE_DATA_DIR>/muse_results.json`에 함께 기록한다. 아래는 호환 파일의 구조다.
 
 ```json
 {
@@ -241,11 +251,12 @@ curl https://sigbora.com/api/muse-results
 | 상태 | 본문 | 원인과 조치 |
 |---|---|---|
 | 401 | `{"error":"unauthorized"}` | 헤더 없음 또는 토큰 불일치 |
+| 403 | `{"error":"scope_forbidden"}` | 서비스에 쓰기 권한 없음 |
 | 413 | `{"error":"payload_too_large"}` | 본문이 256KB 초과 |
 | 422 | `{"error":"generated_at_in_future"}` | 생성 시각이 서버보다 5분 넘게 미래 |
 | 422 | `{"detail":[...]}` | JSON 오류 또는 스키마 위반(길이·개수 상한 포함). `detail[].loc`에서 위치 확인 |
 | 500 | | 저장 실패. 디렉터리 쓰기 권한과 디스크 용량 확인 |
-| 503 | `{"error":"muse_ingest_not_configured"}` | 서버에 `MUSE_INGEST_TOKEN` 없음 |
+| 503 | `{"error":"muse_ingest_not_configured"}` | 서버에 `SIG_BORA_INGEST_TOKEN` 없음 |
 | 503 | `{"error":"muse_results_malformed"}` | 저장 파일 손상(스키마 위반 포함) 또는 읽기 실패. GET과 POST 공통. 파일은 덮어쓰지 않으므로 복구하거나 다른 곳으로 옮긴 뒤 재전송 |
 
 토큰은 본문보다 먼저 확인하므로, 미인증 요청은 본문이 잘못되거나 너무 커도 401(또는 503)을 받는다.

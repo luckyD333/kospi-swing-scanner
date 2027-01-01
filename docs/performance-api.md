@@ -1,6 +1,6 @@
 # 기계적 매매 성과 API
 
-저장소 루트에서 거래일마다 장 마감 후 일봉 수집, `build_judge`, 당일 `signals.json` 생성을 마친 뒤 한 번 실행한다.
+[마감 배치](../deploy/close.sh)가 판정 → 수집 → 신호 생성 → 당일 판정 검증을 마친 뒤 실행한다. 계좌를 정산하고 나면 [계획 원장](plan-ledger.md)을 별도로 정산한다. Muse 계좌는 원본 추천을 사용한다. 종목별 최종 가격을 수정해도 정산 가격은 바뀌지 않는다.
 
 ```bash
 .venv/bin/python scripts/paper_trade.py
@@ -9,8 +9,8 @@
 
 기본값은 KST 오늘, `data`, `.cache`다. 두 번째 명령은 별도 fixture 디렉터리 사용 예다. API의 `SIGNAL_API_DATA_DIR`은 배치의 data 디렉터리와 일치해야 한다.
 
-- 첫 거래일에 8계좌를 함께 시작한다. 백필과 리셋은 없다. XKRX 휴장일과 같은 날짜 재실행은 건너뛴다. 날짜 역행, 거래일 누락, 당일 신호 파일 부재 또는 기준일 불일치 시 저장 전에 중단한다. 누락된 거래일부터 해당 날짜의 입력으로 순서대로 실행한다.
-- `paper_trading.json`은 임시 파일을 쓴 뒤 원자적으로 교체한다. `schema_version`은 `"1.0"`이며 `accounts`는 ID를 키로 하는 객체다. `consumed_muse_generated_at`은 소비한 시각 문자열 배열이다. API에서 추가하는 계산 필드는 저장하지 않는다.
+- 첫 거래일에 8계좌를 함께 시작한다. 백필과 리셋은 없다. XKRX 휴장일과 같은 날짜 재실행은 건너뛴다. 날짜 역행, 거래일 누락, 당일 신호 문서 부재 또는 기준일 불일치 시 저장 전에 중단한다. 누락된 거래일부터 해당 날짜의 입력으로 순서대로 실행한다.
+- 기본 모드에서 계좌 상태는 SQLite의 `paper_trading` 문서에 저장한다. 호환 파일 `paper_trading.json`은 임시 파일을 쓴 뒤 원자적으로 교체한다. `schema_version`은 `"1.0"`이며 `accounts`는 ID를 키로 하는 객체다. `consumed_muse_generated_at`은 소비한 시각 문자열 배열이다. API에서 추가하는 계산 필드는 저장하지 않는다.
 - 계좌당 최초 50,000,000원, 주문당 10,000,000원 고정, 보유와 대기 합계 최대 5종목이다. 전략 1 일·주·1시간봉과 r1/r2 fallback은 한 계좌, 전략 6 일·주봉도 한 계좌다. 통합 신호 all은 제외한다.
 - 다음 거래일 시가 × 1.001로 매수한다. 수량은 고정 주문액을 매수 체결가로 나눈 몫이며 현금이 부족하거나 0주면 취소한다. 매도는 기준가 × 0.999다. 양쪽 각각 0.1%(왕복 약 0.2%)는 수수료·세금·슬리피지를 합친 비용이다. 스크리너 계획 원장은 왕복 0.3%를 쓰므로 두 성과를 직접 비교하지 않는다([비용 비교](./plan-ledger.md#4-비용-가정-비교)).
 - 매수일부터 1일로 센다. 저가가 손절가 이하이면 시가와 손절가 중 낮은 값, 고가가 목표가 이상이면 시가와 목표가 중 높은 값을 적용한다. 동시 도달은 손절 우선이다. 이어서 R3 종가가 돌파선의 97% 미만인지, 만기인지 순서대로 평가하며 둘 다 종가 기준이다.
@@ -51,7 +51,7 @@ id는 strategy_one_d_v2, strategy_six_channel_grid, strategy_seven_cfi, strategy
 
 주문은 ticker, name, signal_date, entry(신호 기준가), stop, target, holding_limit(만기 거래일 수), breakout_line과 전략 score 또는 뮤즈 rank를 담는다. 뮤즈의 entry, stop, target과 돌파선이 없는 경우 해당 값은 null이다.
 
-보유분은 주문에 quantity, avg_price(비용 포함), entry_date, holding_days, close(최근 종가), current_price, unrealized_pnl을 추가한다. 평가손익은 (현재가 − 평균단가) × 수량이다. market_snapshot.json의 generated_at이 정산일 직후 첫 XKRX 거래일인 경우에만 tickers[ticker].current_price를 적용한다. offset이 없으면 KST로 해석한다. 시각이 없거나 잘못된 경우, 다른 날짜이거나 유효한 양수 가격이 없으면 close를 쓴다. 마감 곡선은 변경하지 않는다.
+보유분은 주문에 quantity, avg_price(비용 포함), entry_date, holding_days, close(최근 종가), current_price, unrealized_pnl을 추가한다. 평가손익은 (현재가 − 평균단가) × 수량이다. DB의 market_snapshot 문서에 있는 generated_at이 정산일 직후 첫 XKRX 거래일인 경우에만 tickers[ticker].current_price를 적용한다. offset이 없으면 KST로 해석한다. 시각이 없거나 잘못된 경우, 다른 날짜이거나 유효한 양수 가격이 없으면 close를 쓴다. 마감 곡선은 변경하지 않는다.
 
 거래는 보유분의 저장 필드(current_price와 unrealized_pnl 제외)에 exit_date, exit_price, reason(stop, target, breakout, expiry), pnl(비용 반영 실현손익)을 추가한다.
 

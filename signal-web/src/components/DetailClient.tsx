@@ -3,16 +3,19 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import type { Panel } from '@/lib/api';
 import type { DetailProps, MatchProps } from '@/lib/adapt';
-import { HOLDING_GUIDE_ENABLED } from '@/lib/adapt';
-import type { DecisionFactor, MarketIndex, RegimeScore, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
-import { componentLabel, componentValue, confirmationLabel, regimeLabel as regimeName, timeframeLabel } from '@/lib/labels';
+import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
+import { componentLabel, componentValue, timeframeLabel } from '@/lib/labels';
 import { tradingViewUrl } from '@/lib/external-links';
-import { confirmationColor, signalStatusBadge } from '@/lib/signal-colors';
+import { signalStatusBadge } from '@/lib/signal-colors';
 import MenuRow from '@/components/MenuRow';
 import TopNav from './TopNav';
 import PriceDisplay from './PriceDisplay';
-import DetailSection, { StatGrid } from './DetailSection';
+import DeepAnalysis, { useAnalysis } from './DeepAnalysis';
+import { formatChange, formatKST, formatPrice } from '@/lib/judge';
+import { directionOf } from '@/lib/home-grid';
+import DetailSection from './DetailSection';
 import Footer from './Footer';
 import AboutOverlay from './LazyAboutOverlay';
 import styles from './Detail.module.css';
@@ -24,19 +27,17 @@ export interface DetailSource {
 
 interface Props {
   detail: DetailProps;
+  evidence?: Panel['evidence'];
   // 종목을 선정한 출처. 배지를 누르면 해당 구역으로 이동한다.
   sources?: DetailSource[];
   notices?: string[];
   // 상단 가격의 출처와 시각
   priceSource?: string;
   showStrategy?: boolean;
-  // 가격 바로 아래의 대표 AI 매매 계획
-  aiPlan?: ReactNode;
   // AI 추천·스크리너·전략별 LLM 판정 구역
   children?: ReactNode;
   marketIndices: Record<string, MarketIndex>;
   targetDateDisplay?: string;
-  marketRegime?: Record<string, RegimeScore> | null;
   marketBreadth?: Record<string, BreadthScore> | null;
   marketAxes?: Record<string, AxesScore> | null;
   fearGreed?: FearGreedSnapshot | null;
@@ -45,143 +46,18 @@ interface Props {
   marketPhase?: MarketPhaseSnapshot | null;
 }
 
+const anchors = {
+  'deep-analysis': '심층 분석', 'source-ai': 'AI 분석', 'source-screen': '기술 분석', 'source-strategy': '전략 선정 근거',
+};
+
 const C_GOOD = 'var(--quality-good)';
 const C_BAD = 'var(--quality-bad)';
-
-const REGIME_COLORS: Record<string, string> = { BULL: 'var(--gain)', BEAR: 'var(--loss)' };
 
 const COMPONENT_STATUS = {
   ok: { label: '충족', tone: C_GOOD },
   warn: { label: '주의', tone: C_BAD },
   miss: { label: '미충족', tone: 'var(--muted)' },
 };
-
-const fmt = (n: number | null): string => n == null ? '—' : n.toLocaleString('ko-KR');
-
-// 추천 보유 기간 (상황별 holding 추천 — plan: warm-percolating-cosmos.md)
-function HoldingGuide({ detail: { holdingStatus, recommendedHoldingBars, holdingConfidence } }: { detail: DetailProps }) {
-  if (!HOLDING_GUIDE_ENABLED || !holdingStatus) return null;
-  return (
-    <DetailSection title="권장 보유 기간">
-      <p className={styles.note}>
-        {holdingStatus === 'OK' && recommendedHoldingBars != null
-          ? `${recommendedHoldingBars}일${holdingConfidence != null ? ` (신뢰도 ${Math.round(holdingConfidence * 100)}%)` : ''}`
-          : holdingStatus === 'SKIP' ? '진입 비추천 (강한 하락 추세)' : '데이터 부족'}
-      </p>
-    </DetailSection>
-  );
-}
-
-function Reference({ detail }: { detail: DetailProps }) {
-  const { per, high52w, low52w, rsi1d, rsi1w, rsi1h, marketCapDisplay, volumeDisplay, foreignRatioPct } = detail;
-  const rsi = (label: string, value: number | null) => ({
-    label,
-    value: value != null ? value.toFixed(1) : '—',
-    tone: value == null ? undefined : value < 30 ? C_GOOD : value > 70 ? C_BAD : undefined,
-    sub: value != null && (value < 30 ? '과매도' : value > 70 ? '과매수' : '중립'),
-  });
-  return (
-    <DetailSection title="주가 참고 지표">
-      <StatGrid items={[
-        { label: '주가수익비율(PER)', value: per != null && per > 0 ? `${per}배` : '—' },
-        { label: '52주 고가', value: fmt(high52w) },
-        { label: '52주 저가', value: fmt(low52w) },
-      ]} />
-      <StatGrid items={[
-        rsi('일봉 상대강도지수(RSI)', rsi1d),
-        rsi('주봉 상대강도지수(RSI)', rsi1w),
-        rsi('1시간봉 상대강도지수(RSI)', rsi1h),
-      ]} />
-      <StatGrid items={[
-        { label: '시가총액', value: marketCapDisplay ?? '—' },
-        { label: '거래량', value: volumeDisplay, sub: '당일 기준' },
-        { label: '외국인 비율', value: foreignRatioPct != null ? `${foreignRatioPct.toFixed(1)}%` : '—', sub: '최근 공시' },
-      ]} />
-    </DetailSection>
-  );
-}
-
-function FactorTable({ factors }: { factors: DecisionFactor[] }) {
-  return (
-    <div className={styles.factors}>
-      <h3>점수 구성 요소</h3>
-      <div className={styles.factorHead}>
-        <span>요인</span><span>가중치</span><span>기여도</span><span>값</span>
-      </div>
-      {factors.map(f => {
-        const fill = f.weight > 0 ? Math.min(100, (f.contribution / f.weight) * 100) : 0;
-        return (
-          <div key={f.key}>
-            <span>{f.label}</span>
-            <span>{f.weight.toFixed(0)}%</span>
-            <div className={styles.bar}>
-              <div style={{ width: `${Math.max(fill, fill > 0 ? 1 : 0).toFixed(1)}%` }} />
-            </div>
-            <span>{f.contribution.toFixed(1)}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function Potential({ detail, dayRegime }: { detail: DetailProps; dayRegime: RegimeScore | null }) {
-  const { potentialScore, confirmationLevel, activeRegime, ensembleScore, regimeLabel } = detail;
-  if (potentialScore == null) return null;
-  const factors = detail.potentialFactors ?? [];
-  const [top1, top2] = [...factors].sort((a, b) => b.contribution - a.contribution);
-  const summary = top1 && top2
-    ? `${top1.label}(${top1.contribution.toFixed(1)})과 ${top2.label}(${top2.contribution.toFixed(1)}) 항목이 잠재력 점수에 가장 크게 기여했어요.`
-    : top1
-    ? `${top1.label}(${top1.contribution.toFixed(1)})이 잠재력 점수의 주요 기여 요인이에요.`
-    : '기여 요인 데이터가 비어 있어요.';
-
-  return (
-    <DetailSection title="잠재력 점수">
-      <div className={styles.score}>
-        <div>
-          <strong>{potentialScore.toFixed(1)}</strong>
-          <span>/ 100</span>
-          {confirmationLevel && (
-            <span style={{ color: confirmationColor(confirmationLevel) }}>{confirmationLabel(confirmationLevel)}</span>
-          )}
-        </div>
-        <div>
-          {dayRegime && (
-            <span>
-              <span style={{ color: REGIME_COLORS[dayRegime.regime] ?? 'var(--flat)' }}>{regimeName(dayRegime.regime)}</span>
-              {' '}{dayRegime.score} · 일봉 시장 국면
-            </span>
-          )}
-          {activeRegime && activeRegime !== dayRegime?.regime && <span>신호 시점 {regimeName(activeRegime)}</span>}
-          {ensembleScore != null && (
-            <span>
-              {ensembleScore.toFixed(2)} 다전략 합의도{regimeLabel ? ` · ${regimeName(regimeLabel)} 국면 가중` : ''}
-            </span>
-          )}
-        </div>
-      </div>
-      <p className={styles.note}>{summary}</p>
-      <FactorTable factors={factors} />
-      <p className={styles.note}>
-        가중치는 가중치 설정에서 정한 비중, 기여도 막대는 해당 요인의 백분위 1.0 대비 달성도 (가득 차면 전체 후보 중 1위), 값은 가중치 × 백분위.
-      </p>
-    </DetailSection>
-  );
-}
-
-function Opportunity({ detail: { opportunityScore, opportunityFactors, matches } }: { detail: DetailProps }) {
-  if (opportunityScore == null) return null;
-  return (
-    <DetailSection title="기회 점수">
-      <div className={styles.score}>
-        <div><strong>{opportunityScore.toFixed(1)}</strong><span>/ 100</span></div>
-        {matches[0] && <span>{matches[0].strategy.label} · {timeframeLabel(matches[0].strategy.timeframe)} 기준</span>}
-      </div>
-      {!!opportunityFactors?.length && <FactorTable factors={opportunityFactors} />}
-    </DetailSection>
-  );
-}
 
 function Match({ match }: { match: MatchProps }) {
   const status = signalStatusBadge(match.signalStatus);
@@ -211,31 +87,44 @@ function Match({ match }: { match: MatchProps }) {
 }
 
 export default function DetailClient({
-  detail, sources = [], notices = [], priceSource, showStrategy = true, aiPlan, children,
-  marketIndices, targetDateDisplay, marketRegime, marketBreadth, marketAxes, fearGreed, vKospi, marketPhase, scanFreshnessWarning,
+  detail, evidence, sources = [], notices = [], priceSource, showStrategy = true, children,
+  marketIndices, targetDateDisplay, marketBreadth, marketAxes, fearGreed, vKospi, marketPhase, scanFreshnessWarning,
 }: Props) {
   const router = useRouter();
+  const [active, setActive] = useState('deep-analysis');
+  useEffect(() => {
+    const sections = Object.keys(anchors)
+      .map(id => document.getElementById(id)).filter((node): node is HTMLElement => !!node);
+    const update = () => {
+      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+      const selected = atBottom ? sections.at(-1) : sections.filter(node => node.getBoundingClientRect().top <= 112).at(-1);
+      setActive(selected?.id ?? 'deep-analysis');
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, []);
+  const [refresh, setRefresh] = useState(0);
   const [aboutOpen, setAboutOpen] = useState(false);
   const onCloseAbout = useCallback(() => setAboutOpen(false), []);
 
   useEffect(() => {
-    const id = setInterval(() => router.refresh(), 120_000);
+    const id = setInterval(() => {
+      setRefresh(value => value + 1);
+      router.refresh();
+    }, 120_000);
     return () => clearInterval(id);
   }, []);
 
   const { name, nameEn, ticker, matches, generatedAtDisplay, signalDate, naverUrl } = detail;
+  const sections = useAnalysis(ticker, refresh);
+  const live = sections.quote?.data;
   const meta = showStrategy ? [
     matches.length > 1 && `${matches.length}개 전략 매칭`,
     matches[0] && `${matches[0].strategy.label} · ${timeframeLabel(matches[0].strategy.timeframe)}`,
     generatedAtDisplay,
     signalDate && `신호 시각 ${signalDate.replace(/T00:00:00$/, '').replace('T', ' ').slice(0, 16)}`,
   ].filter(Boolean).join(' · ') : '';
-  // 전략 신호가 없는 종목에는 참고 지표 데이터가 없다. 거래량은 값이 없으면 '—'다.
-  const hasReference = detail.volumeDisplay !== '—' || [
-    detail.per, detail.high52w, detail.low52w, detail.rsi1d, detail.rsi1w, detail.rsi1h,
-    detail.marketCapDisplay, detail.foreignRatioPct,
-  ].some(value => value != null);
-
   return (
     <div className="page-with-footer">
       <MenuRow />
@@ -252,7 +141,15 @@ export default function DetailClient({
         onOpenAbout={() => setAboutOpen(true)}
       />
 
-      <Link href="/" className="menu-back">← 목록으로</Link>
+      <div className={styles.toolbar}>
+        <Link href="/" className="menu-back">← 목록으로</Link>
+        <div className={styles.links}>
+          {naverUrl && <a href={naverUrl} target="_blank" rel="noopener noreferrer"
+            aria-label={name + ' 네이버 금융에서 보기'}>네이버 금융 ↗</a>}
+          <a href={tradingViewUrl(ticker)} target="_blank" rel="noopener noreferrer"
+            aria-label={name + ' 트레이딩뷰 차트 보기'}>TradingView ↗</a>
+        </div>
+      </div>
 
       {notices.length > 0 && (
         <div role="alert" className={styles.notices}>
@@ -261,49 +158,45 @@ export default function DetailClient({
       )}
 
       <header className={styles.hero}>
-        {sources.length > 0 && (
-          <nav aria-label="선정 출처" className={styles.sources}>
+        <div className={styles.identity}>
+          <div className={styles.title}>
+            <h1>{name}</h1>
+            {ticker !== name && <span>{ticker}</span>}
+          </div>
+          {sources.length > 0 && <nav aria-label="선정 출처" className={styles.sources}>
             {sources.map(({ id, label }) => <a key={id} href={'#' + id}>{label}</a>)}
-          </nav>
-        )}
-        {meta && <p className={styles.meta}>{meta}</p>}
-        <div className={styles.title}>
-          <h1>{name}</h1>
-          <span>{ticker}</span>
+          </nav>}
+          {nameEn && <p className={styles.meta}>{nameEn}</p>}
         </div>
-        <PriceDisplay
-          priceDisplay={detail.priceDisplay}
-          changeDisplay={detail.changeDisplay}
-          direction={detail.direction}
-          fontSize="clamp(20px, 3.5vw, 36px)"
-        />
-        {priceSource && <p className={styles.meta}>가격 기준: {priceSource}</p>}
-        {nameEn && <p className={styles.meta}>{nameEn}</p>}
-        <div className={styles.links}>
-          {naverUrl && <a href={naverUrl} target="_blank" rel="noopener noreferrer"
-            aria-label={name + ' 네이버 금융에서 보기'}>네이버 금융에서 보기</a>}
-          <a href={tradingViewUrl(ticker)} target="_blank" rel="noopener noreferrer"
-            aria-label={name + ' 트레이딩뷰 차트 보기'}>트레이딩뷰 차트 보기</a>
+        <div className={styles.quote}>
+          <PriceDisplay
+            priceDisplay={live ? formatPrice(live.price) : detail.priceDisplay}
+            changeDisplay={live ? formatChange(live.change) : detail.changeDisplay}
+            direction={live ? directionOf(live.change) : detail.direction}
+            fontSize="clamp(26px, 3vw, 34px)"
+          />
+          <div className={styles.meta}>
+            거래량 {live?.volume?.toLocaleString('ko-KR') ?? sections.chart?.data.at(-1)?.volume.toLocaleString('ko-KR') ?? detail.volumeDisplay}
+            {sections.quote ? <span>시세 · {formatKST(live?.time || sections.quote.fetched_at)}</span>
+              : <span>{priceSource && '가격 기준: ' + priceSource} {sections.quote === null && '현재가 조회 실패'}</span>}
+          </div>
         </div>
       </header>
-
-      {aiPlan}
-      {hasReference && <Reference detail={detail} />}
-      {showStrategy && (
-        <div id="source-strategy" className={styles.anchor}>
-          <HoldingGuide detail={detail} />
-          <Potential detail={detail} dayRegime={marketRegime?.['1d'] ?? null} />
-          <Opportunity detail={detail} />
-          {/* 기회 점수는 위에서 대표값으로 보여 주고 여기서는 전략별 선정 근거만 보여 준다 */}
-          {matches.length > 0 && (
-            <DetailSection title={matches.length > 1 ? `매칭 전략 ${matches.length}개` : '전략 선정 근거'}>
-              {matches.map((match, i) => <Match key={i} match={match} />)}
-            </DetailSection>
-          )}
-        </div>
-      )}
+      <nav className={styles.jump} aria-label="종목 분석 바로가기">
+        {Object.entries(anchors).map(([id, label]) =>
+          <a key={id} href={'#' + id} aria-current={active === id ? 'location' : undefined}>{label}</a>)}
+      </nav>
+      <main>
+      <DeepAnalysis sections={sections} evidence={evidence} />
       {children}
+      <DetailSection id="source-strategy" title="전략 선정 근거">
+        {meta && <p className={styles.meta}>{meta}</p>}
+        {showStrategy && matches.length
+          ? matches.map((match, i) => <Match key={i} match={match} />)
+          : <p className={styles.note}>현재 확인된 전략 신호가 없습니다.</p>}
+      </DetailSection>
 
+      </main>
       <Footer />
       <AboutOverlay open={aboutOpen} onClose={onCloseAbout} />
     </div>

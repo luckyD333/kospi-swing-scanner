@@ -1,3 +1,5 @@
+import type { LlmSummary } from './llm-judgment';
+
 export interface Algorithm {
   id: string;
   kind: 'core' | 'strategy' | 'condition';
@@ -48,6 +50,7 @@ export interface ScreenStock {
   checklist: { label: string; ok: boolean | null }[];
   supports: Level[];
   resistances: Level[];
+  metrics?: Record<string, number | null>;
   breakout_line?: number | null; // 이 필드가 생기기 전 배치 결과에는 없다
   exclusions: string[];
   judges: {
@@ -80,3 +83,18 @@ export interface ScreenData {
 export type JudgeScreenResponse = ScreenData | {
   status: 'empty'; generated_at: null; universe: null; algorithms: []; stocks: []; failed: [];
 };
+
+// 목록용 보기(view=list)의 행. 나머지 항목은 펼칠 때 종목 상세에서 받는다.
+export type ScreenListStock = Pick<ScreenStock,
+  'code' | 'name' | 'market' | 'price' | 'pct_change' | 'score' | 'verdict' | 'stage_name' | 'stage_sub'
+  | 'matched' | 'base_date' | 'input_hash'> & {
+  masters: { representative: string };
+  plan: { trade_allowed: boolean | null } | null;
+  llm: LlmSummary | null; // null 이면 이 종목의 판정을 읽지 못한 것이다
+};
+
+export type ScreenList = Omit<ScreenData, 'stocks'> & {
+  stocks: ScreenListStock[]; unknown_count: number; llm_available: boolean;
+};
+
+export type ScreenListResponse = ScreenList | Extract<JudgeScreenResponse, { status: 'empty' }>;

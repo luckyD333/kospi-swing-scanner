@@ -538,3 +538,64 @@ def test_damaged_database_file_with_token_is_503(data: Path, path: str, headers:
     db_path(base_dir=data).write_bytes(b"not a database" * 100)
     response = client.get(path, headers=headers)
     assert (response.status_code, response.json()) == (503, {"error": "storage_failed"})
+
+
+def test_panel_analysis(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", "test-token")
+    headers = {"Authorization": "Bearer test-token"}
+    path = f"/api/stocks/{FAILED}/analysis"
+    people = [{"name": f"분석가 {i}", "verdict": "중립", "reason": "거래량 감소"} for i in range(24)]
+    payload = {"generated_at": "2026-01-01T10:00:00+09:00", "summary": "관망", "risks": "거래량 감소",
+               "agreement": "추세 유지", "disagreement": "수급", "masters": people[:12], "experts": people[12:]}
+    assert client.get(path).json() is None
+    assert client.post(path, json=payload).status_code == 401
+    assert client.post(path, headers=headers, json=payload).status_code == 201
+    assert client.post(path, headers=headers, json={**payload, "experts": people[:12]}).status_code == 422
+    assert client.post(path, headers=headers, json={**payload, "experts": people[:11]}).status_code == 422
+    assert client.post(path, headers=headers, json={**payload, "generated_at": "2025-01-01T00:00:00Z"}).status_code == 409
+    assert client.get(path).json() == payload
+    evidence = {"kind": "disclosure", "published_at": "2026-01-01T09:00:00+09:00", "source": "DART",
+                "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260101000001",
+                "title": "공급계약", "section": "계약 조건", "clause": "해지 가능", "impact": "매출 변동"}
+    for url in ("javascript:alert(0)", "https://example.org@bad.example"):
+        assert client.post(path, headers=headers, json={**payload, "evidence": [{**evidence, "url": url}]}).status_code == 422
+    assert client.post(path, headers=headers, json={**payload, "evidence": [evidence]}).status_code == 201
+    assert client.get(path).json()["evidence"] == [evidence]
+
+
+def test_deep_analysis(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from app.services import deep_analysis
+
+    collector = Mock()
+    collector.fetch_basic.return_value = {"closePrice": "10,000", "fluctuationsRatio": "-1.3"}
+    collector.fetch_chart.return_value = [{"localDate": "20261228", "closePrice": 10000, "openPrice": 9500,
+                                          "highPrice": 10100, "lowPrice": 9400, "accumulatedTradingVolume": 2300}]
+    items = {
+        "trend": [{"bizdate": "20261228", "foreignerPureBuyQuant": "-1,200"}],
+        "news": [{"items": [{"title": "기사", "officeId": "001", "articleId": "0001234567"}]}],
+        "disclosure": [{"title": "계약 공시", "rcpNo": "20261228000001"}],
+    }
+    collector.fetch_item.side_effect = lambda kind, code: items[kind]
+    monkeypatch.setattr(deep_analysis, "create_judge_collector", lambda **kwargs: collector)
+
+    def html(url):
+        if "n.news.naver.com" in url:
+            return '<article id="dic_area">계약 기간이 연장됐다.</article>'
+        if "viewer.do" in url:
+            return "<table><tr><td>계약금액</td><td>10억원</td></tr></table>"
+        return "viewDoc('20261228000001','11','0','0','200','dart3.xsd')"
+
+    monkeypatch.setattr(deep_analysis, "_html", html)
+    path = f"/api/stocks/{JUDGED}/analysis/"
+    assert client.get(path + "quote").json()["data"]["change"] == -1.3
+    assert client.get(path + "flow").json()["data"][0]["foreign"] == -1200
+    assert client.get(path + "chart").json()["data"][0]["close"] == 10000
+    assert client.get(path + "news").json()["data"][0]["clauses"] == ["계약 기간이 연장됐다."]
+    assert client.get(path + "disclosure").json()["data"][0]["clauses"] == ["계약금액 10억원"]
+    collector.fetch_basic.return_value = None
+    assert client.get(path + "quote").status_code == 503
+    items["disclosure"] = [{"title": "정정 공시", "body": "계약 조건 정정", "id": "https://example.org"}]
+    item = client.get(path + "disclosure").json()["data"][0]
+    assert not item["original"] and item["url"] is None

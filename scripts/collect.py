@@ -16,6 +16,7 @@ import logging
 import pathlib
 import sys
 import time
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -37,8 +38,9 @@ from core.decision.product_type import is_swing_ineligible_product_name
 from core.judge_screen_file import load_judge_screen
 from core.paper_trading import account_tickers
 from core.plan_ledger import active_tickers
-from core.store import Store, StoreMalformedError
+from core.store import Store, StoreError, StoreMalformedError, connect, db_path
 from core.store.files import read_json_file, read_parquet_file, write_json_atomic, write_parquet_file
+from core.store.ticker_info import replace_ticker_list
 from core.universe import UniverseFilter, build_universe, from_judge_screen
 from output.snapshot_builder import KST, build_market_snapshot
 
@@ -359,7 +361,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
     # signals.json 시그널 종목을 combined_tickers에 강제 포함
     # (유니버스 상위 N개 밖으로 밀린 종목도 펀더멘털/snapshot에 포함되도록)
     signal_tickers: list[str] = []
-    data_store = Store(pathlib.Path(cfg.cache_root).parent / "data")
+    data_store = Store(pathlib.Path(cfg.cache_root).parent / "data", batch=True)
     if data_store.exists("signals"):
         try:
             signals_data = data_store.read("signals")
@@ -394,6 +396,7 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
     # 오늘이면 미완료 봉이 갱신되어야 하므로 cooldown 무시 (사용자 의도: 매 주기 갱신)
     target_is_today = (target_date == datetime.now().strftime("%Y%m%d"))
 
+    started_at = datetime.now(KST).isoformat()
     for tf in cfg.base_tfs:
         start = min_start if tf == "1m" else day_start
         to_collect = combined_tickers
@@ -478,6 +481,9 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
     manifest_path = Path(cfg.cache_root) / "manifest.json"
     write_json_atomic(manifest_path, manifest, indent=2)
     logger.info(f"manifest 저장: {manifest_path}")
+
+    if screen:
+        _save_ticker_list(screen, etf_tickers, univ.name_lookup)
 
     # 시장 국면 저장 (weights.yml 불필요)
     try:
@@ -593,9 +599,9 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
             cache_root=str(cfg.cache_root),
         )
 
-        snapshot_path = Store(pathlib.Path("data")).write(
-            "market_snapshot", json.loads(snapshot.model_dump_json()), indent=2,
-        )
+        store = Store(pathlib.Path("data"), batch=True)
+        store.save_market(json.loads(snapshot.model_dump_json()), started_at, full=True)
+        snapshot_path = store.compat_path("market_snapshot")
         logger.info(f"[collect] market_snapshot.json 저장 → {snapshot_path}")
         _patch_manifest(manifest_path, {"market_indices_collected_at": market_indices_collected_at})
     except Exception as e:
@@ -609,6 +615,25 @@ def run_collect(cfg: CollectConfig, target_date: str | None = None) -> None:
         pruned_files_1m, pruned_rows_1m = disk.prune_old(max_days=365, tf="1m")
         if pruned_files_1m:
             logger.info(f"캐시 정리(1m): {pruned_files_1m}개 파일, {pruned_rows_1m}행 삭제 (365일 초과)")
+
+
+def _save_ticker_list(screen: dict, etf_tickers: list[str], names: dict[str, str]) -> None:
+    """signal-api 가 DB 만 읽고 종목 목록을 알 수 있게 판정 유니버스 주식과 수집한 ETF 를 저장한다."""
+    markets = {row["code"]: row.get("market") for row in screen["stocks"]}
+    stocks = dict.fromkeys(row["code"] for row in screen["stocks"] + screen["failed"])
+    rows = [
+        {"code": code, "name": names.get(code) or code, "market": markets.get(code), "type": "stock"}
+        for code in stocks
+    ] + [
+        # 국내 ETF 는 모두 유가증권시장에 상장된다
+        {"code": code, "name": names.get(code) or code, "market": "KOSPI", "type": "etf"}
+        for code in etf_tickers if code not in stocks
+    ]
+    try:
+        with closing(connect(db_path(base_dir="data"))) as conn:
+            replace_ticker_list(conn, rows)
+    except StoreError as e:
+        logger.error(f"종목 목록 DB 저장 실패 (skip): {e}")
 
 
 def _subprocess_run(cmd: list[str], **kw):
@@ -870,7 +895,7 @@ def _fetch_v_kospi(target_date: str) -> dict | None:
 def _fetch_market_phase(target_date: str) -> dict | None:
     """지수 일봉(index_daily 공급처) → 장세 페이로드. 수집 실패 시 None.
 
-    공급처 설정 오류(미등록·toss)는 삼키지 않고 명시적으로 실패한다.
+    공급처 설정 오류(미등록)는 삼키지 않고 명시적으로 실패한다.
     """
     src = create_source(kind="index_daily")
     try:

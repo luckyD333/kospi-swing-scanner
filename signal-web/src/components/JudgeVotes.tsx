@@ -47,7 +47,7 @@ function Supporters({ members: supporters }: { members: Member[] }) {
             overflowWrap: 'anywhere', cursor: 'pointer', border: line, borderRadius: 'var(--radius-pill)', maxWidth: '100%',
             background: active === i ? 'var(--hairline)' : 'transparent', padding: '4px 10px 4px 4px',
           }}>
-          <SpeakerAvatar name={member.name} color={colors[member.stance]} /><span>{member.name}</span>
+          <SpeakerAvatar name={member.name} size={24} /><span>{member.name}</span>
         </button>
       ))}
       {current && (
@@ -134,7 +134,7 @@ function meetingGroups({ code, group_conclusions: conclusions, expert1_votes: ex
   };
 }
 
-function GroupSection({ conclusion, title, total, members, extra = [], turns, pick }: Group & { pick: MusePick }) {
+function GroupSection({ conclusion, role, title, total, members, extra = [], turns, pick }: Group & { pick: MusePick }) {
   const partialExperts = total == null && members.length > 0 && members.length < 6;
   return (
     <section>
@@ -163,7 +163,7 @@ function GroupSection({ conclusion, title, total, members, extra = [], turns, pi
       </ul>}
       <Turns turns={turns} picks={[pick]} />
       {conclusion && <div className={styles.conclusion}>
-        <strong>최종 회의 결론</strong>
+        <strong>{`${role} 결론`}</strong>
         <p>{conclusion}</p>
       </div>}
     </section>
@@ -172,24 +172,28 @@ function GroupSection({ conclusion, title, total, members, extra = [], turns, pi
 
 const isFinal = ({ role, stance }: DiscussionTurn) => role === '의장' && stance === 'final';
 
-export default function JudgeVotes({ pick, discussion, children }: { children: React.ReactNode; pick: MusePick; discussion?: DiscussionTurn[] }) {
+export default function JudgeVotes({ pick, discussion, children, columns }: {
+  pick: MusePick; discussion?: DiscussionTurn[]; children?: React.ReactNode; columns?: boolean;
+}) {
   const { groups, judges } = meetingGroups(pick, discussion);
   const finals = discussion?.filter(turn => isFinal(turn) && turn.code?.toUpperCase() === pick.code.toUpperCase()) ?? [];
   return (
     <div style={{ ...ts('button', 'var(--body-strong)'), lineHeight: 1.7, minWidth: 0 }}>
-      {groups.map(group => (
-        <section key={group.role} style={{ borderTop: line, padding: '10px 0' }}>
-          <p>{group.title}{!group.members.length && ' · 명단 미제공'}</p>
-          <Supporters members={group.members.filter(m => m.stance === 'buy' || m.stance === 'for')} />
-          {group.conclusion && <div className={styles.conclusion}>
-            <strong>최종 회의 결론</strong>
-            <p>{group.conclusion}</p>
-          </div>}
-          <ChatDialog button="회의 내용" title={pick.name + ' ' + group.role + ' 회의 내용'}>
-            <GroupSection {...group} pick={pick} />
-          </ChatDialog>
-        </section>
-      ))}
+      <div className={columns ? styles.columns : undefined}>
+        {groups.map(group => (
+          <section key={group.role} style={{ borderTop: line, padding: '10px 0' }}>
+            <p>{group.title}{!group.members.length && ' · 명단 미제공'}</p>
+            <Supporters members={group.members.filter(m => m.stance === 'buy' || m.stance === 'for')} />
+            {group.conclusion && <div className={styles.conclusion}>
+              <strong>{`${group.role} 결론`}</strong>
+              <p>{group.conclusion}</p>
+            </div>}
+            <ChatDialog button="회의 내용" title={pick.name + ' ' + group.role + ' 회의 내용'}>
+              <GroupSection {...group} pick={pick} />
+            </ChatDialog>
+          </section>
+        ))}
+      </div>
       {children}
       {judges && <section style={{ borderTop: line, padding: '10px 0' }}>
         <p>판정단 · 규칙 판정</p>

@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { fetchInformation, fetchJudgeScreen, fetchLlmJudgments, fetchMuseResults, fetchPlanJudgments, fetchSignal, fetchSignals } from '@/lib/api';
+import { fetchPanel, fetchPerformance, fetchJudgeScreen, fetchLlmJudgments, fetchMuseResults, fetchPlanJudgments, fetchSignal, fetchSignals } from '@/lib/api';
 import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
 import { activeSignalCards, groupSignalCards, isHidden, signalTickers } from '@/lib/catalog';
 import { naverFinanceUrl } from '@/lib/external-links';
@@ -10,33 +10,38 @@ import { judgmentFor } from '@/lib/plan-judgments';
 import DetailClient, { type DetailSource } from '@/components/DetailClient';
 import LlmPlan from '@/components/LlmPlan';
 import LlmSection from '@/components/LlmSection';
-import { AiSection, ScreenSection } from '@/components/SourceSections';
-import ExternalInformation from '@/components/ExternalInformation';
+import DetailSection from '@/components/DetailSection';
+import { PanelSection, AiSection, ScreenSection } from '@/components/SourceSections';
 
 export default async function Page({ params }: { params: Promise<{ ticker: string }> }) {
   const { ticker } = await params;
+  if (!/^[0-9a-z]{6}$/i.test(ticker)) notFound();
   const same = (code: string) => code.toUpperCase() === ticker.toUpperCase();
 
   // 신호가 없으면 null, 조회에 실패하면 undefined
-  const [signal, context, muse, judge, judgments, llm, external] = await Promise.all([
+  const [signal, context, muse, judge, judgments, llm, panel] = await Promise.all([
     fetchSignal(ticker).catch((error: Error) => error.message.startsWith('API 404') ? null : undefined),
     fetchSignals().catch(() => null),
     fetchMuseResults().catch(() => null),
     fetchJudgeScreen().catch(() => null),
     fetchPlanJudgments().catch(() => null),
     fetchLlmJudgments(ticker).catch(() => null),
-    fetchInformation({ ticker }),
+    fetchPanel(ticker).catch(() => undefined),
   ]);
 
   const screen = judge?.status === 'ok' ? judge : null;
   const pick = muse?.latest?.picks.find(p => same(p.code));
   const stock = screen?.stocks.find(s => same(s.code));
-  const item = pick ?? stock;
+  const failed = screen?.failed?.find(s => same(s.code));
+  const item = pick ?? stock ?? failed;
   const llmJudgments = llm?.judgments ?? [];
 
-  if (!signal && !item && !llmJudgments.length && !llm?.representative && !external.length) {
+  const performance = !signal && !item && !llmJudgments.length && !llm?.representative
+    ? await fetchPerformance().catch(() => null) : undefined;
+  const holding = performance?.accounts?.flatMap(a => a.positions).find(p => same(p.ticker));
+  if (!signal && !item && !holding && !panel?.summary && !llmJudgments.length && !llm?.representative) {
     // 일부 조회가 실패했다면 없는 종목이라고 단정할 수 없다.
-    if (signal === undefined || !muse || !judge || !llm) throw new Error('종목 데이터를 불러오지 못했습니다');
+    if (signal === undefined || !muse || !judge || !llm || panel === undefined || performance === null) throw new Error('종목 데이터를 불러오지 못했습니다');
     notFound();
   }
 
@@ -63,7 +68,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
 
   const sources: DetailSource[] = [];
   if (showStrategy && context) sources.push({ id: 'source-strategy', label: '전략 신호' });
-  if (pick) sources.push({ id: 'source-ai', label: 'AI 분석' });
+  if (pick || panel?.summary) sources.push({ id: 'source-ai', label: 'AI 분석' });
   if (stock) sources.push({ id: 'source-screen', label: '기술 분석' });
   // 탈락한 판정만 있으면 선정 출처가 아니므로 배지를 달지 않고 구역만 보여 준다.
   if (llmJudgments.some(j => j.passed)) sources.push({ id: 'source-llm', label: 'LLM 판정' });
@@ -104,7 +109,8 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   } : signal ? { ...signal, matches } : {
     // LLM 판정만 있는 종목. 판정 가격은 현재가가 아니므로 상단 가격을 비워 둔다.
     ticker: ticker.toUpperCase(),
-    name: llm?.name,
+    name: holding?.name ?? failed?.name ?? llm?.name ?? ticker,
+    live_quote: holding ? { current_price: holding.current_price } : undefined,
     external_links: { naver_finance: naverFinanceUrl(ticker.toUpperCase()) },
   });
   const signalSource = signal
@@ -114,7 +120,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   const now = Date.now();
 
   return (
-    <DetailClient
+    <DetailClient key={ticker}
       detail={detail}
       sources={sources}
       notices={notices}
@@ -122,21 +128,26 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
       showStrategy={showStrategy}
       marketIndices={context?.market_indices ?? {}}
       targetDateDisplay={context?.target_date_display}
-      marketRegime={context?.market_regime}
+      evidence={panel?.evidence}
       marketBreadth={context?.market_breadth}
       marketAxes={context?.market_axes}
       fearGreed={context?.fear_greed ?? null}
       vKospi={context?.v_kospi ?? null}
       scanFreshnessWarning={context?.scan_freshness_warning}
       marketPhase={context?.market_phase ?? null}
-      aiPlan={llm && <LlmPlan judgment={llm.representative} />}
     >
-      {pick && <AiSection pick={pick} discussion={muse!.latest!.discussion}
-        generatedAt={muse!.latest!.generated_at} now={now} />}
-      {stock && <ScreenSection stock={stock} candidate={candidate} data={screen!} now={now}
-        judgment={judgmentFor(judgments, stock)} />}
-      {llmJudgments.length > 0 && <LlmSection judgments={llmJudgments} now={now} />}
-      <ExternalInformation items={external} />
+      <div id="source-ai" style={{ scrollMarginTop: 98 }}>
+        <PanelSection panel={panel} />
+        {llm && <LlmPlan judgment={llm.representative} />}
+        {pick && <AiSection pick={pick} discussion={muse!.latest!.discussion}
+          generatedAt={muse!.latest!.generated_at} now={now} />}
+        {llmJudgments.length > 0 && <LlmSection judgments={llmJudgments} now={now} />}
+      </div>
+      {stock ? <ScreenSection stock={stock} candidate={candidate} data={screen!} now={now}
+        judgment={judgmentFor(judgments, stock)} /> :
+        <DetailSection id="source-screen" title="기술 분석">
+          <p>{failed?.reason || '현재 확인된 기술 분석 결과가 없습니다.'}</p>
+        </DetailSection>}
     </DetailClient>
   );
 }

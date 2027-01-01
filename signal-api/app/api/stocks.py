@@ -1,6 +1,7 @@
 """종목 목록과 상세 조회(공개), 최종 값 수정과 종목 뉴스(토큰 필요)."""
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import sys
@@ -17,14 +18,15 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from ..models.muse import KST
-from ..models.stocks import StockNewsBatch, ValuesPatch
+from ..models.stocks import PanelAnalysis, StockNewsBatch, ValuesPatch
 from ..public_text import forbidden
-from ..services import stocks
+from ..services import deep_analysis, stocks
 from ..services.external_auth import error, require_token, token_error, validation_error
 from .muse_results import _read_limited_body, _with_body
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.store import StoreError, StoreMalformedError, connect
+from core.store.database import fetch_existing
 from core.store.ticker_info import read_news, save_news
 from core.store.ticker_values import InvalidValuesError, VersionConflictError, patch_values
 
@@ -125,3 +127,41 @@ def post_news(code: Code, payload: StockNewsBatch) -> JSONResponse:
     with closing(connect(stocks.values_db())) as conn:
         save_news(conn, code, [item.model_dump() for item in payload.items])
     return _ok({"status": "stored", "code": code.upper(), "received_count": len(payload.items)}, 201)
+
+
+@router.get("/stocks/{code}/analysis")
+def get_analysis(code: Code) -> JSONResponse:
+    rows = fetch_existing(stocks.values_db(), "SELECT payload_json FROM ticker_analysis WHERE code=?", (code.upper(),))
+    return _ok(json.loads(rows[0][0]) if rows else None)
+
+
+@router.post("/stocks/{code}/analysis")
+def post_analysis(code: Code, payload: PanelAnalysis) -> JSONResponse:
+    """Muse가 확정한 24명 분석 한 건을 원자적으로 교체한다."""
+    members = payload.masters + payload.experts
+    if len({member.name.strip() for member in members}) != 24 or forbidden(payload.model_dump()):
+        return error(422, "invalid_analysis")
+    if any(item.published_at > payload.generated_at for item in payload.evidence):
+        return error(422, "future_evidence")
+    if payload.generated_at > datetime.now(KST):
+        return error(422, "future_analysis")
+    with closing(connect(stocks.values_db())) as conn:
+        result = conn.execute(
+            "INSERT INTO ticker_analysis(code, generated_at, payload_json) VALUES (?, ?, ?) "
+            "ON CONFLICT(code) DO UPDATE SET generated_at=excluded.generated_at, payload_json=excluded.payload_json "
+            "WHERE excluded.generated_at >= ticker_analysis.generated_at",
+            (code.upper(), payload.generated_at.isoformat(timespec="microseconds"), payload.model_dump_json(exclude_unset=True)),
+        )
+        if not result.rowcount:
+            return error(409, "older_analysis")
+    return _ok({"status": "stored", "code": code.upper()}, 201)
+
+
+@router.get("/stocks/{code}/analysis/{section}")
+def get_analysis_section(
+    code: Code, section: Literal["quote", "flow", "chart", "disclosure", "news"],
+) -> JSONResponse:
+    result = deep_analysis.collect(code.upper(), section)
+    if result is None:
+        return error(503, "source_unavailable")
+    return JSONResponse(content=result, headers={"Cache-Control": "public, max-age=60"})

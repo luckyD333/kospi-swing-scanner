@@ -2,8 +2,7 @@
 
 ## POST /api/muse-market
 
-`Content-Type: application/json`과 `X-Muse-Token`을 보낸다. 서버는 JSON 파싱 전에
-`MUSE_INGEST_TOKEN`과 헤더를 `hmac.compare_digest`로 비교한다. 최종 추천 API와 토큰을 공유한다.
+`Content-Type: application/json`을 지정한다. 공용 토큰(`SIG_BORA_INGEST_TOKEN`)이나 [서비스 토큰](./external-service-api.md)을 `X-Sig-Bora-Token` 또는 `Authorization: Bearer`로 보낸다. 서비스 토큰에는 쓰기 권한이 필요하다.
 
 [전송 예시](muse-market-guide.md)의 여섯 필드는 모두 필수다. 최상위와 뉴스 객체 모두 추가 필드를 거부한다.
 

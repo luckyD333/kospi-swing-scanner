@@ -52,17 +52,17 @@ class MarketLoader:
 
     def load(self) -> LoadedMarket | None:
         with self._lock:
-            store = Store(self._path.parent)
-            if not store.exists("market_snapshot", compat_path=self._path):
-                self._cache = None
-                self._cache_set_at = 0.0
-                return None
-
-            now = time.monotonic()
-            if self._cache is not None and (now - self._cache_set_at) < _TTL_SECONDS:
-                return self._cache
-
+            store = Store(self._path.parent, api=True)
             try:
+                if not store.exists("market_snapshot", compat_path=self._path):
+                    self._cache = None
+                    self._cache_set_at = 0.0
+                    return None
+
+                now = time.monotonic()
+                if self._cache is not None and (now - self._cache_set_at) < _TTL_SECONDS:
+                    return self._cache
+
                 data = store.read("market_snapshot", compat_path=self._path)
             except (StoreMalformedError, OSError, ValueError):
                 # market 은 graceful degradation 정책 — 손상돼도 None 반환

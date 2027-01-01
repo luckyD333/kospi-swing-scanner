@@ -13,6 +13,7 @@ from app.services.signal_loader import SignalLoader
 
 from core.paper_trading import LABELS
 
+from .conftest import store_write
 from .llm_helpers import TOKEN, get
 
 DAY = "2026-06-01"
@@ -27,27 +28,35 @@ PLAN = {"entry": ENTRY, "stop": STOP, "target": TARGET}
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     monkeypatch.setattr(signals_module, "_loader", SignalLoader(tmp_path / "signals.json"))
     monkeypatch.setattr(signals_module, "_market_loader", MarketLoader(tmp_path / "market_snapshot.json"))
     return tmp_path
 
 
+# API 가 DB 에서만 읽는 문서는 배치와 같은 저장 함수로 넣는다.
+_STORE_KINDS = {"signals.json": "signals", "market_snapshot.json": "market_snapshot",
+                "judge_screen.json": "judge_screen"}
+
+
 def _save(root: Path, name: str, body: Any) -> Path:
+    kind = _STORE_KINDS.get(name)
+    if kind is not None:
+        return store_write(root, kind, body)
     path = root / name
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
     return path
 
 
-async def _public(url: str, source: Path) -> dict[str, Any]:
-    """두 번 읽어 캐시 뒤에도 가격이 없고, 원본 파일이 그대로인지 확인한 응답."""
+async def _public(url: str, source: Path, allowed: tuple[int, ...] = ()) -> dict[str, Any]:
+    """두 번 읽어 캐시 뒤에도 가격이 없고, 원본 파일이 그대로인지 확인한 응답. allowed 는 공개하는 가격이다."""
     before = source.read_bytes()
     assert any(secret.encode() in before for secret in SECRETS), "원본에 가격이 있어야 의미 있는 검사다"
     for _ in range(2):
         response = await get(url)
         assert response.status_code == 200
-        assert [secret for secret in SECRETS if secret in response.text] == []
+        assert [secret for secret in SECRETS if secret in response.text] == [str(price) for price in allowed]
     assert source.read_bytes() == before
     return response.json()
 
@@ -150,14 +159,16 @@ async def test_muse_results(root: Path, view: str) -> None:
         }
 
     path = _save(root, "muse_results.json", {"history": [result("intraday", "16:00"), result("close", "15:45")]})
-    body = await _public(f"muse-results?view={view}", path)
+    # 추천 종목의 세 가격은 항목으로만 공개하고 문장에서는 뺀다
+    shown = () if view == "timestamp" else (ENTRY, STOP, TARGET)
+    body = await _public(f"muse-results?view={view}", path, shown)
     assert body["history"] == []
     if view == "timestamp":
         assert body["latest"]["picks"] == []
         return
     (pick,) = body["latest"]["picks"]
     assert (pick["price"], pick["score"]) == (70000, 80)
-    assert (pick["entry"], pick["stop"], pick["target"]) == (None, None, None)
+    assert (pick["entry"], pick["stop"], pick["target"]) == (ENTRY, STOP, TARGET)
     if view == "full":
         assert (pick["reason"], pick["counter"]) == ("거래량이 늘었다.", "")
         assert pick["group_conclusions"] == {"expert": "찬성 우세.", "masters": None, "judges": None}

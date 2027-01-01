@@ -134,22 +134,21 @@ def _as_of(value: Any, now: datetime) -> str:
 
 
 # 판정 대상 전체의 상태를 만들 때 종목마다 같은 문서를 다시 읽지 않는다. 돌려준 값은 읽기만 한다.
-# 캐시 키는 store 버전(호환 파일·DB 어느 쪽이 바뀌어도 달라진다)이다.
 @lru_cache(maxsize=2)
 def _parse_snapshot(data_dir: Path, _version: tuple[int, ...]) -> Mapping[str, Any]:
-    return _dict(Store(data_dir).read("market_snapshot"))
+    return _dict(Store(data_dir, api=True).read("market_snapshot"))
 
 
 @lru_cache(maxsize=2)
 def _parse_screen(data_dir: Path, _version: tuple[int, ...]) -> Mapping[str, Any] | None:
-    return load_judge_screen(data_dir / "judge_screen.json")
+    return load_judge_screen(data_dir / "judge_screen.json", api=True)
 
 
 def _read_snapshot(data_dir: Path) -> Mapping[str, Any]:
-    version = Store(data_dir).version("market_snapshot")
-    if version is None:
-        raise _Unavailable("market_snapshot.json 없음")
     try:
+        version = Store(data_dir, api=True).version("market_snapshot")
+        if version is None:
+            raise _Unavailable("market_snapshot.json 없음")
         return _parse_snapshot(data_dir, version)
     except StoreNotFoundError:
         raise _Unavailable("market_snapshot.json 없음") from None
@@ -281,9 +280,15 @@ def _vkospi(snapshot: Mapping[str, Any], now: datetime) -> dict[str, Any]:
     return {"value": value, "change_pct": _number(raw.get("change_pct")), "as_of": raw["asof"]}
 
 
-def _screen_stock(data_dir: Path, code: str, now: datetime) -> tuple[Mapping[str, Any], str]:
-    version = Store(data_dir).version("judge_screen")
-    screen = None if version is None else _parse_screen(data_dir, version)
+def _read_screen(data_dir: Path) -> Mapping[str, Any] | None:
+    try:
+        version = Store(data_dir, api=True).version("judge_screen")
+        return None if version is None else _parse_screen(data_dir, version)
+    except StoreMalformedError:
+        return None
+
+
+def _screen_stock(screen: Mapping[str, Any] | None, code: str, now: datetime) -> tuple[Mapping[str, Any], str]:
     if screen is None:
         raise _Unavailable("judge_screen.json 없음 또는 손상")
     as_of = _as_of(screen.get("generated_at"), now)
@@ -301,14 +306,28 @@ def _quote(screened: Mapping[str, Any], as_of: str) -> dict[str, Any]:
     }
 
 
-def latest_quotes(code: str, now: datetime, *, data_dir: Path) -> dict[str, Any]:
+QuoteDocuments = tuple[Mapping[str, Any], Mapping[str, Any] | None]
+
+
+def read_quote_documents(data_dir: Path) -> QuoteDocuments:
+    """현재가를 찾을 (시장 스냅샷, 판정 결과). 버전 확인도 본문 전체를 읽으므로 여러 종목을 볼 때는 한 번만 읽어 넘긴다."""
+    snapshot: Mapping[str, Any] = {}
+    with suppress(_Unavailable):
+        snapshot = _read_snapshot(data_dir)
+    return snapshot, _read_screen(data_dir)
+
+
+def latest_quotes(
+    code: str, now: datetime, *, data_dir: Path, documents: QuoteDocuments | None = None,
+) -> dict[str, Any]:
     """build_state 와 같은 규칙으로 두 출처의 현재가만 읽은 상태. 읽지 못한 출처는 키가 없다."""
     code, now = code.upper(), now.astimezone(KST)
+    snapshot, screen = documents or read_quote_documents(data_dir)
     stock: dict[str, Any] = {}
     with suppress(_Unavailable):
-        stock["live_quote"] = _live_quote(_read_snapshot(data_dir), code, now)
+        stock["live_quote"] = _live_quote(snapshot, code, now)
     with suppress(_Unavailable):
-        stock["quote"] = _quote(*_screen_stock(data_dir, code, now))
+        stock["quote"] = _quote(*_screen_stock(screen, code, now))
     return {"stock": stock}
 
 
@@ -468,9 +487,11 @@ def _cached_documents(stored: Mapping[str, Any], item: str, now: datetime) -> tu
     return _documents(data, now)
 
 
-def latest_observations(code: str, now: datetime, *, data_dir: Path) -> dict[str, Any]:
+def latest_observations(
+    code: str, now: datetime, *, data_dir: Path, documents: QuoteDocuments | None = None,
+) -> dict[str, Any]:
     """공개 조회에서는 봉·지표를 계산하지 않고 조기 만료에 필요한 입력만 읽는다."""
-    state = latest_quotes(code, now, data_dir=data_dir)
+    state = latest_quotes(code, now, data_dir=data_dir, documents=documents)
     stored = RawCache(data_dir / "judge_cache").load(code.upper())
     for field, item in (("news", "news"), ("disclosures", "disclosure")):
         with suppress(_Unavailable):
@@ -545,7 +566,7 @@ def build_state(
 
     stock: dict[str, Any] = {"code": code}
     try:
-        screened, screen_at = _screen_stock(data_dir, code, now)
+        screened, screen_at = _screen_stock(_read_screen(data_dir), code, now)
     except _Unavailable as exc:
         missing += [{"field": f"stock.{key}", "reason": str(exc)} for key in ("quote", "levels", "ranks")]
     else:

@@ -232,7 +232,9 @@ def collect_stock(
     index = index_bars.get(market)
 
     confirmed_index, intraday = drop_unconfirmed(index or [], status, now)
-    bars = load_cached_bars(cache_root, code, confirmed_index, None if intraday else quoted)
+    bars = None
+    if client.daily_cache_usable:
+        bars = load_cached_bars(cache_root, code, confirmed_index, None if intraday else quoted)
     source = "cache"
     if bars is None:
         chart = parse_bars(_fetch_chart(client, "item", code, STOCK_CHART_DAYS, now))

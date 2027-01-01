@@ -1,58 +1,37 @@
-.main {
-  max-width: 1440px;
-  margin: auto;
-  padding: 40px clamp(16px, 4vw, 48px) 80px;
-  font: var(--ts-body-sm);
-  font-variant-numeric: tabular-nums;
-  color: var(--body);
-  overflow-wrap: anywhere;
-}
-.main header, .main h2, .report h3 { margin: 14px 0; }
+.main h2, .report h3 { margin: 14px 0; }
 .report h3 { font: var(--ts-title-sm); color: var(--ink); }
 .main > section { border-top: 1px solid var(--hairline); padding: 18px 0; }
 .meta { font: var(--ts-caption); color: var(--muted); }
 .warn, .main [role="alert"] { color: var(--quality-warn); }
 .main strong, .report strong { color: var(--ink); }
 .row, .tags, .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.row > p, .tabs { flex-basis: 100%; }
-.row > button { min-height: 40px; }
 .main > div { margin-bottom: 12px; }
-.main button {
-  font: inherit;
-  color: var(--link);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.row button, .tags span {
+.row > p, .tabs { flex-basis: 100%; }
+.row > p { margin: 4px 0; }
+/* 조건 설명의 마지막 줄이 결과 구역의 윗선에 붙지 않게 한다 */
+.main > p + section { margin-top: 12px; }
+.tags span {
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-sm);
-  padding: 6px 10px;
 }
-.row b {
-  display: inline-block;
-  background: var(--hairline);
-  border-radius: var(--radius-pill);
-  padding: 0 7px;
-  margin-left: 4px;
-  color: var(--ink);
-}
-.row .unavailable { border-style: dashed; color: var(--muted); }
-.tabs { margin-bottom: 16px; gap: clamp(8px, 3vw, 32px); }
+.row button:not([aria-pressed=true]):hover { background: var(--hairline); }
+.row button { gap: 4px; flex-wrap: wrap; }
+.row > button { height: auto; min-height: 40px; padding-block: 6px; }
+.row b { font-weight: 400; color: var(--muted); }
+.row .zero:not([aria-pressed=true]) { color: var(--muted); }
+.row .unavailable:not([aria-pressed=true]) { border-style: dashed; color: var(--muted); }
+.tabs { margin-top: 8px; gap: clamp(8px, 3vw, 32px); }
+.tabs button, .scroll button { font: inherit; background: transparent; border: none; cursor: pointer; }
 .tabs button { color: var(--muted); padding: 0 0 8px; border-bottom: 2px solid transparent; }
-.main button:hover, .stock:hover { background: var(--hairline); }
-.main button[aria-pressed=true], .tags span[data-selected=true] {
-  color: var(--ink);
-  border-color: var(--accent);
-  background: #2997ff20;
-}
-.main .tabs button { background: transparent; }
-.main .tabs button:hover { color: var(--ink); }
+.tabs button[aria-pressed=true] { color: var(--ink); border-bottom-color: var(--accent); }
+.tabs button:hover { color: var(--ink); }
+.scroll button { color: var(--link); }
+.scroll button:hover, .stock:hover { background: var(--hairline); }
 .scroll { overflow-x: auto; container-type: inline-size; }
 .scroll table { border-collapse: separate; border-spacing: 0; width: 100%; text-align: left; font: var(--ts-caption); }
 .scroll th, .scroll td {
   border-bottom: 1px solid var(--hairline);
-  padding: 12px 8px;
+  padding: 10px 12px;
   white-space: nowrap;
   font-weight: 400;
 }
@@ -62,9 +41,9 @@
 /* 가로로 밀어도 어느 종목인지 보이도록 첫 열을 고정한다 */
 .scroll thead th:first-child, .stock th { position: sticky; left: 0; z-index: 1; background: var(--canvas); }
 .stock:hover th { background: var(--hairline); }
-.stock button { font: var(--ts-body-sm); margin-bottom: 4px; }
+.stock button { font: var(--ts-body-sm); line-height: 1.2; margin-bottom: 0; }
+.scroll .num { text-align: right; }
 .tags { gap: 4px; }
-.stock .tags { width: 320px; }
 .tags span { padding: 1px 6px; }
 .detail {
   position: sticky;
@@ -83,7 +62,6 @@
 .report .grid h3 { margin: 0 0 6px; }
 .grid article { border-top: 1px solid var(--hairline); padding-top: 10px; }
 
-.stock .verdict { min-width: 220px; }
 .main button:disabled { color: var(--muted); cursor: default; }
 .stock a { color: var(--link); }
 
@@ -94,3 +72,7 @@
     mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
   }
 }
+
+.judges { margin-top: 16px; border-block: 1px solid var(--hairline); }
+.judges summary { padding: 14px 0; cursor: pointer; color: var(--ink); }
+.judges section { padding-block: 12px; }
