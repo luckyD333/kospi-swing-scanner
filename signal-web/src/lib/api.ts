@@ -105,23 +105,30 @@ export async function fetchJudgeScreen(): Promise<JudgeScreenResponse> {
   return data;
 }
 
-const within5s = (signal?: AbortSignal) =>
-  AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])]);
+// 5초 제한과 호출한 쪽의 취소를 함께 건다. AbortSignal.any 는 Safari 17.4, Chrome 116 부터라 쓰지 않는다.
+async function fetchWithin5s<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, 5000);
+  signal?.addEventListener('abort', abort);
+  try {
+    const res = await fetch(API_BASE_URL + path, { cache: 'no-store', signal: controller.signal });
+    if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
+    return await res.json() as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 // 스크리너 목록. 거르기와 정렬은 서버가 하고 query 는 lib/judge-screen.ts 의 listQuery 로 만든다.
-export async function fetchScreenList(query: string, signal?: AbortSignal): Promise<ScreenListResponse> {
-  const path = '/api/judge-screen?view=list' + (query && '&' + query);
-  const res = await fetch(API_BASE_URL + path, { cache: 'no-store', signal: within5s(signal) });
-  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
-  return res.json() as Promise<ScreenListResponse>;
+export function fetchScreenList(query: string, signal?: AbortSignal) {
+  return fetchWithin5s<ScreenListResponse>('/api/judge-screen?view=list' + (query && '&' + query), signal);
 }
 
 // 스크리너에서 펼친 종목의 판정 전체
 export async function fetchScreenStock(code: string, signal?: AbortSignal): Promise<ScreenStock> {
   const path = `/api/stocks/${encodeURIComponent(code)}`;
-  const res = await fetch(API_BASE_URL + path, { cache: 'no-store', signal: within5s(signal) });
-  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
-  const { judgment } = await res.json() as { judgment: ScreenStock | null };
+  const { judgment } = await fetchWithin5s<{ judgment: ScreenStock | null }>(path, signal);
   if (!judgment) throw new Error(`판정 없음: ${path}`);
   return judgment;
 }

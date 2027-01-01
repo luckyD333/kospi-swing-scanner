@@ -87,9 +87,13 @@ export function StockRow({ stock: s, ids, expanded, toggle, ...shared }: Shared 
   );
 }
 
-export default function Results({ data, ids, labels, judgments, sort, onSort, passedOnly, onPassedOnly }: {
+// passedOnly 는 지금 고른 값이고 listPassedOnly 는 data 를 받을 때의 값이다. pending 이면 새 목록을 받는 중이다.
+export default function Results({
+  data, ids, labels, judgments, sort, onSort, passedOnly, onPassedOnly, pending, listPassedOnly,
+}: {
   data: ScreenList; ids: string[]; labels: Map<string, string>; judgments?: PlanJudgmentsResponse | null;
   sort: Sort; onSort: (sort: Sort) => void; passedOnly: boolean; onPassedOnly: (value: boolean) => void;
+  pending: boolean; listPassedOnly: boolean;
 }) {
   const { stocks } = data;
   const [open, setOpen] = useState<string | null>(null);
@@ -117,13 +121,16 @@ export default function Results({ data, ids, labels, judgments, sort, onSort, pa
 
   return (
     <section>
-      <h2 aria-live="polite" style={ts('title-md')}>결과 {stocks.length}종목</h2>
+      <h2 aria-live="polite" style={ts('title-md')}>
+        결과 {stocks.length}종목{pending && <span className={styles.meta}> · 새 목록을 받는 중</span>}
+      </h2>
       {!data.llm_available && <p role="alert">AI 판정을 불러오지 못했습니다.</p>}
-      {(stocks.length > 0 || passedOnly) && <div className={styles.row}>
-        <PassedOnlyButton active={passedOnly} available={stocks.some(s => isPassed(s.llm ?? undefined))} onChange={onPassedOnly} />
+      {(stocks.length > 0 || passedOnly || listPassedOnly) && <div className={styles.row}>
+        <PassedOnlyButton active={passedOnly} onChange={onPassedOnly}
+          available={listPassedOnly || stocks.some(s => isPassed(s.llm ?? undefined))} />
         <span className={styles.meta}>{llmNotice}</span>
       </div>}
-      {!stocks.length ? <p>{passedOnly ? 'AI 판정을 통과한 종목이 없습니다.'
+      {!stocks.length ? <p>{listPassedOnly ? 'AI 판정을 통과한 종목이 없습니다.'
         : `선택한 조건을 충족하는 종목이 없습니다. 확인 불가로 제외된 종목은 ${data.unknown_count}개입니다.`}</p> :
         <>
           <p className={styles.hint}>옆으로 밀어 보기</p>

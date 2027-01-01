@@ -21,5 +21,5 @@ export function screenList(stocks: ScreenListStock[] = screenData.stocks.map(s =
 // 거르기와 정렬을 고르지 않은 Results 의 나머지 인자
 export const resultsProps = {
   ids: [], labels: new Map<string, string>(), sort: { key: 'score', desc: true } as const, onSort: () => {},
-  passedOnly: false, onPassedOnly: () => {},
+  passedOnly: false, onPassedOnly: () => {}, pending: false, listPassedOnly: false,
 };

@@ -55,6 +55,7 @@ afterEach(() => {
   act(() => root.unmount());
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 it('조건을 연달아 누르면 마지막 조건의 결과만 남는다', async () => {
@@ -95,6 +96,79 @@ it('실패한 뒤 조건을 되돌리면 안내 없이 그 조건의 목록을 �
   expect(alerts()).toBe('');
 });
 
+it('새 목록을 받기 전까지만 받는 중이라고 표시하고, 실패하면 안내로 바꾼다', async () => {
+  await render(list('처음'));
+  const before = host.innerHTML;
+  expect(host.querySelector('h2')!.textContent).toBe('결과 1종목');
+  await click('조건X1');
+  expect(host.querySelector('h2')!.textContent).toBe('결과 1종목 · 새 목록을 받는 중');
+  expect(host.textContent).toContain('처음');
+  await calls[0].reply(error());
+  expect(host.textContent).not.toContain('받는 중');
+  expect(alerts()).toContain('다시 시도해 주세요');
+  await click('조건X2');
+  expect(host.textContent).toContain('받는 중');
+  expect(alerts()).toBe('');
+  await calls[1].reply(Response.json(list('나중')));
+  expect(host.querySelector('h2')!.textContent).toBe('결과 1종목');
+  await click('초기화');
+  expect(host.innerHTML).toBe(before);
+});
+
+it('새 배치의 목록을 본 뒤 처음 조건으로 돌아가면 이전 배치의 목록을 쓰지 않고 다시 받는다', async () => {
+  const generated_at = '2027-01-04T16:45:00+09:00';
+  await render(list('이전배치'));
+  await click('조건X1');
+  await calls[0].reply(Response.json(list('새배치조건', { generated_at })));
+  await click('초기화');
+  expect(asked(calls[1])).toBe('/api/judge-screen?view=list');
+  expect(host.textContent).not.toContain('이전배치');
+  await calls[1].reply(Response.json(list('새배치전체', { generated_at })));
+  expect(host.textContent).toContain('새배치전체');
+  expect(host.textContent).toContain('2027-01-04');
+  expect(calls).toHaveLength(2);
+});
+
+it('AbortSignal.any 가 없는 브라우저에서도 목록과 상세를 받는다', async () => {
+  vi.spyOn(AbortSignal, 'any').mockImplementation(() => { throw new TypeError('AbortSignal.any is not a function'); });
+  await render(list('처음'));
+  await click('조건X1');
+  await calls[0].reply(error());
+  await click('다시 시도');
+  await calls[1].reply(Response.json(list('나중')));
+  await click('나중');
+  await calls[2].reply(Response.json({ judgment: screenData.stocks[0] }));
+  expect(host.textContent).toContain('체크리스트');
+  expect(alerts()).toBe('');
+});
+
+it('목록과 상세는 5초 안에 응답이 없으면 실패로 안내한다', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  await render(list('처음'));
+  await click('처음');
+  await click('조건X1');
+  await act(async () => { vi.advanceTimersByTime(4999); });
+  expect(alerts()).toBe('');
+  await act(async () => { vi.advanceTimersByTime(1); });
+  expect(alerts()).toContain('목록을 불러오지 못해');
+  expect(alerts()).toContain('상세를 불러오지 못했습니다');
+});
+
+it('조건을 바꾸거나 행을 접으면 이전 조회를 취소하고 타이머를 남기지 않는다', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  await render(list('처음'));
+  // React 가 쓰는 짧은 타이머를 먼저 끝내고 조회가 만든 타이머만 센다.
+  const timers = () => { vi.advanceTimersByTime(100); return vi.getTimerCount(); };
+  for (const [start, cancel] of [['처음', '처음'], ['조건X1', '초기화']]) {
+    await click(start);
+    expect(timers()).toBe(1);
+    await click(cancel);
+    expect(calls.at(-1)!.signal.aborted).toBe(true);
+    expect(timers()).toBe(0);
+  }
+  expect(calls).toHaveLength(2);
+});
+
 it('새로 고침하면 지금 고른 조건과 정렬로 다시 받고, 서버 렌더가 실패해도 목록을 유지한다', async () => {
   await render(list('처음'));
   await click('등락률');
@@ -130,6 +204,25 @@ it('통과 종목만은 서버에 요청하고, 0건이어도 끌 수 있다', a
   expect(host.textContent).toContain('AI 판정을 통과한 종목이 없습니다');
   await click('통과 종목만');
   expect(host.textContent).toContain('결과 1종목');
+});
+
+it('0건인 통과 종목만을 끄면 새 목록을 받기 전과 실패한 뒤에도 틀린 안내 없이 버튼을 유지한다', async () => {
+  const valid = { code: '000010', status: 'valid' as const, confidence: 60, entry: 1, judged_at: null, expires_at: null };
+  await render(screenList([listStock(screenData.stocks[0], valid)], { algorithms }));
+  await click('조건X1');
+  await calls[0].reply(Response.json(screenList([listStock(screenData.stocks[0], valid)], { algorithms })));
+  await click('통과 종목만');
+  await calls[1].reply(Response.json(screenList([], { algorithms, unknown_count: 3 })));
+  await click('통과 종목만');
+  for (const fail of [false, true]) {
+    if (fail) await calls[2].reply(error());
+    expect(host.textContent).not.toContain('선택한 조건을 충족하는 종목이 없습니다');
+    expect(button('통과 종목만').getAttribute('aria-pressed')).toBe('false');
+    expect(button('통과 종목만').disabled).toBe(false);
+  }
+  await click('다시 시도');
+  await calls[3].reply(Response.json(screenList([], { algorithms, unknown_count: 3 })));
+  expect(host.textContent).toContain('선택한 조건을 충족하는 종목이 없습니다');
 });
 
 it('판정 요약을 읽지 못하면 안내하고 목록은 유지한다', async () => {

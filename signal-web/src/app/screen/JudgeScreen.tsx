@@ -25,6 +25,7 @@ function criteria({ kind, name, desc }: Algorithm) {
 function Scanner({ data, search, judgments, children, ...results }: {
   data: ScreenList; search: string; judgments?: PlanJudgmentsResponse | null; children: ReactNode;
   sort: Sort; onSort: (sort: Sort) => void; passedOnly: boolean; onPassedOnly: (value: boolean) => void;
+  pending: boolean; listPassedOnly: boolean;
 }) {
   const { algorithms, universe, failed } = data;
   const selection = parseSelection(search, algorithms);
@@ -99,6 +100,8 @@ function Scanner({ data, search, judgments, children, ...results }: {
   );
 }
 
+const batchTime = (list: ScreenListResponse | null) => list?.generated_at ? timestamp(list.generated_at) : 0;
+
 // data 는 서버 렌더가 query 로 받은 목록이다. 고른 조건이 query 와 다르면 브라우저가 다시 받는다.
 export default function JudgeScreen({ data, query, now, museAt, judgments }: {
   data: ScreenListResponse | null; query: string; now: number; museAt?: string; judgments?: PlanJudgmentsResponse | null;
@@ -107,23 +110,27 @@ export default function JudgeScreen({ data, query, now, museAt, judgments }: {
   const [sort, setSort] = useState(defaultSort);
   const [passedOnly, setPassedOnly] = useState(false);
   const wanted = listQuery(parseSelection(search), sort, passedOnly);
-  const [list, setList] = useState(data);
+  // 화면의 목록과 그 목록을 받은 쿼리. 새 목록을 받기 전까지 wanted 와 다를 수 있다.
+  const [{ list, listedBy }, setShown] = useState({ list: data, listedBy: query });
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // 이미 더 새로운 배치의 목록을 보여 줬으면 data 로 되돌아가지 않고 다시 받는다.
+  const ready = wanted === query && !(batchTime(data) < batchTime(list)) ? data : null;
   // data 는 2분마다 새로 고칠 때 바뀐다. 그때도 지금 고른 조건으로 다시 받는다.
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const request = data && wanted === query ? Promise.resolve(data) : fetchScreenList(wanted, signal);
+    const request = ready ? Promise.resolve(ready) : fetchScreenList(wanted, signal);
     request.then(next => {
-      if (signal.aborted) return;
-      setList(next);
-      setFailed(false);
+      if (!signal.aborted) setShown({ list: next, listedBy: wanted });
     }, () => {
       if (!signal.aborted) setFailed(true);
     });
-    return () => controller.abort();
-  }, [data, query, wanted, attempt]);
+    return () => {
+      controller.abort();
+      setFailed(false);
+    };
+  }, [data, ready, wanted, attempt]);
   const screenAt = list?.generated_at;
   const stale = screenAt && isBatchStale(timestamp(screenAt), now);
   return (
@@ -137,7 +144,8 @@ export default function JudgeScreen({ data, query, now, museAt, judgments }: {
       {!list ? <p role="alert">판정 결과를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
         : list.status === 'empty' ? <p>아직 배치가 실행되지 않았습니다. 첫 실행 후 판정 결과가 표시됩니다.</p>
         : <Scanner data={list} search={search} judgments={judgments}
-            sort={sort} onSort={setSort} passedOnly={passedOnly} onPassedOnly={setPassedOnly}>
+            sort={sort} onSort={setSort} passedOnly={passedOnly} onPassedOnly={setPassedOnly}
+            pending={listedBy !== wanted && !failed} listPassedOnly={new URLSearchParams(listedBy).has('ai_pass')}>
             {failed && <p role="alert">
               목록을 불러오지 못해 이전 결과를 표시합니다. 다시 시도해 주세요.{' '}
               <button onClick={() => setAttempt(attempt + 1)}>다시 시도</button>
