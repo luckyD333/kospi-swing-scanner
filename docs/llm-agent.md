@@ -59,7 +59,7 @@ pending 항목에는 다음 값이 필요하다.
 
 ## 전 종목 판정
 
-화면에 나오는 모든 종목의 대표 판정을 만드는 작업이다. Space의 pending을 쓰지 않고 signal-api에서 대상을 받는다. 모든 요청에 `X-Muse-Token`을 보낸다.
+화면에 나오는 모든 종목의 대표 판정을 만드는 작업이다. Space의 pending을 쓰지 않고 signal-api에서 대상을 받는다. 모든 요청에 `X-Sig-Bora-Token`을 보낸다.
 
 ### 1. 대상 조회
 
