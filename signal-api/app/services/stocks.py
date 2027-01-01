@@ -14,11 +14,10 @@ from core.store.ticker_info import read_ticker_list
 from core.store.ticker_values import read_values
 
 from ..models.muse import KST
-from ..public_prices import public_screen
 from ..public_text import forbidden
 from .external_auth import data_dir
 from .external_data import _num, ticker_info
-from .web_data import llm_summaries
+from .web_data import llm_summaries, screen_with_scan
 
 _SUMMARY = ("score", "verdict", "stage", "stage_name", "base_date")
 
@@ -129,5 +128,7 @@ def stock_detail(code: str) -> dict[str, Any] | None:
         **universe.item(code, row, values),
         "generated_at": universe.generated_at,
         "info": ticker_info(universe.tickers.get(code) or {}),
-        "judgment": judged and public_screen({"algorithms": [], "stocks": [judged]})["stocks"][0],
+        "judgment": judged and screen_with_scan({
+            "generated_at": universe.generated_at or "", "algorithms": [], "stocks": [judged],
+        })["stocks"][0],
     }

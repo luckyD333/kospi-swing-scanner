@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import logging
 import sys
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from core.dates import trading_sessions
 from core.paper_trading import LABELS, ONE, SIX, account_id
 from core.store import Store, StoreNotFoundError
 
@@ -62,7 +63,15 @@ def screen_with_scan(raw: dict[str, Any]) -> dict[str, Any]:
     """스캔 당시의 선정 결과만 공개 스크리너에 합친다. 원본 판정과 매매 입력은 유지한다."""
     body = {**public_screen(raw), "status": "ok"}
     scan = read_doc("signals") or {}
+    sessions = []
     day = scan.get("target_date")
+    # 휴장일에 재실행한 스캔의 target_date는 달력 날짜이고 확정 봉은 직전 거래일이다.
+    try:
+        target = date.fromisoformat(day)
+        sessions = trading_sessions(target - timedelta(days=20), target)
+        day = sessions[-1].isoformat() if sessions else None
+    except (ValueError, TypeError, OverflowError):
+        day = None
     rows = scan.get("signals")
     hits: dict[str, set[str]] = {key: set() for key in _SCAN_CORES}
     if isinstance(rows, list):
@@ -80,10 +89,11 @@ def screen_with_scan(raw: dict[str, Any]) -> dict[str, Any]:
     unknown = 0
     for stock in body["stocks"]:
         # 장중 스캔은 오늘 기준이지만 스크리너는 전 거래일 확정 봉을 쓴다.
-        same_day = day == stock.get("base_date") or (
+        same_day = day and (day == stock.get("base_date") or (
             stock.get("intraday_excluded") and day == raw["generated_at"][:10]
-        )
-        if not day or not same_day or not isinstance(rows, list):
+            and len(sessions) > 1 and stock.get("base_date") == sessions[-2].isoformat()
+        ))
+        if not same_day or not isinstance(rows, list):
             stock["unknown"] = [*stock.get("unknown", []), *counts]
             unknown += 1
             continue

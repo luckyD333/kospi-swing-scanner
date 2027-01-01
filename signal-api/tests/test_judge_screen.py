@@ -122,3 +122,16 @@ async def test_scan_core_filters_and_cache(data_dir: Path) -> None:
         either = await client.get("/api/judge-screen?a=S1,S7&mode=or")
         assert {s["code"] for s in either.json()["stocks"]} == {"000010", "000020"}
         assert either.json()["unknown_count"] == 1
+
+
+async def test_holiday_scan_matches_last_session_only(data_dir: Path) -> None:
+    store_write(data_dir, "judge_screen", {**BODY, "generated_at": "2027-01-01T21:10:00+09:00", "stocks": [
+        {**BODY["stocks"][0], "base_date": "2026-12-30"},
+        {"code": "000020", "base_date": "2026-12-29", "intraday_excluded": True, "matched": []},
+    ]})
+    store_write(data_dir, "signals", {"target_date": "2027-01-01", "signals": [
+        {"ticker": "000010", "strategy": {"id": "strategy_six_channel_grid"}},
+    ]})
+    current, old = (await _get()).json()["stocks"]
+    assert current["matched"] == ["S6", "R1"]
+    assert old["unknown"] == ["S1", "S6", "S7"]
