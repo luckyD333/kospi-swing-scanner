@@ -10,6 +10,7 @@ import MarketPage from '@/app/market/page';
 import ScreenPage from '@/app/screen/page';
 import PerformancePage from '@/app/performance/page';
 import NotFound from '@/app/not-found';
+import JudgeScreen from '@/app/screen/JudgeScreen';
 import Results from '@/app/screen/Results';
 import CatalogClient from '@/components/CatalogClient';
 import DetailClient from '@/components/DetailClient';
@@ -19,7 +20,7 @@ import type { Signal } from '@/types/signal';
 import type { ScreenData } from '@/types/judge-screen';
 import example from './fixtures/judge-screen.json';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams(location.search) }));
 vi.mock('@/lib/api', () => ({
   fetchPerformance: async () => null, fetchSignals: async () => null,
   fetchMuseResults: async () => null, fetchMuseMarket: async () => null,
@@ -45,10 +46,11 @@ afterEach(() => {
 
 function checkMenu(active: string | null) {
   const menu = host.querySelector('nav[aria-label="추천 및 탐색"]')!;
+  expect(menu.closest('.menu-bar')?.nextElementSibling?.matches('.topnav')).toBe(true);
   const links = [...menu.querySelectorAll('a')];
   expect(links.map(a => [a.textContent, a.getAttribute('href')])).toEqual([
-    ['홈', '/'], ['AI 추천', '/judge'], ['후보', '/candidates'],
-    ['시황', '/market'], ['스크리너', '/screen'], ['성과', '/performance'],
+    ['시황', '/market'], ['AI 분석', '/judge'], ['기술 분석', '/screen'],
+    ['신호 대기', '/candidates'], ['성과', '/performance'],
   ]);
   for (const link of links) {
     const selected = link.getAttribute('href') === active;
@@ -81,12 +83,12 @@ function choose(label: string, value: string) {
   flushSync(() => { select(label).dispatchEvent(new Event('change', { bubbles: true })); });
 }
 
-it('홈은 홈 탭만 활성화하고 출처·자산·정렬 필터만 메뉴 뒤에 표시한다', () => {
+it('홈은 활성 탭 없이 출처·자산·정렬 필터만 메뉴 뒤에 표시한다', () => {
   host.innerHTML = render(<CatalogClient {...props} cards={[]} />);
-  const menu = checkMenu('/');
-  expect([...menu.parentElement!.querySelectorAll('select')].map(s => s.getAttribute('aria-label')))
+  const menu = checkMenu(null);
+  expect([...host.querySelectorAll('select')].map(s => s.getAttribute('aria-label')))
     .toEqual(['출처', '자산', '정렬']);
-  expect(menu.parentElement!.querySelector('.filters label')).toBeNull();
+  expect(host.querySelector('.filters label')).toBeNull();
   expect(menu.querySelector('select')).toBeNull();
 });
 
@@ -160,6 +162,18 @@ it('거래량만 있어도 참고 지표를 표시하고 아무 값도 없으면
   expect(host.textContent).toMatch(/주가 참고 지표.*거래량1,234/);
   host.innerHTML = render(<DetailClient detail={detail({})} marketIndices={{}} />);
   expect(host.textContent).not.toContain('주가 참고 지표');
+});
+
+it('핵심 조합을 고른 뒤 점수 필터를 적용해도 조합을 유지한다', () => {
+  history.replaceState(null, '', '/screen?a=R1');
+  try {
+    mount(<JudgeScreen data={example as ScreenData} now={Date.now()} />);
+    const score = [...host.querySelectorAll('button')].find(b => b.textContent === '점수 60점 이상')!;
+    score.click();
+    expect(location.search).toBe('?a=R1&preset=score');
+  } finally {
+    history.replaceState(null, '', '/');
+  }
 });
 
 it('스크리너 행은 상세로 연결하고, 링크를 눌러도 행을 펼치지 않는다', () => {

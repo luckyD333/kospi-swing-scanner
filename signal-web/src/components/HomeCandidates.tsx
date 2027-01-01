@@ -95,7 +95,7 @@ export default function HomeCandidates({ data, llm }: { data: Candidates | null;
         <div className={styles.row}>
           <p>{baseDates.length > 0 && `종가 기준일 ${baseDates[0]}${baseDates.length > 1 ? ' ~ ' + baseDates.at(-1) : ''} · `}
             판정 생성 {formatKST(generatedAt)} · 2분마다 조회</p>
-          <Link href="/screen">스크리너에서 조건으로 탐색</Link>
+          <Link href="/screen">기술 분석에서 조건으로 탐색</Link>
         </div>
         {isBatchStale(timestamp(generatedAt), Date.now()) && (
           <p role="alert" className={styles.warn}>오래된 데이터 · 최근 갱신 누락</p>

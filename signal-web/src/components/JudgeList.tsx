@@ -21,7 +21,7 @@ function ranked<T extends { rank: number }>(picks: T[]) {
   return [...picks].sort((a, b) => a.rank - b.rank);
 }
 
-// AI 추천 목록과 종목 상세가 함께 쓰는 선정 근거
+// AI 분석 목록과 종목 상세가 함께 쓰는 선정 근거
 export function PickReport({ pick, discussion }: { pick: MusePick; discussion?: DiscussionTurn[] }) {
   const { filter_passed: passed } = pick;
   return (
@@ -90,7 +90,7 @@ export default function JudgeList({ data, now, llm }: {
       <p style={{ ...muted, position: 'sticky', top: 44, zIndex: 2, background: 'var(--canvas)', padding: '10px 0' }}>{notice}</p>
       <header style={{ marginBottom: 24 }}>
         <div style={row}>
-          <h1 style={ts('display-md')}>AI 추천{latest?.picks.length ? ` ${latest.picks.length}종목` : ''}</h1>
+          <h1 style={ts('display-md')}>AI 분석{latest?.picks.length ? ` ${latest.picks.length}종목` : ''}</h1>
           {!!latest?.discussion?.length && (
             <JudgeDiscussion turns={latest.discussion} picks={latest.picks} />
           )}

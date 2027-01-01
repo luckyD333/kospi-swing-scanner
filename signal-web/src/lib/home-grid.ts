@@ -32,6 +32,8 @@ export function directionOf(change: number | null | undefined) {
   return !change ? 'flat' : change > 0 ? 'up' : 'down';
 }
 
+// API의 출처 값은 그대로 두고 화면에만 메뉴 이름을 쓴다.
+export const SOURCE_LABELS = { '전략 신호': '전략 신호', 'AI 추천': 'AI 분석', '스크리너': '기술 분석' };
 export const SOURCES = ['전략 신호', 'AI 추천', '스크리너'] as const;
 export type Source = typeof SOURCES[number];
 

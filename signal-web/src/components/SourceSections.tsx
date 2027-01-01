@@ -26,8 +26,8 @@ export function AiSection({ pick, discussion, generatedAt, now }: {
   pick: MusePick; discussion?: DiscussionTurn[]; generatedAt: string; now: number;
 }) {
   return (
-    <DetailSection id="source-ai" title={`AI 추천 ${pick.rank}위`} meta={
-      <Updated at={generatedAt} stale={isStale(generatedAt, now)} href="/judge" link="AI 추천 보기" />
+    <DetailSection id="source-ai" title={`AI 분석 ${pick.rank}위`} meta={
+      <Updated at={generatedAt} stale={isStale(generatedAt, now)} href="/judge" link="AI 분석 보기" />
     }>
       <div className={styles.body}>
         <PickReport pick={pick} discussion={discussion} />
@@ -43,9 +43,9 @@ export function ScreenSection({ stock, candidate, data, now, judgment }: {
   const labels = new Map(data.algorithms.map(a => [a.id, conditionName(a)]));
   const selected = (stock.score ?? 0) >= SCREEN_MIN_SCORE;
   return (
-    <DetailSection id="source-screen" title="스크리너" meta={
+    <DetailSection id="source-screen" title="기술 분석" meta={
       <Updated at={data.generated_at} stale={isBatchStale(timestamp(data.generated_at), now)}
-        href="/screen" link="스크리너 보기" />
+        href="/screen" link="기술 분석 보기" />
     }>
       <StatGrid items={[
         { label: '점수', value: stock.score ?? '—' },
@@ -55,7 +55,7 @@ export function ScreenSection({ stock, candidate, data, now, judgment }: {
       <div className={styles.body}>
         <p>{selected
           ? `선정 이유 · 점수 ${SCREEN_MIN_SCORE}점 이상`
-          : `점수 ${SCREEN_MIN_SCORE}점 미만으로 스크리너 선정 기준에는 들지 않습니다`}</p>
+          : `점수 ${SCREEN_MIN_SCORE}점 미만으로 기술 분석 선정 기준에는 들지 않습니다`}</p>
         {candidate && (
           <p>
             후보 단계 · <span style={{ color: candidate.tone }}>{candidate.label}</span>

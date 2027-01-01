@@ -63,8 +63,8 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
 
   const sources: DetailSource[] = [];
   if (showStrategy && context) sources.push({ id: 'source-strategy', label: '전략 신호' });
-  if (pick) sources.push({ id: 'source-ai', label: 'AI 추천' });
-  if (stock) sources.push({ id: 'source-screen', label: '스크리너' });
+  if (pick) sources.push({ id: 'source-ai', label: 'AI 분석' });
+  if (stock) sources.push({ id: 'source-screen', label: '기술 분석' });
   // 탈락한 판정만 있으면 선정 출처가 아니므로 배지를 달지 않고 구역만 보여 준다.
   if (llmJudgments.some(j => j.passed)) sources.push({ id: 'source-llm', label: 'LLM 판정' });
 
@@ -78,14 +78,14 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
       ? '전략 신호 스캔이 지연되어 전략 정보를 표시하지 않습니다'
       : '전략 신호는 만료되었거나 진입 시점이 지나 표시하지 않습니다');
   }
-  if (!muse) notices.push('AI 추천을 불러오지 못했습니다');
-  if (!judge) notices.push('스크리너를 불러오지 못했습니다');
+  if (!muse) notices.push('AI 분석을 불러오지 못했습니다');
+  if (!judge) notices.push('기술 분석을 불러오지 못했습니다');
   if (!llm) notices.push('LLM 판정을 불러오지 못했습니다');
 
   // 숨긴 전략의 가격과 지표는 쓰지 않고, 화면에 표시하는 출처의 가격을 쓴다.
   const quotes = [
-    ...(pick ? [{ label: 'AI 추천', at: muse!.latest!.generated_at, item: pick }] : []),
-    ...(stock ? [{ label: '스크리너', at: screen!.generated_at, item: stock }] : []),
+    ...(pick ? [{ label: 'AI 분석', at: muse!.latest!.generated_at, item: pick }] : []),
+    ...(stock ? [{ label: '기술 분석', at: screen!.generated_at, item: stock }] : []),
   ];
   const quote = showStrategy ? undefined : quotes.find(q => q.item.price != null) ?? quotes[0];
   const detail = adaptDetailV2(quote ? {

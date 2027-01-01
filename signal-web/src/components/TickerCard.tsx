@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import type { GridCard } from '@/lib/home-grid';
+import { SOURCE_LABELS, type GridCard } from '@/lib/home-grid';
 import { HOLDING_GUIDE_ENABLED } from '@/lib/adapt';
 import { confirmationLabel, productTypeLabel } from '@/lib/labels';
 import { confirmationColor, signalStatusBadge } from '@/lib/signal-colors';
@@ -62,8 +62,8 @@ export default React.memo(function TickerCard({ card, index }: { card: GridCard;
   const { signalStatus, signalFreshness, productType, source } = card;
   const standalone = source === 'AI 추천' || source === '스크리너';
   const status = signalStatusBadge(signalStatus);
-  const badges: Badge[] = (card.sources ?? []).map(label => ({ label }));
-  if (card.excluded) badges.push({ label: '스크리너 제외 사유 있음', tone: 'var(--quality-warn)' });
+  const badges: Badge[] = (card.sources ?? []).map(source => ({ label: SOURCE_LABELS[source] }));
+  if (card.excluded) badges.push({ label: '기술 분석 제외 사유 있음', tone: 'var(--quality-warn)' });
   if (status) badges.push({ label: status.label, tone: status.color });
   if (signalFreshness?.plan_expired) badges.push({ label: '신호 만료', tone: 'var(--quality-warn)' });
 

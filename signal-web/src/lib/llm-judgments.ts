@@ -28,7 +28,7 @@ export const actionLabels: Record<LlmAction, string> = {
 export const styleLabels: Record<LlmJudgment['style'], string> = { swing: '스윙', day: '단타' };
 
 const SOURCES: Record<LlmJudgment['source'], string> = {
-  final: '최종 추천', strategy: '전략 신호', screener: '스크리너', universe: '전 종목 판정',
+  final: '최종 추천', strategy: '전략 신호', screener: '기술 분석', universe: '전 종목 판정',
 };
 
 // core/llm_judgment.py 의 EXCLUDE_CODES 와 같은 7종.

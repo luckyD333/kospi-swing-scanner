@@ -46,5 +46,5 @@ it('첫 정산 전과 조회 실패를 구분하고, 계좌 성과를 못 불러
   expect(render(<PlanLedger data={null} />)).toContain('role="alert"');
   const html = render(<Performance data={null}><PlanLedger data={data} /></Performance>);
   expect(html).toContain('성과를 불러오지 못했습니다');
-  expect(html).toContain('스크리너 계획 성과');
+  expect(html).toContain('기술 분석 계획 성과');
 });

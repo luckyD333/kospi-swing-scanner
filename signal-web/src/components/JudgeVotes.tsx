@@ -273,7 +273,7 @@ export function JudgeDiscussion({ turns, picks }: { turns: DiscussionTurn[]; pic
   const visible = turns.filter(turn => discussionRole(turn) != null);
   if (!visible.length) return null;
   return (
-    <ChatDialog button="추천 논의" title="AI 추천 논의">
+    <ChatDialog button="추천 논의" title="AI 분석 논의">
       <Turns turns={visible} picks={picks} />
     </ChatDialog>
   );

@@ -82,8 +82,8 @@ export default async function MarketPage({ searchParams }: Props) {
   const externalItems = external.filter(item => !items.some(briefing =>
     briefing.title === item.payload.title || briefing.body_markdown === item.payload.body));
   return <>
-    {nav}
     <MenuRow current="/market" />
+    {nav}
     <Refresh />
     <main className={styles.market} style={ts('body-md')}>
       <h1 style={ts('display-md')}>시황·뉴스</h1>

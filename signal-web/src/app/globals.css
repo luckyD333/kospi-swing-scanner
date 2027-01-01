@@ -129,18 +129,27 @@ strong, b { font-weight: 600; }
 }
 .ticker-card:hover { outline-color: var(--hairline-strong); }
 
-/* 메뉴 탭은 왼쪽, 필터는 오른쪽에 둔다 */
 .menu-bar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--canvas);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   padding: 0 clamp(4px, 3vw, 40px);
   border-bottom: 1px solid var(--hairline);
 }
 .menu-bar nav { display: flex; max-width: 100%; }
+.menu-bar nav a { padding: 16px; }
+.catalog-filters { display: flex; padding: 0 clamp(16px, 4vw, 56px); }
+@media (max-width: 480px) {
+  .menu-bar nav { width: 100%; justify-content: space-between; }
+  .menu-bar nav a { padding: 16px 5px; }
+  .catalog-filters { padding: 8px 0 0; }
+}
 .menu-back {
-  padding: 8px 16px;
-  border-left: 1px solid var(--hairline);
+  align-self: flex-start;
+  padding: 12px clamp(16px, 4vw, 56px);
   color: var(--muted);
   font: var(--ts-caption);
   text-decoration: none;
@@ -174,9 +183,6 @@ strong, b { font-weight: 600; }
 }
 
 .topnav {
-  position: sticky;
-  top: 0;
-  z-index: 100;
   display: flex;
   align-items: center;
   height: 44px;
@@ -198,6 +204,8 @@ strong, b { font-weight: 600; }
   height: 100%;
   overflow-x: auto;
   margin-left: 16px;
+  min-width: 0;
+  justify-content: safe space-between;
 }
 .topnav-strip > :is(span, button) {
   display: flex;
@@ -246,7 +254,7 @@ strong, b { font-weight: 600; }
   .topnav-strip > :is(span, button) { gap: 3px; padding: 0 4px; }
 }
 @media (max-width: 640px) {
-  .topnav { padding: 0 8px; flex-wrap: wrap; height: auto; }
+  .topnav { padding: 0 8px; }
   .topnav button { min-height: 44px; }
   .topnav-strip { margin-left: 8px; }
   .topnav-strip > :is(span, button) { gap: 4px; padding: 0 6px; }

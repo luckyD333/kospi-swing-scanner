@@ -14,6 +14,8 @@
 .warn, .main [role="alert"] { color: var(--quality-warn); }
 .main strong, .report strong { color: var(--ink); }
 .row, .tags, .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row > p, .tabs { flex-basis: 100%; }
+.row > button { min-height: 40px; }
 .main > div { margin-bottom: 12px; }
 .main button {
   font: inherit;

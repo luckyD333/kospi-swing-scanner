@@ -111,7 +111,7 @@ it.each([
   expect(shown()).toEqual(names);
 });
 
-it('스크리너는 점수순을 유지하고, 고르면 신뢰도순 정렬과 통과 종목 필터를 적용한다', () => {
+it('기술 분석은 점수순을 유지하고, 고르면 신뢰도순 정렬과 통과 종목 필터를 적용한다', () => {
   mount(<Results stocks={stocks} ids={[]} labels={new Map()} unknownCount={0} llm={llm} />);
   expect(host.textContent).toContain('모델이 추정한 값');
   expect(shown()).toEqual(names);
@@ -140,7 +140,7 @@ it('통과 종목이 없으면 필터를 고를 수 없고, 고른 뒤 사라지
   expect(shown()).toEqual(names);
 });
 
-it('AI 추천은 추천 순위를 유지하며 판정을 붙이고, 판정 조회 실패를 알린다', () => {
+it('AI 분석은 추천 순위를 유지하며 판정을 붙이고, 판정 조회 실패를 알린다', () => {
   const now = Date.parse(generated_at);
   mount(<JudgeList data={muse} now={now} llm={llm} />);
   expect(shown()).toEqual(names);
@@ -170,7 +170,7 @@ function mockApi(summaryStatus = 200) {
 }
 
 it.each([
-  ['홈', HomePage], ['후보', CandidatesPage], ['AI 추천', JudgePage], ['스크리너', ScreenPage],
+  ['홈', HomePage], ['후보', CandidatesPage], ['AI 분석', JudgePage], ['기술 분석', ScreenPage],
 ])('%s 화면은 판정을 종목별로 반복하지 않고 한 번에 조회하며, 실패해도 목록을 유지한다', async (_, page) => {
   const calls = mockApi();
   host.innerHTML = renderToStaticMarkup(await page());

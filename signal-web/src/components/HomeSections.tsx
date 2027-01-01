@@ -38,7 +38,7 @@ export default function HomeSections({ confirmed, muse, screen }: Props) {
     return (
       <>
         {signals.has(code) && <span className={styles.badge}>전략 신호</span>}
-        {source === 'screen' && recommended.has(code) && <span className={styles.badge}>AI 추천</span>}
+        {source === 'screen' && recommended.has(code) && <span className={styles.badge}>AI 분석</span>}
         {source === 'muse' && highScores.has(code) && <span className={styles.badge}>{SCREEN_MIN_SCORE}점+</span>}
       </>
     );
@@ -46,16 +46,16 @@ export default function HomeSections({ confirmed, muse, screen }: Props) {
 
   return (
     <>
-      <section className={styles.panel} aria-label="AI 추천">
+      <section className={styles.panel} aria-label="AI 분석">
         <div className={styles.heading}>
-          <h2>AI 추천</h2>
+          <h2>AI 분석</h2>
           <Link href="/judge">추천 상세 보기 →</Link>
         </div>
         {muse?.latest && (
           <SectionTime value={muse.latest.generated_at} stale={isStale(muse.latest.generated_at, now)} />
         )}
         {!picks.length ? (
-          <p role="status">{muse ? 'AI 추천 종목 없음' : 'AI 추천을 불러오지 못했습니다'}</p>
+          <p role="status">{muse ? 'AI 분석 종목 없음' : 'AI 분석을 불러오지 못했습니다'}</p>
         ) : (
           <ul>
             {picks.map(pick => (
@@ -80,10 +80,10 @@ export default function HomeSections({ confirmed, muse, screen }: Props) {
           </ul>
         )}
       </section>
-      <section className={styles.panel} aria-label={`스크리너 점수 ${SCREEN_MIN_SCORE}점 이상`}>
+      <section className={styles.panel} aria-label={`기술 분석 점수 ${SCREEN_MIN_SCORE}점 이상`}>
         <div className={styles.heading}>
-          <h2>스크리너 점수 {SCREEN_MIN_SCORE}점 이상</h2>
-          <Link href="/screen">스크리너 보기 →</Link>
+          <h2>기술 분석 점수 {SCREEN_MIN_SCORE}점 이상</h2>
+          <Link href="/screen">기술 분석 보기 →</Link>
         </div>
         {screen?.status === 'ok' && (
           <SectionTime value={screen.generated_at} stale={isBatchStale(timestamp(screen.generated_at), now)} />
@@ -91,7 +91,7 @@ export default function HomeSections({ confirmed, muse, screen }: Props) {
         {screen?.status === 'empty' ? (
           <p role="status">아직 배치가 실행되지 않았습니다</p>
         ) : !stocks.length ? (
-          <p role="status">{screen ? `${SCREEN_MIN_SCORE}점 이상 종목 없음` : '스크리너를 불러오지 못했습니다'}</p>
+          <p role="status">{screen ? `${SCREEN_MIN_SCORE}점 이상 종목 없음` : '기술 분석을 불러오지 못했습니다'}</p>
         ) : (
           <ul>
             {stocks.map(stock => (

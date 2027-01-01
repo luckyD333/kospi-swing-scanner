@@ -15,8 +15,8 @@ export default async function ScreenPage() {
   return (
     <>
       <JudgeRefresh />
-      {nav}
       <MenuRow current="/screen" />
+      {nav}
       <JudgeScreen data={data} museAt={muse?.latest?.generated_at} judgments={judgments} llm={llm} now={Date.now()} />
     </>
   );

@@ -22,7 +22,7 @@ it('집계 숫자 없이도 판정단과 거장의 매수 우세 필터를 구�
   expect(matches(stock, { ids: [], mode: 'and', preset: 'masters' })).toBe(false);
 });
 
-it('목표 도달 전략만 제외하고 AI 추천과 스크리너 배지를 유지한다', () => {
+it('목표 도달 전략만 제외하고 AI 분석과 기술 분석 배지를 유지한다', () => {
   const card = {
     ticker: stock.code, name: '도달 전략', strategyId: 'R1', signalStatus: 'TARGET_REACHED', productType: 'STOCK',
   } as CardProps;
@@ -36,6 +36,6 @@ it('목표 도달 전략만 제외하고 AI 추천과 스크리너 배지를 유
   host.innerHTML = html;
   const rows = host.querySelectorAll('.ticker-card');
   expect(rows).toHaveLength(1);
-  expect(rows[0].textContent).toMatch(/AI 추천.*스크리너.*독립 추천/);
+  expect(rows[0].textContent).toMatch(/AI 분석.*기술 분석.*독립 추천/);
   expect(rows[0].textContent).not.toMatch(/전략 신호|도달 전략/);
 });

@@ -20,7 +20,7 @@ describe('화면 표시 이름', () => {
   });
 
   it('옛 라벨이 저장된 계좌도 새 이름으로 표시한다', () => {
-    expect(accountLabel('muse_recommendation', '뮤즈 추천')).toBe('AI 추천');
+    expect(accountLabel('muse_recommendation', '뮤즈 추천')).toBe('AI 분석');
     expect(accountLabel('strategy_one_d_v2', '전략 1')).toBe('과매도 반등');
   });
 

@@ -21,8 +21,8 @@ export default async function CandidatesPage() {
   return (
     <>
       <JudgeRefresh />
-      <MarketNav data={data} />
       <MenuRow current="/candidates" />
+      <MarketNav data={data} />
       <main>
         {candidates && <HomeSummary data={candidates} />}
         <HomeCandidates data={candidates} llm={llm} />

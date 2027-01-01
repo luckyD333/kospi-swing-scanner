@@ -57,7 +57,7 @@ it('투표 수가 섞여 와도 표시하지 않고, 보여 줄 내용이 없으
   expect(judge({})).not.toMatch(/회의 내용|판정단/);
 });
 
-it('스크리너 표에 투표 수를 표시하지 않는다', () => {
+it('기술 분석 표에 투표 수를 표시하지 않는다', () => {
   const html = renderToStaticMarkup(<Results stocks={data.stocks} ids={[]} labels={new Map()} unknownCount={0} />);
   expect(html).toContain('거장 판정');
   expect(html).toContain(data.stocks[0].masters.representative);
@@ -87,7 +87,7 @@ it('목표가에 도달한 종목은 수식 가격이 없어도 후보에 넣지
     .toEqual({ confirmed: [stock.code], reached: [] });
 });
 
-it('목표가에 도달한 전략만 제외하고 AI 추천 출처는 홈에 유지한다', () => {
+it('목표가에 도달한 전략만 제외하고 AI 분석 출처는 홈에 유지한다', () => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
   const muse = homeMuse({ latest: { generated_at, picks: [{ ...pick, code: stock.code, name: '도달종목' }] } });
   const home = (status: string) => renderToStaticMarkup(<CatalogClient marketIndices={{}} generatedAtDisplay=""

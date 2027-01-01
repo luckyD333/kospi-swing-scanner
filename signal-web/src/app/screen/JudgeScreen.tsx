@@ -14,7 +14,10 @@ import Results from './Results';
 import styles from './screen.module.css';
 
 const buyCondition = '매수 > 매도';
-const groups = { core: '핵심 조합', strategy: '조건식', condition: '개별 조건' };
+const groups = [
+  { kind: 'strategy', label: '조건식', hint: '여러 기준을 묶은 전략 선택' },
+  { kind: 'condition', label: '개별 조건', hint: '원하는 기준을 직접 조합' },
+] as const;
 
 // 개별 조건은 '±1.5% 이내' 같은 정확한 기준이 원래 이름에만 있다.
 function criteria({ kind, name, desc }: Algorithm) {
@@ -28,8 +31,8 @@ function Scanner({ data, judgments, llm }: {
   const query = useSearchParams();
   const selection = parseSelection(query.toString(), algorithms);
   const { ids, mode, preset } = selection;
-  const [group, setGroup] = useState<Algorithm['kind']>(
-    () => algorithms.find(a => a.id === ids[0])?.kind ?? 'core'
+  const [group, setGroup] = useState(() =>
+    ids.map(id => algorithms.find(a => a.id === id)?.kind).find(kind => kind && kind !== 'core')
   );
   const labels = new Map(algorithms.map(a => [a.id, conditionName(a)]));
   const selected = algorithms.filter(a => ids.includes(a.id));
@@ -80,6 +83,18 @@ function Scanner({ data, judgments, llm }: {
     update({ ...selection, ids: ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id] });
   }
 
+  function option(a: Algorithm) {
+    return (
+      <button key={a.id} title={criteria(a)} aria-pressed={ids.includes(a.id)}
+        className={a.computable ? undefined : styles.unavailable}
+        onClick={() => toggle(a.id)}>
+        {labels.get(a.id)} <b>{a.matched_count}</b>
+        {!!a.unknown_count && <span className={styles.meta}> 확인 불가 {a.unknown_count}</span>}
+        {!a.computable && ' · 데이터 없음'}
+      </button>
+    );
+  }
+
   return (
     <>
       <header>
@@ -90,36 +105,36 @@ function Scanner({ data, judgments, llm }: {
           {failed.map(f => <p key={f.code}>{f.name} ({f.code}) · {f.reason}</p>)}
         </details>}
       </header>
-      <section aria-label="빠른 선택" className={styles.row}>
-        <strong>빠른 선택</strong>
+      <section aria-label="조건" className={styles.row}>
         {(Object.keys(presets) as (keyof typeof presets)[]).map(key =>
-          <button key={key} title={key === 'score' ? undefined : buyCondition} aria-pressed={preset === key}
-            onClick={() => update({ ids: [], mode: 'and', preset: key })}>{presets[key]}</button>)}
-      </section>
-      <section aria-label="조건">
+          <button key={key} title={key === 'score' ? undefined : buyCondition}
+            aria-pressed={preset === key} onClick={() => update({ ...selection, preset: preset === key ? undefined : key })}>
+            {presets[key]}
+          </button>)}
+        {algorithms.filter(a => a.kind === 'core').map(option)}
+        <p className={styles.meta}>
+          점수·매수 우세 중 하나를 선택하면 해당 종목만 남습니다. 핵심 조합과 아래 조건은 여러 개 선택할 수 있습니다.
+        </p>
         <div className={styles.tabs}>
-          {(Object.keys(groups) as Algorithm['kind'][]).map(kind =>
-            <button key={kind} aria-pressed={group === kind} onClick={() => setGroup(kind)}>
-              {groups[kind]} {algorithms.filter(a => a.kind === kind).length}
+          {groups.map(({ kind, label, hint }) =>
+            <button key={kind} aria-pressed={group === kind} aria-expanded={group === kind}
+              onClick={() => setGroup(group === kind ? undefined : kind)}>
+              {label} {algorithms.filter(a => a.kind === kind).length} · {hint}
             </button>)}
         </div>
-        <div className={styles.row}>
-          {algorithms.filter(a => a.kind === group).map(a =>
-            <button key={a.id} title={criteria(a)} aria-pressed={ids.includes(a.id)}
-              className={a.computable ? undefined : styles.unavailable} onClick={() => toggle(a.id)}>
-              {labels.get(a.id)} <b>{a.matched_count}</b>
-              {!!a.unknown_count && <span className={styles.meta}> 확인 불가 {a.unknown_count}</span>}
-              {!a.computable && ' · 데이터 없음'}
-            </button>)}
-        </div>
+        {group && <div className={styles.row}>
+          {algorithms.filter(a => a.kind === group).map(option)}
+        </div>}
       </section>
-      <div className={styles.row}>
-        <button aria-pressed={mode === 'and'} onClick={() => update({ ...selection, mode: 'and' })}>모두 충족</button>
-        <button aria-pressed={mode === 'or'} onClick={() => update({ ...selection, mode: 'or' })}>하나 이상 충족</button>
+      {(!!ids.length || preset) && <div className={styles.row}>
+        {ids.length >= 2 && <>
+          <button aria-pressed={mode === 'and'} onClick={() => update({ ...selection, mode: 'and' })}>모두 충족</button>
+          <button aria-pressed={mode === 'or'} onClick={() => update({ ...selection, mode: 'or' })}>하나 이상 충족</button>
+        </>}
         {preset && <button onClick={() => update({ ids, mode })}>{presets[preset]} ×</button>}
         {ids.map(id => <button key={id} onClick={() => toggle(id)}>{labels.get(id)} ×</button>)}
         <button onClick={() => update({ ids: [], mode: 'and' })}>초기화</button>
-      </div>
+      </div>}
       {preset && preset !== 'score' && <p className={styles.meta}>{presets[preset]} · {buyCondition}</p>}
       {selected.map(a => <p key={a.id} className={a.computable ? styles.meta : styles.warn}>
         <strong>{labels.get(a.id)}</strong> · {a.computable ? criteria(a) : '필요한 공개 데이터가 없어 모든 종목에서 확인할 수 없습니다.'}
@@ -141,7 +156,7 @@ export default function JudgeScreen({ data, now, museAt, judgments, llm }: {
   const stale = screenAt && isBatchStale(timestamp(screenAt), now);
   return (
     <main className={styles.main}>
-      <h1 style={ts('display-md')}>스크리너</h1>
+      <h1 style={ts('display-md')}>기술 분석</h1>
       <p className={styles.meta}>
         조건식 {screenAt ? formatKST(screenAt) + ' 갱신' : '아직 없음'}
         {stale && <> · <span className={styles.warn}>오래된 데이터 · 최근 갱신 누락</span></>}

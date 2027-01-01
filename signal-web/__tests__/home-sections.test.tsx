@@ -36,8 +36,8 @@ function mockData(failure = '', empty = false) {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const cardsOf = (html: string) => html.split('<footer')[0].split('class="ticker-card"').slice(1);
-const sourcesOf = (card: string) => ['전략 신호', 'AI 추천', '스크리너'].filter(s => card.includes(`>${s}</span>`));
-const disabledSources = (html: string) => ['전략 신호', 'AI 추천', '스크리너']
+const sourcesOf = (card: string) => ['전략 신호', 'AI 분석', '기술 분석'].filter(s => card.includes(`>${s}</span>`));
+const disabledSources = (html: string) => ['전략 신호', 'AI 분석', '기술 분석']
   .filter(s => new RegExp(`<option[^>]* disabled=""[^>]*>${s}<`).test(html));
 
 it('홈에 순위순 추천 10개와 60점 이상만 점수순으로 표시하고 출처를 교차 표시한다', async () => {
@@ -48,7 +48,7 @@ it('홈에 순위순 추천 10개와 60점 이상만 점수순으로 표시하�
   // 세 출처가 모두 고른 종목은 카드 하나로 합치고 출처를 모두 표시한다.
   expect(cards[0]).toContain('>신호주식<');
   expect(cards.map(sourcesOf)).toEqual([
-    ['전략 신호', 'AI 추천', '스크리너'], ...Array(9).fill(['AI 추천']), ['스크리너'], ['스크리너'],
+    ['전략 신호', 'AI 분석', '기술 분석'], ...Array(9).fill(['AI 분석']), ['기술 분석'], ['기술 분석'],
   ]);
   cards.slice(1, 10).forEach((card, i) => {
     expect(card).toContain(`>추천종목${i + 2}<`);
@@ -65,7 +65,7 @@ it('홈에 순위순 추천 10개와 60점 이상만 점수순으로 표시하�
   expect(html).not.toMatch(/전체 확정|단계별 관찰 후보/);
 });
 
-it('상단 지표, 필터, 신호, AI 추천, 스크리너 카드 순서를 유지하고 후보 단계는 없다', async () => {
+it('상단 지표, 필터, 신호, AI 분석, 기술 분석 카드 순서를 유지하고 후보 단계는 없다', async () => {
   mockData();
   const html = renderToStaticMarkup(await Page());
   const order = ['class="topnav"', '>추천순<', 'class="ticker-card"', '>신호주식<', '>추천종목2<', '>고득점<', '<footer']
@@ -87,12 +87,12 @@ it.each(['signals', 'stale'])('전략 신호 오류나 지연에도 다른 목�
   expect(html).not.toContain('>전략 신호</span>');
 });
 
-it('AI 조회 실패 시에도 스크리너를 표시한다', async () => {
+it('AI 조회 실패 시에도 기술 분석을 표시한다', async () => {
   mockData('muse-results');
   const html = renderToStaticMarkup(await Page());
-  expect(html).toContain('AI 추천을 불러오지 못했습니다');
-  expect(html).not.toContain('스크리너를 불러오지 못했습니다');
-  expect(cardsOf(html).map(sourcesOf)).toEqual([['전략 신호', '스크리너'], ['스크리너'], ['스크리너']]);
+  expect(html).toContain('AI 분석을 불러오지 못했습니다');
+  expect(html).not.toContain('기술 분석을 불러오지 못했습니다');
+  expect(cardsOf(html).map(sourcesOf)).toEqual([['전략 신호', '기술 분석'], ['기술 분석'], ['기술 분석']]);
   expect(html).toContain('>고득점<');
 });
 
@@ -103,16 +103,16 @@ it('빈 추천과 점수 미달을 조회 실패와 구분한다', async () => {
   expect(empty).not.toContain('미달');
   expect(cardsOf(empty).map(sourcesOf)).toEqual([['전략 신호']]);
   // 결과가 없는 출처는 필터에서 고를 수 없다.
-  expect(disabledSources(empty)).toEqual(['AI 추천', '스크리너']);
+  expect(disabledSources(empty)).toEqual(['AI 분석', '기술 분석']);
 
   mockData('muse-results', true);
   const museFailed = renderToStaticMarkup(await Page());
-  expect(museFailed).toContain('AI 추천을 불러오지 못했습니다');
-  expect(museFailed).not.toContain('스크리너를 불러오지 못했습니다');
+  expect(museFailed).toContain('AI 분석을 불러오지 못했습니다');
+  expect(museFailed).not.toContain('기술 분석을 불러오지 못했습니다');
   mockData('judge-screen', true);
   const screenFailed = renderToStaticMarkup(await Page());
-  expect(screenFailed).toContain('스크리너를 불러오지 못했습니다');
-  expect(screenFailed).not.toContain('AI 추천을 불러오지 못했습니다');
+  expect(screenFailed).toContain('기술 분석을 불러오지 못했습니다');
+  expect(screenFailed).not.toContain('AI 분석을 불러오지 못했습니다');
 });
 
 it('후보 메뉴를 활성화하고 요약과 확정 종목을 제외한 목록을 표시한다', async () => {
@@ -135,7 +135,7 @@ it.each(['signals', 'judge-screen', 'stale'])('후보 조회 실패 또는 스�
 it('판정 배치 미실행을 점수 미달과 구분한다', async () => {
   mockData('unrun');
   const unrun = renderToStaticMarkup(await Page());
-  expect(unrun).toContain('스크리너 · 아직 배치가 실행되지 않았습니다');
+  expect(unrun).toContain('기술 분석 · 아직 배치가 실행되지 않았습니다');
   expect(unrun).not.toContain('불러오지 못했습니다');
   mockData('', true);
   expect(renderToStaticMarkup(await Page())).not.toContain('아직 배치가 실행되지 않았습니다');
@@ -147,8 +147,8 @@ it('오래된 목록마다 기준 시각과 오래됨 경고를 표시하고 최
   const html = renderToStaticMarkup(await Page());
   const alerts = html.match(/<div role="alert".*?<\/div>/)![0].match(/<p>.*?<\/p>/g)!;
   expect(alerts).toHaveLength(2);
-  expect(alerts[0]).toMatch(/AI 추천 · 오래된 데이터 · 마지막 갱신 .*28.* 14:30 KST/);
-  expect(alerts[1]).toMatch(/스크리너 · 오래된 데이터 · 마지막 갱신 .*28.* 16:45 KST/);
+  expect(alerts[0]).toMatch(/AI 분석 · 오래된 데이터 · 마지막 갱신 .*28.* 14:30 KST/);
+  expect(alerts[1]).toMatch(/기술 분석 · 오래된 데이터 · 마지막 갱신 .*28.* 16:45 KST/);
 
   now.mockReturnValue(Date.parse('2026-12-28T17:00:00+09:00'));
   expect(renderToStaticMarkup(await Page())).not.toMatch(/오래된 데이터|role="alert"/);

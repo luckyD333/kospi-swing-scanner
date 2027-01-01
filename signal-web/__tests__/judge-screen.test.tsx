@@ -125,9 +125,24 @@ describe('공유 쿼리 화면', () => {
     }} />);
   }
 
+  it('선택이 없으면 조건 목록을 접고 결합 방식과 초기화를 숨긴다', () => {
+    const html = screen('');
+    expect(html).toMatch(/점수 60점 이상.*거장 판정.*규칙 판정.*저점 급락 반전.*조건식 .*개별 조건/);
+    expect(html).not.toContain('aria-expanded="true"');
+    expect(html).not.toMatch(/모두 충족|하나 이상 충족|초기화/);
+  });
+
+  it('핵심 조합만 고르면 목록을 접고 두 개부터 결합 방식을 고를 수 있다', () => {
+    const one = screen('a=R1');
+    expect(one).not.toContain('aria-expanded="true"');
+    expect(one).toContain('초기화');
+    expect(one).not.toContain('모두 충족');
+    expect(screen('a=K17,R1')).toContain('모두 충족');
+  });
+
   it('첫 ID 탭과 OR, 점수 프리셋을 함께 복원한다', () => {
-    const html = screen('a=K17,R1&mode=or&preset=score');
-    expect(html).toContain('aria-pressed="true">개별 조건');
+    const html = screen('a=R1,K17&mode=or&preset=score');
+    expect(html).toContain('aria-expanded="true">개별 조건');
     const table = html.split('<tbody>')[1];
     expect(table).toContain('가종목');
     expect(table).not.toMatch(/나종목|다종목/);

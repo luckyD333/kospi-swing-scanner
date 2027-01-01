@@ -32,8 +32,8 @@ function DecisionSummary({ data }: { data: PlanPerformanceResponse }) {
 // 스크리너 매매 계획을 그대로 따랐을 때의 가상 성과. 위의 8계좌와는 규칙과 비용이 다르다.
 export default function PlanLedger({ data }: { data: PlanPerformanceResponse | null }) {
   return (
-    <section aria-label="스크리너 계획 성과">
-      <h2>스크리너 계획 성과</h2>
+    <section aria-label="기술 분석 계획 성과">
+      <h2>기술 분석 계획 성과</h2>
       {!data ? <p role="alert">계획 성과를 불러오지 못했습니다.</p> : <>
         <p>
           계획 다음 거래일에 진입가 도달 시 체결 · 손절·목표 또는 {data.holding_limit}거래일 만기 청산 ·
