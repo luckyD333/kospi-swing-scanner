@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from app.main import app
+from core.store import Store
 from httpx import ASGITransport, AsyncClient, Response
 
 TOKEN = "test-token"
@@ -281,3 +282,13 @@ async def test_corrupt_judgments_do_not_hide_performance(root: Path) -> None:
     body = response.json()
     assert (response.status_code, body["decision_status"], body["decision_summary"]) == (200, "malformed", None)
     assert body["summary"]["allowed"]["trade_count"] == 3
+
+
+async def test_public_get_hides_forbidden_reason_in_old_history(root: Path) -> None:
+    assert (await _post(_payload(await _judgment()))).status_code == 201
+    store = Store(root)
+    saved = store.read("plan_judgments", DAY)
+    saved["history"][0]["reason"] = "2차 목표가 +10%"  # 검사 규칙을 추가하기 전에 저장한 판정
+    store.write("plan_judgments", saved, DAY)
+    body = (await _get(f"{URL}?date={DAY}")).json()
+    assert [row["reason"] for row in body["judgments"] + body["history"]] == ["", ""]
