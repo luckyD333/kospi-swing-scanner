@@ -599,3 +599,20 @@ def test_deep_analysis(monkeypatch: pytest.MonkeyPatch) -> None:
     items["disclosure"] = [{"title": "정정 공시", "body": "계약 조건 정정", "id": "https://example.org"}]
     item = client.get(path + "disclosure").json()["data"][0]
     assert not item["original"] and item["url"] is None
+
+
+def test_public_snapshot_reads_saved_documents_without_network(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import deep_analysis
+
+    monkeypatch.setattr(deep_analysis, "_html", lambda url: pytest.fail("저장본에서 원문 요청"))
+    folder = data / "judge_cache"
+    folder.mkdir(exist_ok=True)
+    at = "2026-12-30T16:00:00+09:00"
+    (folder / f"{JUDGED}.json").write_text(json.dumps({
+        "trend": {"data": [{"bizdate": "20261230", "organPureBuyQuant": 140}], "fetched_at": at},
+        "disclosure": {"data": [{"title": "정정 공시", "disclosureId": "244008885"}], "fetched_at": at},
+    }))
+    saved = client.get(f"/api/stocks/{JUDGED}/snapshot").json()
+    assert saved["flow"]["data"][0]["institution"] == 140
+    document = saved["disclosure"]["data"][0]
+    assert document["url"].endswith(f"no=244008885&code={JUDGED}") and not document["original"]

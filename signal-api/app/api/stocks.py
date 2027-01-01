@@ -21,7 +21,7 @@ from ..models.muse import KST
 from ..models.stocks import PanelAnalysis, StockNewsBatch, ValuesPatch
 from ..public_text import forbidden
 from ..services import deep_analysis, stocks
-from ..services.external_auth import error, require_token, token_error, validation_error
+from ..services.external_auth import data_dir, error, require_token, token_error, validation_error
 from .muse_results import _read_limited_body, _with_body
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -155,6 +155,11 @@ def post_analysis(code: Code, payload: PanelAnalysis) -> JSONResponse:
         if not result.rowcount:
             return error(409, "older_analysis")
     return _ok({"status": "stored", "code": code.upper()}, 201)
+
+
+@router.get("/stocks/{code}/snapshot")
+def get_stock_snapshot(code: Code) -> JSONResponse:
+    return _ok(deep_analysis.snapshot(code.upper(), data_dir()))
 
 
 @router.get("/stocks/{code}/analysis/{section}")

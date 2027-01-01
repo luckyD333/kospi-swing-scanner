@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { fetchPanel, fetchPerformance, fetchJudgeScreen, fetchLlmJudgments, fetchMuseResults, fetchPlanJudgments, fetchSignal, fetchSignals } from '@/lib/api';
+import { fetchStockSnapshot, fetchPanel, fetchPerformance, fetchJudgeScreen, fetchLlmJudgments, fetchMuseResults, fetchPlanJudgments, fetchSignal, fetchSignals } from '@/lib/api';
 import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
 import { activeSignalCards, groupSignalCards, isHidden, signalTickers } from '@/lib/catalog';
 import { naverFinanceUrl } from '@/lib/external-links';
@@ -19,7 +19,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   const same = (code: string) => code.toUpperCase() === ticker.toUpperCase();
 
   // 신호가 없으면 null, 조회에 실패하면 undefined
-  const [signal, context, muse, judge, judgments, llm, panel] = await Promise.all([
+  const [signal, context, muse, judge, judgments, llm, panel, saved] = await Promise.all([
     fetchSignal(ticker).catch((error: Error) => error.message.startsWith('API 404') ? null : undefined),
     fetchSignals().catch(() => null),
     fetchMuseResults().catch(() => null),
@@ -27,6 +27,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
     fetchPlanJudgments().catch(() => null),
     fetchLlmJudgments(ticker).catch(() => null),
     fetchPanel(ticker).catch(() => undefined),
+    fetchStockSnapshot(ticker).catch(() => undefined),
   ]);
 
   const screen = judge?.status === 'ok' ? judge : null;
@@ -128,6 +129,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
       showStrategy={showStrategy}
       marketIndices={context?.market_indices ?? {}}
       targetDateDisplay={context?.target_date_display}
+      saved={saved}
       evidence={panel?.evidence}
       marketBreadth={context?.market_breadth}
       marketAxes={context?.market_axes}

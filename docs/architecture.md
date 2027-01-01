@@ -262,5 +262,5 @@ muse-results는 가공 뒤 LLM 요약과 같은 가격을
 
 ### 종목 상세 분석
 
-- web 공개 조회는 `GET /api/stocks/{code}/analysis`와 `GET /api/stocks/{code}/analysis/{section}`을 사용한다.
+- web 공개 조회는 저장본 `GET /api/stocks/{code}/snapshot`, `GET /api/stocks/{code}/analysis`와 `GET /api/stocks/{code}/analysis/{section}`을 사용한다.
 - external 쓰기는 `POST /api/stocks/{code}/analysis`로 [Muse 분석](muse-stock-analysis.md)을 받아 SQLite의 ticker_analysis에 저장한다. 기존 추천과 계좌 데이터는 변경하지 않는다.
