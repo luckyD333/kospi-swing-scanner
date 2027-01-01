@@ -21,7 +21,6 @@ _MARKET = re.compile(
 )
 _PRIVATE = re.compile(
     r"평단(?!기(?!준))|평균단가|매입(?:단)?가(?!능|속|세|치)|매수단가|평균매수가|계좌|잔고|홀딩(?:유지|중)"
-    r"|(?:2차|두번째)목표(?:가|가격)|(?i:target_?2)(?!\d)"
     r"|보유(?!율|비율)|들고있|이미매수|(?:내|매수|매입|주문)수량|수량(?:은|이)?[:=]?\d"
     r"|(?:내|제|나의)(?:주식|종목|포트폴리오)\d+주"
     # '기술을 갖고 있다' 같은 기업 설명과 구분하려고 주식 수나 주식·종목이 앞에 있을 때만 막는다.
@@ -54,14 +53,75 @@ _VOTES = re.compile(
     + _STANCE_COUNT + r"(?![일월년차%개건배주원만천억조분/])"
 )
 
+# 2차 목표의 가격은 공개하지 않는다.
+# 규칙 1: '2차 목표가', '두 번째 목표가', 'target2' 로 적은 글은 모두 막는다.
+_SECOND_TARGET = re.compile(r"(?:2차|두번째)목표(?:가|가격)|(?i:target_?2)(?!\d)")
+# 다만 2차 목표가가 같거나 없다고만 적고, 글 전체에 차수 말고 숫자나 가격 단위가 없으면 받는다.
+_SAME_OR_NO_TARGET = re.compile(
+    r"(?:2차|두번째)목표가(?=[가는도]?(?:같(?:다|아|고|은|음|으|습니다|지만)|없(?:다|어|고|는|음|으|습니다|지만)"
+    r"|동일(?:하(?:다|고|며|면|여|지만)|한|해|함|합니다)))"
+)
+_ORDINAL = re.compile(r"(?<!\d)(?<!\d[.,])(?:1[·,])?[12]차(?=[·,/와및]|목표|에서)")
+_NUMBER_OR_UNIT = re.compile(r"\d|원|달러|불|유로|엔|%|퍼센트|프로|배")
+
+# 규칙 2: '2차 목표', '두 번째 목표', '2번째 목표', 'Target 2' 로 적은 글은 금액이 바로 이어질 때만 막는다.
+# '이 원칙', '이 엔진', '이 불안', '이유로' 처럼 통화가 아닌 말은 뺀다.
+_CURRENCY = (
+    r"(?:원(?![화칙자유래료리]|(?<=\s원)[인하])|달러|불(?=[^가-힣]|$|[은을에로대선]|까지|정도|이[다며고상하]|입니다)"
+    r"|엔(?![진터비화])|(?<!\b[이사])유로|위안)"
+)
+_NUMBER = r"(?<![\d.,])\d+(?:,\d{3})*(?:\.\d+)?"
+_KOREAN_NUMBER = _NUMBER + r"(?:\s?[십백천만억조]\s?\d{0,4}){0,4}"
+_CURRENCY_AMOUNT = (
+    r"(?:[$€¥₩]\s?" + _NUMBER + "|(?:" + _KOREAN_NUMBER + r"\s?[~-]\s?)?" + _KOREAN_NUMBER + r"\s?" + _CURRENCY
+    + "|" + r"[일이삼사오육칠팔구십백천만억]{1,12}\s?" + _CURRENCY + ")"
+)
+# 통화가 없으면 쉼표가 든 수나 세 자리 이상의 수만 금액이다. '120일선', '100주', '2,600선' 처럼 단위가 붙거나
+# '2026-12-31', '100~120일선' 처럼 다른 숫자가 이어지면 아니다.
+_AMOUNT = (
+    "(?:" + _CURRENCY_AMOUNT + r"|(?<![\d.,])(?:\d{1,3}(?:,\d{3})+(?=으로|을|이|입니다|에|까지|[^가-힣]|$)(?!\s?~\s?\d|[-/.]\d)"
+    r"|\d{3,}(?![가-힣])(?!\s?~\s?\d|[-/.]\d))"
+    r"(?![\da-zA-Z]|[.,]\d|\s?(?:%|퍼센트|포인트|거래일|일선|주(?:를|\W|$))))"
+)
+_GAP = r"(?:[\s은는을를:=(-]|약)*"
+
+
+def _price_of(target: str) -> re.Pattern[str]:
+    """'목표 12,500원' 과 '12,500원이 목표' 를 찾는다. 뒤의 꼴은 문장이 끝나거나 '로', '이다' 가 이어질 때만 찾는다."""
+    return re.compile(
+        target + _GAP + _AMOUNT + "|" + _AMOUNT + "[이가]?" + _GAP + target
+        + r"(?=\s*$|[^\S\n]*[.!?)\n]|로|이[다며고]|다(?![가-힣])|입니다)"
+    )
+
+
+_FIRST_TARGET_PRICE = _price_of(r"(?<!\d)1\s?차\s?목표(?:가격?)?")
+_SECOND_TARGET_PRICE = _price_of(r"(?:(?:(?<!\d)2\s?차|두\s?번\s?째)\s?목표|(?<!\d)2\s?번\s?째\s?목표(?:가격?)?|(?i:target)[\s_]*2(?!\d))")
+_SECOND_PRICE = re.compile(r"(?<!\d)2\s?차" + _GAP + _CURRENCY_AMOUNT)
+
+
+def has_second_target_price(text: str) -> bool:
+    text = unicodedata.normalize("NFKC", text).replace("\u200b", " ")
+    text = re.sub(r"\s+", lambda space: "\n" if "\n" in space[0] else " ", text)
+    if _SECOND_TARGET_PRICE.search(text):
+        return True
+    # '1차 목표 12,000원, 2차 12,500원'
+    first = _FIRST_TARGET_PRICE.search(text)
+    if first and _SECOND_PRICE.search(text, first.end()):
+        return True
+    # 공백을 지우면 'target2 12000' 과 'target212000' 을 구별할 수 없다.
+    if re.search(r"(?i:target_?2)\s\d", text):
+        return True
+    compact = re.sub(r"\s", "", text)
+    if not _NUMBER_OR_UNIT.search(_ORDINAL.sub(" ", compact)):
+        compact = _SAME_OR_NO_TARGET.sub(" ", compact)
+    return bool(_SECOND_TARGET.search(compact))
+
 
 def forbidden(value: object) -> bool:
     if isinstance(value, str):
-        text = unicodedata.normalize("NFKC", value)
-        # 공백을 지우면 'target2 12000'과 'target212000'을 구별할 수 없다.
-        if re.search(r"(?i:target_?2)[\s\u200b]+\d", text):
+        if has_second_target_price(value):
             return True
-        text = re.sub(r"[\s\u200b]+", "", text)
+        text = re.sub(r"[\s\u200b]+", "", unicodedata.normalize("NFKC", value))
         return bool(_PRIVATE.search(_MARKET.sub(" ", text)) or _VOTES.search(text))
     if isinstance(value, dict):
         return any(forbidden(v) for v in value.values())
