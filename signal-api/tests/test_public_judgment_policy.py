@@ -100,11 +100,7 @@ async def _check(valid: bool) -> None:
     summary, = (await get(SUMMARY)).json()["judgments"]
     detail = (await get(DETAIL)).json()["representative"]
     assert summary["status"] == detail["status"] == ("valid" if valid else "expired")
-    if valid:
-        assert summary["entry"] == detail["prices"]["entry"] == 10000
-    else:
-        assert summary["entry"] is detail["prices"] is None
-        assert detail["reason"] == "수급 개선."
+    assert summary["entry"] == detail["prices"]["entry"] == 10000
 
 
 @pytest.mark.parametrize("item", ["news", "disclosure"])
@@ -121,7 +117,7 @@ async def test_new_document_expires_plan(data: Path, item: str) -> None:
     save([{"title": "기존 내용", "datetime": BEFORE}])
     await _check(True)
     save([{"title": "신규 내용", "datetime": AFTER}])
-    assert (await get(DETAIL)).json()["representative"]["prices"] is None
+    assert (await get(DETAIL)).json()["representative"]["status"] == "expired"
     save([])
     await _check(False)
 
@@ -158,10 +154,10 @@ async def test_old_fallback_and_cutoff(data: Path) -> None:
     assert (await get(DETAIL)).json()["representative"]["expires_at"] == early
 
 
-async def test_skip_falls_back_to_exclude_code() -> None:
+async def test_skip_keeps_reason_with_price() -> None:
     await post_batch(judgment(price={**PRICE_SKIP, "reason": STOP}))
     detail = (await get(DETAIL)).json()["representative"]
-    assert (detail["status"], detail["reason"], detail["prices"]) == ("skip", "지지선 불명확", None)
+    assert (detail["status"], detail["reason"], detail["prices"]) == ("skip", STOP, None)
 
 
 async def test_delta_ignores_old_price_and_remembers_new_move(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -27,7 +27,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 const summary = (code: string, status: LlmStatus, confidence: number | null, entry: number | null = null): LlmSummary =>
-  ({ code, status, confidence, entry, stop: entry && entry - 400, target: entry && entry + 900, judged_at: null, expires_at: null });
+  ({ code, status, confidence, price_confidence: null, price_source: entry ? 'final' : null, entry, stop: entry && entry - 400, target: entry && entry + 900, judged_at: null, expires_at: null });
 
 // 기본 순서는 가, 나, 다이고 신뢰도 순서는 나, 가, 다이다.
 const llm = {
@@ -77,21 +77,31 @@ function sortBy(value: string) {
 }
 
 it.each([
-  ['pending', '판정 대기 중'], ['excluded', '매매 제외'], ['skip', '계획 없음'], ['invalid', '안전 기준 미충족'],
+  ['pending', '판정 대기 중'], ['excluded', '매매 제외'], ['skip', '진입 보류'], ['invalid', '안전 기준 미충족'],
   ['valid', '통과'], ['expired', '판정 만료'], ['delayed', '갱신 지연'],
-] as const)('%s 는 "%s"로 표시하고 통과일 때만 진입가를 보여 준다', (status, label) => {
-  // 서버가 잘못 보내더라도 유효하지 않은 진입가는 표시하지 않는다
+] as const)('%s 는 "%s"로 표시하고 세 가격도 함께 보여 준다', (status, label) => {
   host.innerHTML = renderToStaticMarkup(<LlmCell summary={summary('000001', status, 72.5, 10100)} />);
   expect(host.textContent).toContain('72.5%');
   expect(host.textContent).toContain(label);
-  expect(host.textContent!.includes('10,100원')).toBe(status === 'valid');
+  expect(host.textContent).toContain('진입 10,100원 손절 9,700원 목표 11,000원');
 });
 
-it.each(['pending', 'excluded', 'valid', 'expired'] as const)('홈 카드는 판정이 %s 일 때 신뢰도를 표시하고 세 가격은 통과한 종목에만 표시한다', status => {
+it('가격 승률과 출처가 계산한 가격임을 표에 적는다', () => {
+  const row = { ...summary('000001', 'skip', 53, 10100), price_confidence: 39 };
+  host.innerHTML = renderToStaticMarkup(<LlmCell summary={row} />);
+  expect(host.textContent).toContain('53% 진입 보류 · 가격 승률 39%');
+  expect(host.textContent).not.toContain('계산');
+  host.innerHTML = renderToStaticMarkup(<LlmCell summary={{ ...row, price_source: 'strategy' }} />);
+  expect(host.textContent).toContain('(전략 계산)');
+  host.innerHTML = renderToStaticMarkup(
+    <MetricRow items={[...priceMetrics({ ...row, price_source: 'screener' }), confidenceMetric(row)]} />);
+  expect(host.textContent).toBe('진입가10,100원스크리너 계산손절가9,700원목표가11,000원신뢰도53%진입 보류가격 승률 39%');
+});
+
+it.each(['pending', 'excluded', 'valid', 'expired'] as const)('홈 카드는 판정이 %s 일 때도 세 가격과 신뢰도를 함께 표시한다', status => {
   const [card] = mergeCards([], homeMuse(muse), null, { '000001': summary('000001', status, 72.5, 10100) });
   host.innerHTML = renderToStaticMarkup(<TickerCard card={card} index={0} />);
-  expect(host.textContent).toContain(status === 'valid'
-    ? '진입가10,100손절가9,700목표가11,000신뢰도72.5%' : '진입가—손절가—목표가—신뢰도72.5%');
+  expect(host.textContent).toContain('진입가10,100손절가9,700목표가11,000신뢰도72.5%');
 });
 
 it('가격 없이 통과한 종목은 통과와 신뢰도를 표시하고 세 가격은 비운다', () => {
@@ -134,7 +144,7 @@ it('스크리너는 서버가 준 순서와 판정을 그대로 표시하고, �
   expect(host.textContent).toContain('모델이 추정한 값');
   expect(shown()).toEqual(names);
   expect(host.textContent).toContain('10,100원');
-  expect(host.textContent).not.toMatch(/9,700원|10,600원/);
+  expect(host.textContent).toContain('손절 9,700원 목표 11,000원');
   expect(passedOnly().disabled).toBe(false);
   flushSync(() => root!.render(results({ '000001': summary('000001', 'expired', 60) })));
   expect(passedOnly().disabled).toBe(true);

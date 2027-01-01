@@ -143,18 +143,18 @@ async def test_status_after_patch_rejects(root: Path, changes: dict[str, Any], s
     await _judge(**changes)
     _patch(root, passed=False, confidence=30)
     summary, detail = await _summary(), await _detail()
-    assert (summary["status"], summary["confidence"], summary["entry"]) == (status, 30, None)
-    assert (detail["status"], detail["prices"]) == (status, None)
+    assert (summary["status"], summary["confidence"], summary["entry"]) == (status, 30, 10000 if status == "excluded" else None)
+    assert (detail["status"], detail["prices"] is None) == (status, status == "skip")
 
 
-async def test_reason_from_patch_hides_price_sentence_without_valid_prices(root: Path) -> None:
+async def test_partial_prices_are_not_shown(root: Path) -> None:
     await _judge()
     reason = "외국인이 순매수했다. 진입가 10,000원이 적절하다."
     _patch(root, reason=reason)
     assert (await _detail())["reason"] == reason
     _patch(root, stop=None)
     detail = await _detail()
-    assert (detail["status"], detail["prices"], detail["reason"]) == ("valid", None, "외국인이 순매수했다.")
+    assert (detail["status"], detail["prices"], detail["reason"]) == ("valid", None, reason)
 
 
 async def test_long_rejection_reason_is_not_cut(root: Path) -> None:
@@ -167,14 +167,16 @@ async def test_long_rejection_reason_is_not_cut(root: Path) -> None:
 async def test_final_value_without_judgment_is_public_everywhere(root: Path) -> None:
     await _recommend(LATER, CODE)
     assert await _summary() == {
-        "code": CODE, "status": "valid", "confidence": 57, "entry": 10050, "stop": 9500, "target": 11001,
+        "code": CODE, "status": "valid", "confidence": 57, "price_confidence": None,
+        "entry": 10050, "stop": 9500, "target": 11001, "price_source": "final",
         "judged_at": LATER, "expires_at": NEXT_OPEN,
     }
     body = (await get(f"llm-judgments/{CODE}")).json()
     assert (body["status"], body["judgments"]) == ("ok", [])
     assert body["representative"] == {
         "status": "valid", "confidence": 57, "price_confidence": None, "reason": None, "judged_at": LATER,
-        "prices": {"entry": 10050, "stop": 9500, "target": 11001, "chaseLimit": 10050}, "expires_at": NEXT_OPEN,
+        "prices": {"entry": 10050, "stop": 9500, "target": 11001, "chaseLimit": 10050}, "price_source": "final",
+        "expires_at": NEXT_OPEN,
     }
     passed = (await get("judge-screen?ai_pass=true")).json()["stocks"]
     assert [stock["code"] for stock in passed] == [CODE]
@@ -198,7 +200,7 @@ async def test_only_new_representative_changes_final_value(root: Path) -> None:
         assert _final(root) == before
     await _judge(id="new", judged_at=LATER, filter=EXCLUDED)
     after = _final(root)
-    assert (after["passed"], after["confidence"], after["score"], _prices(after)) == (False, 20, 77, (None,) * 3)
+    assert (after["passed"], after["confidence"], after["score"], _prices(after)) == (False, 20, 77, (10000, 9600, 10800))
 
 
 def test_concurrent_judgments_end_with_the_latest(root: Path) -> None:
@@ -225,7 +227,7 @@ async def test_early_expiry_expires_value_from_that_judgment(root: Path) -> None
     await _judge()
     _patch(root, target=11200)
     _news(root)
-    assert ((await _summary())["status"], (await _detail())["prices"]) == ("expired", None)
+    assert ((await _summary())["status"], (await _detail())["prices"]["target"]) == ("expired", 11200)
     assert (_final(root)["expired"], _final(root)["confidence"]) == (True, 70)
 
 
@@ -252,22 +254,22 @@ async def test_early_expiry_of_other_judgment_after_representative(root: Path) -
     for _ in range(2):
         response = await get(f"llm-judgments/{CODE}")
         assert (response.status_code, response.json()["representative"]["status"]) == (200, "expired")
-        assert [row["prices"] for row in response.json()["judgments"]] == [None]
+        assert [row["prices"] for row in response.json()["judgments"]] == [other["prices"]]
     history = json.loads((root / "llm_judgments" / f"{CODE}.json").read_text(encoding="utf-8"))["history"]
     assert [row["early_expired_at"] for row in history] == [NOW, NOW]
     assert _final(root) == before
 
 
-async def test_expired_value_hides_prices_and_keeps_confidence(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_expired_value_keeps_prices_and_confidence(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     await _recommend()
     _clock(monkeypatch, NEXT_OPEN)
     summary, detail = await _summary(), await _detail()
-    assert (summary["status"], summary["confidence"], summary["entry"]) == ("expired", 57, None)
-    assert (detail["status"], detail["prices"]) == ("expired", None)
+    assert (summary["status"], summary["confidence"], summary["entry"]) == ("expired", 57, 10050)
+    assert (detail["status"], detail["prices"]["entry"]) == ("expired", 10050)
 
 
 # -- AI 추천 ----------------------------------------------------------------
-async def test_recommendation_response_uses_valid_final_value(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_recommendation_response_uses_final_value(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     await _recommend()
     assert (_prices(await _pick()), (await _pick())["win_prob"]) == ((10050, 9500, 11001), 57)
     _patch(root, stop=9700, confidence=61, score=0)
@@ -279,18 +281,18 @@ async def test_recommendation_response_uses_valid_final_value(root: Path, monkey
     assert full["win_prob"] == 61
     _patch(root, passed=False)
     failed = await _pick()
-    assert (_prices(failed), failed["win_prob"]) == ((None,) * 3, 61)
+    assert (_prices(failed), failed["win_prob"]) == ((10050, 9700, 11001), 61)
     assert failed["filter_passed"] is False
     _clock(monkeypatch, NEXT_OPEN)
     original = await _pick()
-    assert (_prices(original), original["win_prob"]) == ((None,) * 3, 57)
+    assert (_prices(original), original["win_prob"]) == ((10050, 9700, 11001), 57)
     assert original["filter_passed"] is True and original["score"] == 82.5
 
 
 @pytest.mark.parametrize("view", ["full", "home"])
 @pytest.mark.parametrize("reason", ["price", "news", "disclosure"])
 async def test_recommendation_response_checks_early_expiry_first(root: Path, reason: str, view: str) -> None:
-    """만료 조건이 생긴 뒤 이 주소가 가장 먼저 호출돼도 만료 전 가격과 승률을 주지 않는다."""
+    """만료 조건이 생긴 뒤 이 주소가 가장 먼저 호출돼도 만료 전 승률을 주지 않는다. 가격은 남긴다."""
     async def picks(view: str = view) -> list[dict[str, Any]]:
         return (await get(f"muse-results?view={view}")).json()["latest"]["picks"]
 
@@ -308,7 +310,7 @@ async def test_recommendation_response_checks_early_expiry_first(root: Path, rea
     else:
         _news(root, reason)
     expired, same = await picks()
-    assert (_prices(expired), same) == ((None,) * 3, unjudged)
+    assert (_prices(expired), same) == (_prices(judged), unjudged)
     assert [pick["win_prob"] for pick in await picks("full")] == [57, 57]  # 만료되면 추천의 원래 승률이다
     assert (_final(root)["expired"], (await _summary())["status"]) == (True, "expired")
     assert (root / "muse_results.json").read_bytes() == stored

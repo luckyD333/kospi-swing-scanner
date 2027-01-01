@@ -37,14 +37,14 @@ function mockData(failure = '', empty = false, noSignals = false, aiScore: numbe
     if (key === 'muse-results') return Response.json({ latest: empty ? null : { generated_at: '2026-12-28T14:30:00+09:00', picks: picks.map(p => p.rank === 1 ? { ...p, score: aiScore } : p) } });
     if (failure === 'unrun') return Response.json({ status: 'empty', generated_at: null, stocks: [] });
     return Response.json({ ...example, stocks: [
-      stock('미달', 69.9), stock('미산정', null),
-      ...empty ? [] : [{ ...stock('aB1', 70), name: '종목1', exclusions: ['거래량'] }, { ...stock('고득점', 91), exclusions: failure === 'excluded' ? ['거래량'] : [] }],
+      stock('미달', 59.9), stock('미산정', null),
+      ...empty ? [] : [{ ...stock('aB1', 60), name: '종목1', exclusions: ['거래량'] }, { ...stock('고득점', 91), exclusions: failure === 'excluded' ? ['거래량'] : [] }],
     ] });
   }));
 }
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it('세 출처를 한 그리드에 합치고 최신 추천 상위 10개와 70점 이상만 표시한다', async () => {
+it('세 출처를 한 그리드에 합치고 최신 추천 상위 10개와 60점 이상만 표시한다', async () => {
   mockData('excluded');
   const html = renderToStaticMarkup(await Page());
   const rows = html.split('class="ticker-card"').slice(1);
@@ -53,7 +53,7 @@ it('세 출처를 한 그리드에 합치고 최신 추천 상위 10개와 70점
   expect(rows[1]).toMatch(/추천종목2.*12,000<.*[+]2.00%.*82.*상승/);
   expect(rows[9]).toContain('추천종목10');
   expect(rows[10]).toMatch(/제외 사유 있음.*고득점.*91/);
-  expect(html).not.toMatch(/추천종목11|미달|미산정|<h2>AI 추천|스크리너 점수 70점 이상|단계별 관찰 후보|신호 임박/);
+  expect(html).not.toMatch(/추천종목11|미달|미산정|<h2>AI 추천|스크리너 점수 60점 이상|단계별 관찰 후보|신호 임박/);
 });
 
 it('신호가 없어도 AI와 스크리너를 병합하고 세 출처가 모두 비면 후보 링크를 표시한다', async () => {
@@ -167,7 +167,7 @@ it('판정 배치 미실행을 점수 미달과 구분한다', async () => {
   mockData('unrun');
   const html = renderToStaticMarkup(await Page());
   expect(html).toContain('아직 배치가 실행되지 않았습니다');
-  expect(html).not.toContain('70점 이상 종목 없음');
+  expect(html).not.toContain('60점 이상 종목 없음');
 });
 
 it('오래된 목록에는 마지막 갱신 시각과 경고를 표시한다', async () => {
@@ -188,7 +188,7 @@ it('전략 신호, AI 추천, 스크리너 카드는 같은 항목을 같은 순
   const cards = mergeCards([signal],
     homeMuse({ latest: { generated_at: '2026-12-28T14:30:00+09:00', picks: [picks[10]] } } as unknown as MuseResultsResponse),
     homeScreen({ ...example, stocks: [stock('Z', 90)] } as unknown as JudgeScreenResponse),
-    { S: { code: 'S', status: 'valid', confidence: 70, entry: 124000, stop: 118000, target: 139000, judged_at: null, expires_at: null } });
+    { S: { code: 'S', status: 'valid', confidence: 70, price_confidence: null, price_source: 'final', entry: 124000, stop: 118000, target: 139000, judged_at: null, expires_at: null } });
   const host = document.createElement('div');
   const rows = cards.map((card, i) => {
     host.innerHTML = renderToStaticMarkup(<TickerCard card={card} index={i} />);

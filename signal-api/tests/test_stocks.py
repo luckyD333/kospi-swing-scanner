@@ -185,7 +185,7 @@ PRICE_KEYS = ("entry", "stop", "target")
 
 
 @pytest.mark.parametrize("read", ["목록", "상세"])
-def test_invalid_prices_are_shown_only_with_token(
+def test_invalid_prices_are_shown_with_or_without_token(
     data: Path, muse: dict[str, str], monkeypatch: pytest.MonkeyPatch, read: str,
 ) -> None:
     monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", "shared-token-for-test")
@@ -200,26 +200,24 @@ def test_invalid_prices_are_shown_only_with_token(
         body = response.json()
         return body["final"] if read == "상세" else body["items"][0]["final"]
 
-    def check(saved: dict[str, Any], visible: dict[str, Any]) -> None:
-        assert [shown(headers) for headers in readers] == [saved] * len(readers)
-        assert [shown(headers) for headers in public] == [visible] * len(public)
+    def check(saved: dict[str, Any]) -> None:
+        assert all(shown(headers) == saved for headers in (*readers, *public))
 
     valid = patch(muse, 0, **FIRST).json()["final"]
-    check(valid, valid)
-    hidden = dict.fromkeys(PRICE_KEYS)
+    check(valid)
     rejected = patch(muse, 1, passed=False).json()["final"]
     assert [rejected[key] for key in PRICE_KEYS] == [70000, 67000, 76000]
-    check(rejected, {**rejected, **hidden})
+    check(rejected)
     assert patch(muse, 1, target=80000).json() == {"error": "version_conflict", "final": rejected}
     partial = patch(muse, 2, passed=True, stop=None).json()["final"]
     assert [partial[key] for key in PRICE_KEYS] == [70000, None, 76000]
-    check(partial, {**partial, **hidden})
+    check(partial)
 
 
-def test_expired_prices_are_hidden_even_with_token(data: Path, muse: dict[str, str]) -> None:
+def test_expired_prices_are_shown(data: Path, muse: dict[str, str]) -> None:
     store_expired(data)
     current = client.get(f"/api/stocks/{JUDGED}", headers=muse).json()["final"]
-    assert current["expired"] is True and [current[key] for key in PRICE_KEYS] == [None] * 3
+    assert current["expired"] is True and None not in [current[key] for key in PRICE_KEYS]
     assert current == final()
 
 
@@ -228,7 +226,7 @@ def test_token_without_read_scope_gets_public_view(data: Path, muse: dict[str, s
     store = ExternalStore(data)
     store.update_service(store.list_services()[0]["service_id"], {"scopes": ["write"]})
     assert client.get(f"/api/stocks/{JUDGED}", headers=muse).json()["final"] == final()
-    assert final()["entry"] is None
+    assert final()["entry"] == 70000
 
 
 # -- 최종 값 수정 ------------------------------------------------------------
@@ -312,7 +310,7 @@ def test_expired_value_is_treated_as_empty(data: Path, muse: dict[str, str]) -> 
     store_expired(data)
     before = final()
     assert (before["expired"], before["confidence"]) == (True, 60)
-    assert (before["entry"], before["stop"], before["target"]) == (None, None, None)
+    assert before["prices_valid"] is False
     assert patch(muse, 1, target=78000).status_code == 422
     assert final() == before
     after = patch(muse, 1, passed=True, target=78000).json()["final"]
@@ -332,10 +330,11 @@ def test_stored_second_target_is_hidden_even_with_valid_prices(data: Path, muse:
     assert patch(muse, 1, score=80).json()["final"]["reason"] is None
 
 
-def test_price_sentence_is_hidden_when_prices_are_not_valid(data: Path) -> None:
-    store_expired(data, reason="수급이 좋아졌다. 70,000원에 매수한다.")
-    assert final()["reason"] == "수급이 좋아졌다."
-    assert client.get("/api/stocks").json()["items"][0]["final"]["reason"] == "수급이 좋아졌다."
+def test_price_sentence_is_kept_after_expiry(data: Path) -> None:
+    reason = "수급이 좋아졌다. 70,000원에 매수한다."
+    store_expired(data, reason=reason)
+    assert final()["reason"] == reason
+    assert client.get("/api/stocks").json()["items"][0]["final"]["reason"] == reason
 
 
 @pytest.mark.parametrize(("method", "path"), [("PATCH", ""), ("POST", "/news"), ("GET", "/news")])
@@ -446,7 +445,7 @@ def test_early_expiry_shows_before_old_address_is_called(
     change_market(data, reason)
     expired = read()
     assert (expired["expired"], expired["prices_valid"], expired["confidence"]) == (True, False, 70)
-    assert (expired["entry"], expired["stop"], expired["target"]) == (None, None, None)
+    assert (expired["entry"], expired["stop"], expired["target"]) == (10000, 9600, 10800)
     assert expired["version"] == valid["version"] + 1
     assert (summary()["status"], representative()["status"]) == ("expired", "expired")
     assert representative()["expires_at"] == expired["expires_at"]
@@ -460,7 +459,7 @@ def test_patch_does_not_merge_into_early_expired_value(data: Path, judging: dict
     response = patch(judging, version, target=11200)
     assert (response.status_code, response.json()["error"]) == (409, "version_conflict")
     current = response.json()["final"]
-    assert (current["version"], current["expired"], current["target"]) == (version + 1, True, None)
+    assert (current["version"], current["expired"], current["target"]) == (version + 1, True, 10800)
     assert final() == current
     assert patch(judging, version + 1, target=11200).status_code == 422
 

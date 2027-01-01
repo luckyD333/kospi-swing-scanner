@@ -39,10 +39,14 @@ def signals_body() -> dict[str, Any] | None:
 
 
 def muse_body() -> dict[str, Any] | None:
-    raw = read_doc("muse_results")
-    if raw is None:
+    """최신 AI 추천. 배치 문서와 폴더가 다를 수 있어 /api/muse-results 와 같은 경로에서 읽는다."""
+    from ..api.muse_results import _results_path
+
+    path = _results_path()
+    try:
+        history = Store(path.parent).read("muse_results", compat_path=path).get("history") or []
+    except (StoreNotFoundError, OSError, ValueError):
         return {"latest": None}
-    history = raw.get("history") or []
     return {"latest": public_muse(history[0]) if history else None}
 
 

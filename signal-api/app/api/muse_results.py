@@ -283,16 +283,16 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
 
 
 def _with_final_values(latest: dict[str, Any], db_path: Path) -> dict[str, Any]:
-    """만료 전에는 최종 통과 여부, 점수, 승률을 반영하고 유효한 가격만 공개한다."""
+    """만료 전에는 최종 통과 여부, 점수, 승률을 반영한다. 가격은 다른 화면과 같은 요약의 값이다."""
     codes = [pick["code"] for pick in latest["picks"]]
-    llm_summaries(codes)  # LLM 판정의 조기 만료를 확인해 저장한다. 최종 값과 지금 시각은 그 뒤에 구한다
+    summaries = llm_summaries(codes)  # LLM 판정의 조기 만료를 확인해 저장한다. 최종 값과 지금 시각은 그 뒤에 구한다
     values, now = load_values(db_path, codes), datetime.now(KST)
     for pick in latest["picks"]:
         final = values.get(pick["code"].upper())
         if final and not final.expired(now):
             pick.update(filter_passed=final.passed, score=final.score, win_prob=final.confidence)
-        if final and final.prices_valid(now):
-            pick.update({name: getattr(final, name) for name in PRICES})
+        if summary := summaries.get(pick["code"].upper()):
+            pick.update({name: summary[name] for name in PRICES})
     return latest
 
 

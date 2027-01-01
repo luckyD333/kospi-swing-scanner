@@ -36,11 +36,14 @@ async def _summary(codes: str = CODE) -> list[dict[str, Any]]:
 async def test_summary_fields_and_order() -> None:
     await _store(judgment(), judgment("0046A0"))
     assert await _summary(f"0046a0,999999,{CODE},0046A0") == [
-        {"code": "0046A0", "status": "valid", "confidence": 70, "entry": 10000, "stop": 9600, "target": 10800,
+        {"code": "0046A0", "status": "valid", "confidence": 70, "price_confidence": 55,
+         "entry": 10000, "stop": 9600, "target": 10800, "price_source": "final",
          "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T16:30:00+09:00"},
-        {"code": "999999", "status": "pending", "confidence": None, "entry": None, "stop": None, "target": None,
+        {"code": "999999", "status": "pending", "confidence": None, "price_confidence": None,
+         "entry": None, "stop": None, "target": None, "price_source": None,
          "judged_at": None, "expires_at": None},
-        {"code": CODE, "status": "valid", "confidence": 70, "entry": 10000, "stop": 9600, "target": 10800,
+        {"code": CODE, "status": "valid", "confidence": 70, "price_confidence": 55,
+         "entry": 10000, "stop": 9600, "target": 10800, "price_source": "final",
          "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T16:30:00+09:00"},
     ]
 
@@ -62,10 +65,13 @@ async def test_status_and_price_exposure(
 ) -> None:
     await _store(judgment(**changes))
     (row,) = await _summary()
-    assert (row["status"], row["confidence"], row["entry"]) == (status, confidence, 10000 if status == "valid" else None)
+    # 통과하지 않아도 판정이 보낸 가격과 승률을 함께 보여 준다
+    entry = None if changes.get("price", PRICE) in (None, PRICE_SKIP) else 10000
+    assert (row["status"], row["confidence"], row["entry"]) == (status, confidence, entry)
+    assert (row["price_confidence"], row["price_source"]) == (price_confidence, entry and "final")
     detail = (await get(f"llm-judgments/{CODE}")).json()["representative"]
     assert (detail["status"], detail["confidence"], detail["price_confidence"]) == (status, confidence, price_confidence)
-    assert (detail["prices"] is not None) == (status == "valid")
+    assert (detail["prices"] and detail["prices"]["entry"]) == entry
 
 
 @pytest.mark.parametrize(("now", "expires_at", "status"), [
@@ -75,15 +81,15 @@ async def test_status_and_price_exposure(
     ("2026-12-30T09:00:00+09:00", "2026-12-31T17:00:00+09:00", "delayed"),
     ("2026-12-30T09:00:00+09:00", "2026-12-28T17:00:00+09:00", "delayed"),
 ], ids=["만료 전", "만료 시각", "다음 거래일", "두 거래일 뒤", "만료되고 두 거래일 뒤"])
-async def test_old_judgment_hides_price(
+async def test_old_judgment_keeps_price(
     monkeypatch: pytest.MonkeyPatch, now: str, expires_at: str, status: str,
 ) -> None:
     await _store(judgment(expires_at=expires_at))
     set_now(monkeypatch, now)
     (row,) = await _summary()
-    assert (row["status"], row["confidence"], row["entry"]) == (status, 70, 10000 if status == "valid" else None)
+    assert (row["status"], row["confidence"], row["entry"]) == (status, 70, 10000)
     detail = (await get(f"llm-judgments/{CODE}")).json()["representative"]
-    assert (detail["status"], detail["prices"] is None) == (status, status != "valid")
+    assert (detail["status"], detail["prices"]["entry"]) == (status, 10000)
 
 
 async def test_only_latest_universe_daily_swing_is_used() -> None:
@@ -111,26 +117,26 @@ async def test_detail_separates_representative_from_strategies() -> None:
     assert body["representative"] == {
         "status": "valid", "confidence": 70, "price_confidence": 55, "reason": "거래량을 동반한 돌파",
         "prices": {"entry": 10000, "stop": 9600, "target": 10800, "chaseLimit": 10100},
-        "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T08:10:00+09:00",
+        "price_source": "final", "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T08:10:00+09:00",
     }
     assert [(j["source"], j["strategy"]) for j in body["judgments"]] == [
         ("final", None), ("strategy", "strategy_one_d_v2"),
     ]
 
 
-async def test_expired_strategy_price_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_expired_strategy_price_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
     await _store(judgment(source="strategy", strategy="s", expires_at="2026-12-28T17:00:00+09:00"))
     assert (await get(f"llm-judgments/{CODE}")).json()["judgments"][0]["prices"]["entry"] == 10000
     set_now(monkeypatch, "2026-12-28T17:00:00+09:00")
-    assert (await get(f"llm-judgments/{CODE}")).json()["judgments"][0]["prices"] is None
+    assert (await get(f"llm-judgments/{CODE}")).json()["judgments"][0]["prices"]["entry"] == 10000
 
 
-async def test_reason_loses_price_sentences_when_price_is_not_valid(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_reason_keeps_price_sentences_after_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
     reason = "외국인이 순매수했다. 진입가 10,000원과 손절가 9,600원이 적절하다."
     await _store(judgment(reason=reason))
     assert (await get(f"llm-judgments/{CODE}")).json()["representative"]["reason"] == reason
     set_now(monkeypatch, "2026-12-30T09:00:00+09:00")
-    assert (await get(f"llm-judgments/{CODE}")).json()["representative"]["reason"] == "외국인이 순매수했다."
+    assert (await get(f"llm-judgments/{CODE}")).json()["representative"]["reason"] == reason
 
 
 async def test_private_data_is_not_public() -> None:

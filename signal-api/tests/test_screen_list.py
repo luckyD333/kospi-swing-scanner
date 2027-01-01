@@ -140,20 +140,21 @@ def test_list_view_has_same_order_and_summaries(screen: Path, query: str) -> Non
     assert [stock["code"] for stock in body["stocks"] if stock["llm"] is None] == summary["unavailable"]
 
 
-def test_list_view_drops_detail_and_hidden_prices(screen: Path) -> None:
+def test_list_view_drops_detail_and_shows_prices(screen: Path) -> None:
     response = client.get("/api/judge-screen?view=list")
     body, detail = response.json(), get("")["stocks"][1]
     row = next(stock for stock in body["stocks"] if stock["code"] == detail["code"])
     assert not DETAIL_ONLY & row.keys()
     shared = row.keys() - {"plan", "masters", "llm"}
     assert {key: row[key] for key in shared} == {key: detail[key] for key in shared}
-    assert not any(price in response.text for price in ("70123", "67123", "76123"))
-    # 최종 가격은 통과했고 만료되지 않은 종목에만 있다
+    # 통과하지 않은 종목의 가격도 준다. 계획의 가격은 최종 값이 없는 종목에만 쓴다
     prices = {
-        (stock["llm"]["status"] == "valid", *(stock["llm"][key] for key in ("entry", "stop", "target")))
+        (stock["llm"]["status"] == "pending", *(stock["llm"][key] for key in ("price_source", "entry", "stop", "target")))
         for stock in body["stocks"] if stock["llm"]
     }
-    assert prices == {(True, 10000, 9600, 10800), (False, None, None, None)}
+    assert prices == {
+        (False, "final", 10000, 9600, 10800), (True, "screener", 70123, 67123, 76123), (True, None, None, None, None),
+    }
     assert {json.dumps(stock["plan"]) for stock in body["stocks"]} == {"null", '{"trade_allowed": true}'}
     cached = client.get("/api/judge-screen?view=list", headers={"If-None-Match": response.headers["etag"]})
     assert (cached.status_code, cached.content) == (304, b"")

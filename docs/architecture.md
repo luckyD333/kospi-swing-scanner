@@ -204,9 +204,9 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 금지 문장 제거)은 signals·judge-screen·muse-results·performance·plan
 계열 응답에 적용된다. health·market·muse-market GET에는 이 가공이 없다.
 muse-market은 수신할 때 형식을 검사하며 금지 문구를 검사하지 않는다.
-muse-results는 가공 뒤 유효한 최종 가격을
-채운다. 종목 조회의 `final`은 토큰이 없으면 유효한 가격만 주고, 토큰이
-있으면 수정에 쓰도록 탈락한 종목의 가격도 준다(`prices_valid`로 구분).
+muse-results는 가공 뒤 LLM 요약과 같은 가격을
+채운다. 최종 가격은 탈락하거나 만료돼도 판정 상태와 함께 공개하고, 최종 가격이
+없으면 추천·전략·스크리너 순으로 출처의 계획 가격을 쓴다(`services/source_plans.py`).
 홈·스크리너·후보의 필터·정렬은 서버 API가 수행하고 프론트는 선택 상태와
 표시를 맡는다. 홈과 후보는 요청이 실패하면 기존 프론트 계산으로 표시를 유지한다.
 기본값에서는 기존 목록·순서와 같다.

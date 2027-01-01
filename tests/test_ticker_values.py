@@ -149,12 +149,12 @@ def test_경계값을_받는다(db: Path) -> None:
     assert (value["confidence"], value["score"], value["prices_valid"]) == (0, 100, False)
 
 
-def test_만료된_종목은_가격을_숨기고_새로_넣는_것으로_본다(db: Path) -> None:
+def test_만료된_종목은_가격을_남기고_새로_넣는_것으로_본다(db: Path) -> None:
     _patch(db, 0, FIRST)
     assert not read_value(db, CODE, NEXT_OPEN - timedelta(seconds=1))["expired"]
     expired = read_value(db, CODE, NEXT_OPEN)
     assert (expired["expired"], expired["version"], expired["confidence"]) == (True, 1, 62)
-    assert _prices(expired) == (None, None, None)
+    assert _prices(expired) == _prices(read_value(db, CODE, NOW)) != (None, None, None)
     assert not expired["prices_valid"]
     with pytest.raises(InvalidValuesError, match="passed"):
         _patch(db, 1, {"target": 1300}, AFTER_EXPIRY)
@@ -180,8 +180,19 @@ def test_판정은_점수만_남기고_전체를_바꾼다(db: Path) -> None:
     _write(db, apply_judgment, CODE, failed)
     value = read_value(db, CODE, NOW)
     assert (value["version"], value["passed"], value["confidence"], value["score"]) == (2, False, None, 55)
-    assert _prices(value) == (None, None, None)
+    assert _prices(value) == (900, 1000, 1200)
     assert value["reason"] == "가" * 500
+
+
+def test_가격이_없는_판정은_만료되지_않은_가격만_유지한다(db: Path) -> None:
+    saved = _patch(db, 0, FIRST)
+    unpriced = TickerValues(passed=False, confidence=30.0, judged_at=NOW, expires_at=NEXT_OPEN)
+    _write(db, apply_judgment, CODE, unpriced)
+    value = read_value(db, CODE, NOW)
+    assert (value["passed"], value["confidence"], _prices(value)) == (False, 30, _prices(saved))
+    late = TickerValues(passed=False, judged_at=AFTER_EXPIRY, expires_at=AFTER_EXPIRY + timedelta(days=1))
+    _write(db, apply_judgment, CODE, late)
+    assert _prices(read_value(db, CODE, AFTER_EXPIRY)) == (None, None, None)
 
 
 def test_같은_판정은_버전을_올리지_않고_판정_시각은_새_판정을_따른다(db: Path) -> None:

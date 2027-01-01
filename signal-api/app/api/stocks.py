@@ -68,15 +68,9 @@ def _ok(content: Any, status: int = 200) -> JSONResponse:
     return JSONResponse(status_code=status, content=content, headers=_NO_STORE)
 
 
-def _can_read(request: Request) -> bool:
-    """토큰이 없거나 틀려도 거부하지 않는다. 유효하지 않은 최종 가격을 보여 줄지만 정한다."""
-    return token_error(request, "read") is None
-
-
 # 파일 I/O 와 잠금 대기가 event loop 를 막지 않도록 모두 sync 함수로 둔다.
 @router.get("/stocks")
 def list_stocks(
-    request: Request,
     type_: Annotated[Literal["stock", "etf"] | None, Query(alias="type")] = None, codes: str | None = None,
     ai_pass: bool | None = None, min_confidence: Annotated[float | None, Query(ge=0, le=100)] = None,
     sort: Literal["confidence"] | None = None, direction: Literal["desc", "asc"] = "desc",
@@ -88,13 +82,12 @@ def list_stocks(
     wanted = None if codes is None else {code.strip().upper() for code in codes.split(",")}
     return _ok(stocks.list_stocks(
         type_, wanted, ai_pass=ai_pass, min_confidence=min_confidence, sort=sort, descending=direction == "desc",
-        keep_prices=_can_read(request),
     ))
 
 
 @router.get("/stocks/{code}")
-def get_stock(code: Code, request: Request) -> JSONResponse:
-    detail = stocks.stock_detail(code.upper(), keep_prices=_can_read(request))
+def get_stock(code: Code) -> JSONResponse:
+    detail = stocks.stock_detail(code.upper())
     return error(404, "stock_not_found") if detail is None else _ok(detail)
 
 
