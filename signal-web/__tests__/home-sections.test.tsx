@@ -52,12 +52,12 @@ it('홈에 순위순 추천 10개와 70점 이상만 점수순으로 표시하�
   ]);
   cards.slice(1, 10).forEach((card, i) => {
     expect(card).toContain(`>추천종목${i + 2}<`);
-    expect(card).toMatch(new RegExp(`>추천 순위</div><div[^>]*>${i + 2}<`));
+    expect(card).toMatch(new RegExp(`>근거</div><div[^>]*>추천 순위 ${i + 2}위<`));
     expect(card).toContain('>12,000<');
     expect(card).toContain('+2.00%');
   });
-  expect(cards[10]).toMatch(/>고득점<.*>점수<\/div><div[^>]*>91</);
-  expect(cards[11]).toMatch(/>기준점<.*>점수<\/div><div[^>]*>70</);
+  expect(cards[10]).toMatch(/>고득점<.*>점수<\/div><div[^>]*>91\.0</);
+  expect(cards[11]).toMatch(/>기준점<.*>점수<\/div><div[^>]*>70\.0</);
   expect(cards.map(card => card.includes('제외 사유 있음'))).toEqual(cards.map((_, i) => i === 10));
   expect(html).not.toMatch(/추천종목11|미달|미산정/);
   expect(html).toContain('href="/judge"');
@@ -118,7 +118,7 @@ it('빈 추천과 점수 미달을 조회 실패와 구분한다', async () => {
 it('후보 메뉴를 활성화하고 요약과 확정 종목을 제외한 목록을 표시한다', async () => {
   mockData();
   const html = renderToStaticMarkup(await CandidatesPage());
-  expect(html).toMatch(/href="\/candidates" aria-current="page"[^>]*>후보</);
+  expect(html).toMatch(/href="\/candidates" aria-current="page"[^>]*>신호 대기</);
   expect(html).toContain('전체 확정 1');
   expect(html).toContain('신호 임박');
   expect(html).toContain('고득점');

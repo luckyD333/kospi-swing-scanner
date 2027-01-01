@@ -147,7 +147,13 @@ def test_list_view_drops_detail_and_hidden_prices(screen: Path) -> None:
     assert not DETAIL_ONLY & row.keys()
     shared = row.keys() - {"plan", "masters", "llm"}
     assert {key: row[key] for key in shared} == {key: detail[key] for key in shared}
-    assert not any(price in response.text for price in ("70123", "67123", "76123", "9600", "10800"))
+    assert not any(price in response.text for price in ("70123", "67123", "76123"))
+    # 최종 가격은 통과했고 만료되지 않은 종목에만 있다
+    prices = {
+        (stock["llm"]["status"] == "valid", *(stock["llm"][key] for key in ("entry", "stop", "target")))
+        for stock in body["stocks"] if stock["llm"]
+    }
+    assert prices == {(True, 10000, 9600, 10800), (False, None, None, None)}
     assert {json.dumps(stock["plan"]) for stock in body["stocks"]} == {"null", '{"trade_allowed": true}'}
     cached = client.get("/api/judge-screen?view=list", headers={"If-None-Match": response.headers["etag"]})
     assert (cached.status_code, cached.content) == (304, b"")

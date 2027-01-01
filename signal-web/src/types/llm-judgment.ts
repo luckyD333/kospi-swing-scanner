@@ -16,6 +16,8 @@ export interface LlmSummary {
   status: LlmStatus;
   confidence: number | null;
   entry: number | null;
+  stop: number | null;
+  target: number | null;
   judged_at: string | null;
   expires_at: string | null;
 }

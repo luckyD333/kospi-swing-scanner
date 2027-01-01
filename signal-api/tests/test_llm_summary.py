@@ -36,11 +36,11 @@ async def _summary(codes: str = CODE) -> list[dict[str, Any]]:
 async def test_summary_fields_and_order() -> None:
     await _store(judgment(), judgment("0046A0"))
     assert await _summary(f"0046a0,999999,{CODE},0046A0") == [
-        {"code": "0046A0", "status": "valid", "confidence": 70, "entry": 10000,
+        {"code": "0046A0", "status": "valid", "confidence": 70, "entry": 10000, "stop": 9600, "target": 10800,
          "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T16:30:00+09:00"},
-        {"code": "999999", "status": "pending", "confidence": None, "entry": None,
+        {"code": "999999", "status": "pending", "confidence": None, "entry": None, "stop": None, "target": None,
          "judged_at": None, "expires_at": None},
-        {"code": CODE, "status": "valid", "confidence": 70, "entry": 10000,
+        {"code": CODE, "status": "valid", "confidence": 70, "entry": 10000, "stop": 9600, "target": 10800,
          "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T16:30:00+09:00"},
     ]
 

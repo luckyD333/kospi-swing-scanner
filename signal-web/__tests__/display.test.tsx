@@ -47,7 +47,7 @@ function checkMenu(active: string | null) {
   const menu = host.querySelector('nav[aria-label="추천 및 탐색"]')!;
   const links = [...menu.querySelectorAll('a')];
   expect(links.map(a => [a.textContent, a.getAttribute('href')])).toEqual([
-    ['홈', '/'], ['AI 추천', '/judge'], ['후보', '/candidates'],
+    ['홈', '/'], ['AI 추천', '/judge'], ['신호 대기', '/candidates'],
     ['시황', '/market'], ['스크리너', '/screen'], ['성과', '/performance'],
   ]);
   for (const link of links) {

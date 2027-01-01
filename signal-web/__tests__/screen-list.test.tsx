@@ -196,7 +196,7 @@ it('주소로 처음 열면 받은 목록을 쓰고, 뒤로 가면 그 주소의
 });
 
 it('통과 종목만은 서버에 요청하고, 0건이어도 끌 수 있다', async () => {
-  const valid = { code: '000010', status: 'valid' as const, confidence: 60, entry: 1, judged_at: null, expires_at: null };
+  const valid = { code: '000010', status: 'valid' as const, confidence: 60, entry: 2, stop: 1, target: 3, judged_at: null, expires_at: null };
   await render(screenList([listStock(screenData.stocks[0], valid)]));
   await click('통과 종목만');
   expect(asked(calls[0])).toBe('/api/judge-screen?view=list&ai_pass=true');
@@ -207,7 +207,7 @@ it('통과 종목만은 서버에 요청하고, 0건이어도 끌 수 있다', a
 });
 
 it('0건인 통과 종목만을 끄면 새 목록을 받기 전과 실패한 뒤에도 틀린 안내 없이 버튼을 유지한다', async () => {
-  const valid = { code: '000010', status: 'valid' as const, confidence: 60, entry: 1, judged_at: null, expires_at: null };
+  const valid = { code: '000010', status: 'valid' as const, confidence: 60, entry: 2, stop: 1, target: 3, judged_at: null, expires_at: null };
   await render(screenList([listStock(screenData.stocks[0], valid)], { algorithms }));
   await click('조건X1');
   await calls[0].reply(Response.json(screenList([listStock(screenData.stocks[0], valid)], { algorithms })));
@@ -228,7 +228,7 @@ it('0건인 통과 종목만을 끄면 새 목록을 받기 전과 실패한 뒤
 it('판정 요약을 읽지 못하면 안내하고 목록은 유지한다', async () => {
   await render(list('처음', { llm_available: false }));
   expect(alerts()).toBe('AI 판정을 불러오지 못했습니다.');
-  expect(host.textContent).toContain('AI 판정 확인 불가');
+  expect(host.textContent).toContain('판정 확인 불가');
 });
 
 it('행을 펼치면 그 종목의 상세만 받고, 실패하면 안내한 뒤 다시 펼칠 때 다시 받는다', async () => {

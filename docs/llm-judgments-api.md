@@ -8,7 +8,7 @@
 | `GET` | `/api/llm-judgments/targets` | 토큰 | 판정할 종목 목록 |
 | `POST` | `/api/llm-judgments` | 토큰 | 판정 1건 저장 |
 | `POST` | `/api/llm-judgments/batch` | 토큰 | 판정 여러 건 저장 |
-| `GET` | `/api/llm-judgments/summary` | 없음 | 종목별 대표 판정의 신뢰도·상태·진입가 |
+| `GET` | `/api/llm-judgments/summary` | 없음 | 종목별 대표 판정의 신뢰도·상태·진입가·손절가·목표가 |
 | `GET` | `/api/llm-judgments/{ticker}` | 없음 | 종목의 대표 판정과 최신 판정(공개 필드) |
 
 **대표 판정**은 `source`가 `universe`, `timeframe`이 `1D`, `style`이 `swing`인 판정 중 `judged_at`이 가장 늦은 1건이다.
@@ -171,13 +171,14 @@
 
 ```json
 {
-  "judgments": [{"code": "005930", "status": "valid", "confidence": 72, "entry": 70000,
+  "judgments": [{"code": "005930", "status": "valid", "confidence": 72,
+                 "entry": 70000, "stop": 67000, "target": 76000,
                  "judged_at": "2026-12-30T10:05:00+09:00", "expires_at": "2026-12-30T15:30:00+09:00"}],
   "unavailable": []
 }
 ```
 
-요약과 상세의 `representative`는 종목별 최종 값을 쓴다. 대표 판정이 없어도 추천이나 외부 서비스의 수정으로 최종 값이 생길 수 있다. `confidence`는 최종 신뢰도다. `entry`는 통과했고 만료되지 않았으며 세 가격이 모두 있을 때만 값이 있다. 이력 파일이 손상된 종목은 `judgments`에서 빠지고 `unavailable`에 들어간다.
+요약과 상세의 `representative`는 종목별 최종 값을 쓴다. 대표 판정이 없어도 추천이나 외부 서비스의 수정으로 최종 값이 생길 수 있다. `confidence`는 최종 신뢰도다. `entry`, `stop`, `target`은 통과했고 만료되지 않았으며 세 가격이 모두 있을 때만 값이 있다. 이력 파일이 손상된 종목은 `judgments`에서 빠지고 `unavailable`에 들어간다.
 
 | `status` | 의미 |
 |---|---|

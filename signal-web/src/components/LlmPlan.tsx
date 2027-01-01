@@ -17,7 +17,7 @@ export default function LlmPlan({ judgment }: { judgment?: LlmRepresentative }) 
   return (
     <DetailSection id="ai-plan" title="AI 매매 계획">
       <StatGrid items={[
-        { label: 'AI 매매 신뢰도', value: formatConfidence(judgment?.confidence) },
+        { label: '신뢰도', value: formatConfidence(judgment?.confidence) },
         { label: '유효 상태', value: label, tone },
         { label: '가격 신뢰도', value: formatConfidence(judgment?.price_confidence) },
       ]} />
