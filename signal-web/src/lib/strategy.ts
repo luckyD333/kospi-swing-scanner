@@ -16,5 +16,5 @@ export function formatStrategyLabel(id: string, fallback: string): string {
 
 // 이전에 저장된 계좌 파일에는 옛 라벨이 있으므로 계좌 id로 이름을 정한다.
 export function accountLabel(id: string, fallback: string): string {
-  return id === 'muse_recommendation' ? 'AI 추천' : formatStrategyLabel(id, fallback);
+  return id === 'muse_recommendation' ? 'AI 분석' : formatStrategyLabel(id, fallback);
 }

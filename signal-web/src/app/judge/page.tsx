@@ -12,8 +12,8 @@ export default async function JudgePage() {
   const llm = await fetchLlmSummaries(data?.latest?.picks.map(p => p.code) ?? []).catch(() => null);
   return (
     <>
-      {nav}
       <MenuRow current="/judge" />
+      {nav}
       <JudgeRefresh />
       <JudgeList data={data} llm={llm} now={Date.now()} />
     </>

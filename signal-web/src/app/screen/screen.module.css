@@ -6,9 +6,8 @@
 .main strong, .report strong { color: var(--ink); }
 .row, .tags, .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .main > div { margin-bottom: 12px; }
-.row summary { cursor: pointer; line-height: 32px; }
-.row details[open] { flex-basis: 100%; }
-.row details > p { margin-bottom: 12px; }
+.row > p, .tabs { flex-basis: 100%; }
+.row > p { margin: 4px 0; }
 /* 조건 설명의 마지막 줄이 결과 구역의 윗선에 붙지 않게 한다 */
 .main > p + section { margin-top: 12px; }
 .tags span {
@@ -16,11 +15,12 @@
   border-radius: var(--radius-sm);
 }
 .row button:not([aria-pressed=true]):hover { background: var(--hairline); }
-.row button { gap: 4px; }
+.row button { gap: 4px; flex-wrap: wrap; }
+.row > button { height: auto; min-height: 40px; padding-block: 6px; }
 .row b { font-weight: 400; color: var(--muted); }
 .row .zero:not([aria-pressed=true]) { color: var(--muted); }
 .row .unavailable:not([aria-pressed=true]) { border-style: dashed; color: var(--muted); }
-.tabs { margin-bottom: 16px; gap: clamp(8px, 3vw, 32px); }
+.tabs { margin-top: 8px; gap: clamp(8px, 3vw, 32px); }
 .tabs button, .scroll button { font: inherit; background: transparent; border: none; cursor: pointer; }
 .tabs button { color: var(--muted); padding: 0 0 8px; border-bottom: 2px solid transparent; }
 .tabs button[aria-pressed=true] { color: var(--ink); border-bottom-color: var(--accent); }

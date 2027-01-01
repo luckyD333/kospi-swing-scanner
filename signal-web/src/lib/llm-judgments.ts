@@ -23,7 +23,7 @@ export const formatConfidence = (value: number | null | undefined) =>
 
 // 최종 값이 아닌 가격에만 붙이는 출처 표시.
 export const priceSourceLabel = (source: PriceSource | null | undefined) =>
-  source && { final: null, recommendation: 'AI 추천 계산', strategy: '전략 계산', screener: '스크리너 계산' }[source];
+  source && { final: null, recommendation: 'AI 분석 계산', strategy: '전략 계산', screener: '기술 분석 계산' }[source];
 
 export const actionLabels: Record<LlmAction, string> = {
   enter_now: '즉시 진입', limit_pullback: '눌림 대기', skip: '진입 제외',
@@ -32,7 +32,7 @@ export const actionLabels: Record<LlmAction, string> = {
 export const styleLabels: Record<LlmJudgment['style'], string> = { swing: '스윙', day: '단타' };
 
 const SOURCES: Record<LlmJudgment['source'], string> = {
-  final: '최종 추천', strategy: '전략 신호', screener: '스크리너', universe: '전 종목 판정',
+  final: '최종 추천', strategy: '전략 신호', screener: '기술 분석', universe: '전 종목 판정',
 };
 
 // core/llm_judgment.py 의 EXCLUDE_CODES 와 같은 7종.

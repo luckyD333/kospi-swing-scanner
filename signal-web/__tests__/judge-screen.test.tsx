@@ -20,7 +20,7 @@ const algorithms: Algorithm[] = [
   { ...data.algorithms[0], id: 'K17', kind: 'condition' },
 ];
 
-describe('스크리너 선택', () => {
+describe('기술 분석 선택', () => {
   it('공유 URL에서 유효한 선택을 중복 없이 복원한다', () => {
     const value = parseSelection('?a=R1,K17,K17,X&mode=or&preset=masters', algorithms);
     expect(serializeSelection(value)).toBe('a=R1,K17&mode=or&preset=masters');
@@ -39,7 +39,7 @@ describe('스크리너 선택', () => {
   });
 });
 
-describe('스크리너 화면', () => {
+describe('기술 분석 화면', () => {
   it('배치 미실행과 API 오류를 구분한다', () => {
     expect(renderToStaticMarkup(<JudgeScreen query="" now={0} data={{
       status: 'empty', universe: null, generated_at: null, stocks: [], algorithms: [], failed: [],
@@ -94,20 +94,21 @@ describe('공유 쿼리 화면', () => {
 
   it('선택이 없으면 조건 목록을 접고 결합 방식과 초기화를 숨긴다', () => {
     const html = screen('');
-    expect(html).toMatch(/<details(?![^>]* open)[^>]*><summary>조건 고르기 \d+개/);
+    expect(html).toMatch(/점수 60점 이상.*거장 판정.*규칙 판정.*저점 급락 반전.*조건식 .*개별 조건/);
+    expect(html).not.toContain('aria-expanded="true"');
     expect(html).not.toMatch(/모두 충족|하나 이상 충족|초기화/);
   });
 
-  it('조건을 고르면 목록을 펼치고 두 개부터 결합 방식을 고를 수 있다', () => {
+  it('핵심 조합만 고르면 목록을 접고 두 개부터 결합 방식을 고를 수 있다', () => {
     const one = screen('a=R1');
-    expect(one).toMatch(/<details[^>]* open/);
+    expect(one).not.toContain('aria-expanded="true"');
     expect(one).toContain('초기화');
     expect(one).not.toContain('모두 충족');
     expect(screen('a=K17,R1')).toContain('모두 충족');
   });
 
   it('첫 ID 탭과 OR, 점수 프리셋을 함께 복원한다', () => {
-    const html = screen('a=K17,R1&mode=or&preset=score');
+    const html = screen('a=R1,K17&mode=or&preset=score');
     expect(html).toMatch(/aria-pressed="true"[^>]*>개별 조건/);
     expect(html).toMatch(/aria-pressed="true"[^>]*>하나 이상 충족/);
     expect(html).toMatch(/aria-pressed="true"[^>]*>점수 60점 이상/);
@@ -246,7 +247,7 @@ describe('LLM shadow 판정', () => {
     expect(renderToStaticMarkup(<JudgeScreen query="" data={changed} now={0} judgments={response} />)).not.toContain('LLM 축소');
   });
 
-  it('스크리너 목록까지 전달한다', () => {
+  it('기술 분석 목록까지 전달한다', () => {
     const html = renderToStaticMarkup(<JudgeScreen query="" data={screenList()} now={0} judgments={response} />);
     expect(html).toContain('LLM 축소 · 주문 미반영');
   });

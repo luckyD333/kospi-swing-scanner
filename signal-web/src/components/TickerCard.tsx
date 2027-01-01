@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import type { GridCard } from '@/lib/home-grid';
+import { SOURCE_LABELS, type GridCard } from '@/lib/home-grid';
 import { confirmationLabel, productTypeLabel } from '@/lib/labels';
 import { confirmationColor, signalStatusBadge } from '@/lib/signal-colors';
 import { formatTickerState } from '@/lib/ticker-state';
@@ -43,8 +43,8 @@ export default React.memo(function TickerCard({ card, index }: { card: GridCard;
   const status = signalStatusBadge(signalStatus);
   const expiry = card.timeframe === '1h' ? expiryText(card.signalDate) : null;
   const { score, state } = commonFields(card);
-  const badges: Badge[] = (card.sources ?? []).map(label => ({ label }));
-  if (card.excluded) badges.push({ label: '스크리너 제외 사유 있음', tone: 'var(--quality-warn)' });
+  const badges: Badge[] = (card.sources ?? []).map(source => ({ label: SOURCE_LABELS[source] }));
+  if (card.excluded) badges.push({ label: '기술 분석 제외 사유 있음', tone: 'var(--quality-warn)' });
   if (status) badges.push({ label: status.label, tone: status.color });
   if (signalFreshness?.plan_expired) badges.push({ label: '신호 만료', tone: 'var(--quality-warn)' });
   if (expiry) badges.push(expiry === '만료' ? { label: '1시간봉 만료', tone: 'var(--quality-bad)' } : { label: `1시간봉 ${expiry}` });

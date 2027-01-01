@@ -95,7 +95,7 @@ it('가격 승률과 출처가 계산한 가격임을 표에 적는다', () => {
   expect(host.textContent).toContain('(전략 계산)');
   host.innerHTML = renderToStaticMarkup(
     <MetricRow items={[...priceMetrics({ ...row, price_source: 'screener' }), confidenceMetric(row)]} />);
-  expect(host.textContent).toBe('진입가10,100원스크리너 계산손절가9,700원목표가11,000원신뢰도53%진입 보류가격 승률 39%');
+  expect(host.textContent).toBe('진입가10,100원기술 분석 계산손절가9,700원목표가11,000원신뢰도53%진입 보류가격 승률 39%');
 });
 
 it.each(['pending', 'excluded', 'valid', 'expired'] as const)('홈 카드는 판정이 %s 일 때도 세 가격과 신뢰도를 함께 표시한다', status => {
@@ -137,7 +137,7 @@ it.each([
   expect(shown()).toEqual(names);
 });
 
-it('스크리너는 서버가 준 순서와 판정을 그대로 표시하고, 통과한 종목이 있을 때만 통과 필터를 켤 수 있다', () => {
+it('기술 분석은 서버가 준 순서와 판정을 그대로 표시하고, 통과한 종목이 있을 때만 통과 필터를 켤 수 있다', () => {
   const results = (value: Partial<Record<string, LlmSummary>>) =>
     <Results data={screenList(stocks.map(s => listStock(s, value[s.code] ?? null)))} {...resultsProps} />;
   mount(results(llm));
@@ -150,7 +150,7 @@ it('스크리너는 서버가 준 순서와 판정을 그대로 표시하고, �
   expect(passedOnly().disabled).toBe(true);
 });
 
-it('AI 추천은 추천 순위를 유지하며 판정을 붙이고, 판정 조회 실패를 알린다', () => {
+it('AI 분석은 추천 순위를 유지하며 판정을 붙이고, 판정 조회 실패를 알린다', () => {
   const now = Date.parse(generated_at);
   mount(<JudgeList data={muse} now={now} llm={llm} />);
   expect(shown()).toEqual(names);
@@ -180,7 +180,7 @@ function mockApi(summaryStatus = 200) {
 }
 
 it.each([
-  ['홈', '10,100', HomePage], ['신호 대기', '10,100원', CandidatesPage], ['AI 추천', '10,100원', JudgePage],
+  ['홈', '10,100', HomePage], ['신호 대기', '10,100원', CandidatesPage], ['AI 분석', '10,100원', JudgePage],
 ])('%s 화면은 판정을 종목별로 반복하지 않고 한 번에 조회하며, 실패해도 목록을 유지한다', async (_, price, page) => {
   const calls = mockApi();
   host.innerHTML = renderToStaticMarkup(await page());

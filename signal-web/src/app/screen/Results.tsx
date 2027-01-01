@@ -138,7 +138,7 @@ export default function Results({
         <>
           <p className={styles.hint}>옆으로 밀어 보기</p>
           <div ref={scrollRef} className={styles.scroll} data-at-end={atEnd} onScroll={syncAtEnd}>
-            <table aria-label="스크리너 결과">
+            <table aria-label="기술 분석 결과">
               <thead><tr>
                 <th>종목 / 코드</th>{header('price', '현재가')}{header('pct_change', '등락률')}
                 {header('ai', '신뢰도')}{header('score', '점수')}<th>단계와 판정</th><th>충족 조건</th>

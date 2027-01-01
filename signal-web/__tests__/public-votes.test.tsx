@@ -37,7 +37,7 @@ it.each([false, true])('과거 집계 포함 여부(%s)와 무관하게 추천 �
     .toEqual(['박거장 · 매수', '최위원 · 매수']);
 });
 
-it('스크리너 상세 링크와 행 펼침을 구분하고 펼친 뒤에도 투표 집계를 숨긴다', async () => {
+it('기술 분석 상세 링크와 행 펼침을 구분하고 펼친 뒤에도 투표 집계를 숨긴다', async () => {
   const host = document.createElement('div');
   const root = createRoot(host);
   const stock = screenData.stocks[0];

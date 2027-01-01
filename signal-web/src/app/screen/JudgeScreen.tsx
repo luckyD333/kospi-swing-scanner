@@ -16,7 +16,10 @@ import Results from './Results';
 import styles from './screen.module.css';
 
 const buyCondition = '매수 > 매도';
-const groups = { core: '핵심 조합', strategy: '조건식', condition: '개별 조건' };
+const groups = [
+  { kind: 'strategy', label: '조건식', hint: '여러 기준을 묶은 전략 선택' },
+  { kind: 'condition', label: '개별 조건', hint: '원하는 기준을 직접 조합' },
+] as const;
 
 // 개별 조건은 '±1.5% 이내' 같은 정확한 기준이 원래 이름에만 있다.
 function criteria({ kind, name, desc }: Algorithm) {
@@ -31,11 +34,9 @@ function Scanner({ data, search, judgments, children, ...results }: {
   const { algorithms, universe, failed } = data;
   const selection = parseSelection(search, algorithms);
   const { ids, mode, preset } = selection;
-  const [group, setGroup] = useState<Algorithm['kind']>(
-    () => algorithms.find(a => a.id === ids[0])?.kind ?? 'core'
+  const [group, setGroup] = useState(() =>
+    ids.map(id => algorithms.find(a => a.id === id)?.kind).find(kind => kind && kind !== 'core')
   );
-  // 처음 연 주소에 선택이 있으면 펼친다. 이후에는 사용자가 여닫은 상태를 유지한다.
-  const [open, setOpen] = useState(ids.length > 0);
   const labels = new Map(algorithms.map(a => [a.id, conditionName(a)]));
   const selected = algorithms.filter(a => ids.includes(a.id));
 
@@ -51,6 +52,18 @@ function Scanner({ data, search, judgments, children, ...results }: {
     update({ ...selection, ids: ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id] });
   }
 
+  function option(a: Algorithm) {
+    return (
+      <button key={a.id} title={criteria(a)} aria-pressed={ids.includes(a.id)}
+        className={[page.button, !a.matched_count && styles.zero, !a.computable && styles.unavailable].filter(Boolean).join(' ')}
+        onClick={() => toggle(a.id)}>
+        {labels.get(a.id)} <b>{a.matched_count}</b>
+        {!!a.unknown_count && <span className={styles.meta}> 확인 불가 {a.unknown_count}</span>}
+        {!a.computable && ' · 데이터 없음'}
+      </button>
+    );
+  }
+
   return (
     <>
       {universe.partial && <p role="alert">순위 일부를 불러오지 못해 종목 구성이 달라질 수 있습니다.</p>}
@@ -61,29 +74,24 @@ function Scanner({ data, search, judgments, children, ...results }: {
       <section aria-label="조건" className={styles.row}>
         {(Object.keys(presets) as (keyof typeof presets)[]).map(key =>
           <button key={key} className={page.button} title={key === 'score' ? undefined : buyCondition}
-            aria-pressed={preset === key} onClick={() => update({ ids: [], mode: 'and', preset: key })}>
+            aria-pressed={preset === key} onClick={() => update({ ...selection, preset: preset === key ? undefined : key })}>
             {presets[key]}
           </button>)}
-        <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-          <summary>조건 고르기 {algorithms.length}개</summary>
+        {algorithms.filter(a => a.kind === 'core').map(option)}
+        <p className={styles.meta}>
+          점수·매수 우세 중 하나를 선택하면 해당 종목만 남습니다. 핵심 조합과 아래 조건은 여러 개 선택할 수 있습니다.
+        </p>
+        <div className={styles.tabs}>
+          {groups.map(({ kind, label, hint }) =>
+            <button key={kind} aria-pressed={group === kind} aria-expanded={group === kind}
+              onClick={() => setGroup(group === kind ? undefined : kind)}>
+              {label} {algorithms.filter(a => a.kind === kind).length} · {hint}
+            </button>)}
+        </div>
+        {group && <div className={styles.row}>
           <p className={styles.meta}>{expandTerms(universe.definition)}</p>
-          <div className={styles.tabs}>
-            {(Object.keys(groups) as Algorithm['kind'][]).map(kind =>
-              <button key={kind} aria-pressed={group === kind} onClick={() => setGroup(kind)}>
-                {groups[kind]} {algorithms.filter(a => a.kind === kind).length}
-              </button>)}
-          </div>
-          <div className={styles.row}>
-            {algorithms.filter(a => a.kind === group).map(a =>
-              <button key={a.id} title={criteria(a)} aria-pressed={ids.includes(a.id)}
-                className={[page.button, !a.matched_count && styles.zero, !a.computable && styles.unavailable].filter(Boolean).join(' ')}
-                onClick={() => toggle(a.id)}>
-                {labels.get(a.id)} <b>{a.matched_count}</b>
-                {!!a.unknown_count && <span className={styles.meta}> 확인 불가 {a.unknown_count}</span>}
-                {!a.computable && ' · 데이터 없음'}
-              </button>)}
-          </div>
-        </details>
+          {algorithms.filter(a => a.kind === group).map(option)}
+        </div>}
       </section>
       {(!!ids.length || preset) && <div className={styles.row}>
         {ids.length >= 2 && <>
@@ -141,7 +149,7 @@ export default function JudgeScreen({ data, query, now, museAt, judgments }: {
   const stale = screenAt && isBatchStale(timestamp(screenAt), now);
   return (
     <main className={page.page + ' ' + styles.main}>
-      <PageHeader title="스크리너" meta={<>
+      <PageHeader title="기술 분석" meta={<>
         {list?.universe && list.universe.count + '종목 · '}
         조건식 {screenAt ? formatKST(screenAt) + ' 갱신' : '아직 없음'}
         {stale && <> · <span className={styles.warn}>오래된 데이터 · 최근 갱신 누락</span></>}

@@ -129,9 +129,9 @@ describe('성과 화면 조작', () => {
     mount([account, second, { ...account, id: 'muse_recommendation', label: '뮤즈 추천', return_pct: -1 }]);
     const labels = () => Array.from(container.querySelectorAll('tbody button'), b => b.textContent);
     click('수익률 높은 순');
-    expect(labels()).toEqual(['저점 급락 반전', '과매도 반등', 'AI 추천']);
+    expect(labels()).toEqual(['저점 급락 반전', '과매도 반등', 'AI 분석']);
     click('계좌 순');
-    expect(labels()).toEqual(['과매도 반등', '저점 급락 반전', 'AI 추천']);
+    expect(labels()).toEqual(['과매도 반등', '저점 급락 반전', 'AI 분석']);
   });
 
   it('1개월 경계일부터 초기 자본과 코스피 기준 100 대비 수익률을 그린다', () => {

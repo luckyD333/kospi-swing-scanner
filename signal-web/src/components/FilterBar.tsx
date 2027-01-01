@@ -1,9 +1,8 @@
 'use client';
 
 import { PassedOnlyButton } from './LlmVerdict';
-import MenuRow from './MenuRow';
 import { ASSET_GROUPS, type AssetGroup } from '@/lib/asset-filter';
-import { SORT_OPTIONS, SOURCES, type SortKey, type Source } from '@/lib/home-grid';
+import { SORT_OPTIONS, SOURCE_LABELS, SOURCES, type SortKey, type Source } from '@/lib/home-grid';
 
 export type SourceFilter = 'ALL' | Source;
 
@@ -41,11 +40,11 @@ export default function FilterBar({
   passedOnly, passedAvailable, onPassedOnly,
 }: Props) {
   return (
-    <MenuRow current="/">
+    <div className="catalog-filters">
       <div className="filters" role="group" aria-label="목록 필터">
         <Select<SourceFilter> label="출처" value={source} onChange={onSource} options={[
           { value: 'ALL', label: '전체 출처' },
-          ...SOURCES.map(s => ({ value: s, label: s, disabled: !availableSources.has(s) })),
+          ...SOURCES.map(s => ({ value: s, label: SOURCE_LABELS[s], disabled: !availableSources.has(s) })),
         ]} />
         <Select label="자산" value={assetGroup} onChange={onAssetGroup} options={ASSET_GROUPS.map(g =>
           g === 'ALL' ? { value: g, label: '모든 자산' } : { value: g, label: g, disabled: !availableAssets.has(g) }
@@ -55,6 +54,6 @@ export default function FilterBar({
         )} />
         <PassedOnlyButton active={passedOnly} available={passedAvailable} onChange={onPassedOnly} />
       </div>
-    </MenuRow>
+    </div>
   );
 }

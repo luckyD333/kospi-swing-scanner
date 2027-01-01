@@ -19,8 +19,8 @@ export default async function ScreenPage({ searchParams }: {
   return (
     <>
       <JudgeRefresh />
-      {nav}
       <MenuRow current="/screen" />
+      {nav}
       <JudgeScreen data={data} query={query} museAt={muse?.latest?.generated_at} judgments={judgments} now={Date.now()} />
     </>
   );

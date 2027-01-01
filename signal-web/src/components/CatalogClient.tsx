@@ -15,6 +15,7 @@ import { isPassed, llmNotice } from '@/lib/llm-judgments';
 import type { LlmSummaries } from '@/types/llm-judgment';
 import JudgeRefresh from './JudgeRefresh';
 import TopNav from './TopNav';
+import MenuRow from './MenuRow';
 import FilterBar, { type SourceFilter } from './FilterBar';
 import TickerCard from './TickerCard';
 import Footer from './Footer';
@@ -119,20 +120,21 @@ export default function CatalogClient({ signalsFailed, muse, screen, llm, cards,
   const hasExtras = Boolean(muse?.picks.length || screen?.stocks.length);
   const now = Date.now();
   const alerts: string[] = [];
-  if (muse === null) alerts.push('AI 추천을 불러오지 못했습니다');
-  if (screen === null) alerts.push('스크리너를 불러오지 못했습니다');
+  if (muse === null) alerts.push('AI 분석을 불러오지 못했습니다');
+  if (screen === null) alerts.push('기술 분석을 불러오지 못했습니다');
   if (llm === null) alerts.push('AI 판정을 불러오지 못했습니다');
-  if (screen?.status === 'empty') alerts.push('스크리너 · 아직 배치가 실행되지 않았습니다');
+  if (screen?.status === 'empty') alerts.push('기술 분석 · 아직 배치가 실행되지 않았습니다');
   if (muse?.generated_at && isStale(muse.generated_at, now)) {
-    alerts.push(`AI 추천 · 오래된 데이터 · 마지막 갱신 ${formatKST(muse.generated_at)}`);
+    alerts.push(`AI 분석 · 오래된 데이터 · 마지막 갱신 ${formatKST(muse.generated_at)}`);
   }
   if (screen?.generated_at && isBatchStale(timestamp(screen.generated_at), now)) {
-    alerts.push(`스크리너 · 오래된 데이터 · 마지막 갱신 ${formatKST(screen.generated_at)}`);
+    alerts.push(`기술 분석 · 오래된 데이터 · 마지막 갱신 ${formatKST(screen.generated_at)}`);
   }
 
   return (
     <div className="page-with-footer">
       <JudgeRefresh />
+      <MenuRow />
       <TopNav
         scanFreshnessWarning={scanFreshnessWarning}
         marketIndices={marketIndices}

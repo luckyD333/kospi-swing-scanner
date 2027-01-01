@@ -100,8 +100,8 @@ export default async function MarketPage({ searchParams }: Props) {
   const items = data?.briefings ?? (data?.latest && !date ? [data.latest] : []);
   const daily = data && !id && data.status !== 'empty';
   return <>
-    {nav}
     <MenuRow current="/market" />
+    {nav}
     <Refresh />
     <main className={page.page + ' ' + styles.market}>
       <PageHeader title="시황·뉴스"

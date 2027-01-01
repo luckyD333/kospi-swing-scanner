@@ -65,7 +65,7 @@ describe('추천 표시 헬퍼', () => {
   });
 });
 
-describe('AI 추천', () => {
+describe('AI 분석', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('순위대로 근거, 필터, 투표, 매매 가격을 표시한다', () => {
@@ -73,7 +73,7 @@ describe('AI 추천', () => {
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, latest: { ...latest, picks: [second, pick] },
     }} />);
-    expect(html).toContain('AI 추천 2종목');
+    expect(html).toContain('AI 분석 2종목');
     expect(html.indexOf('삼성전자')).toBeLessThan(html.indexOf('두번째'));
     for (const text of [
       '삼성전자', '코스피 강보합', '거래량을 동반한 돌파', '단기 과열', '추세+수급',
@@ -483,7 +483,7 @@ describe('AI 추천', () => {
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/api\/muse-results$/), { cache: 'no-store', signal: expect.any(AbortSignal) });
     expect(html).toContain('불러오지 못했습니다');
     expect(html).toContain('href="/"');
-    expect(html).toMatch(/<\/nav><div class="menu-bar"><nav [^>]*><a href="\/"[^>]*>홈<\/a><a href="\/judge" aria-current="page"[^>]*>AI 추천<\/a>/);
+    expect(html).toMatch(/<a href="\/judge" aria-current="page"[^>]*>AI 분석<\/a>/);
   });
 });
 

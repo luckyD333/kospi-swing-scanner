@@ -151,11 +151,11 @@ it('응답에 보유 정보나 투표 수가 섞여도 표시하지 않는다', 
   expect(section!.textContent).not.toMatch(/54,?321|보유|찬성|13명|17/);
 });
 
-it('AI 추천과 함께 있어도 판정 이력과 추천의 승률과 가격은 표시하지 않는다', async () => {
+it('AI 분석과 함께 있어도 판정 이력과 추천의 승률과 가격은 표시하지 않는다', async () => {
   const { sources, text } = await render({ judgments: [final], ai: true });
-  expect(sources).toEqual(['AI 추천', 'LLM 판정']);
+  expect(sources).toEqual(['AI 분석', 'LLM 판정']);
   expect(text).not.toMatch(/추정 승률|55%|61%|61\.0%|10,800|2,222|2,100|2,500/);
-  expect(text).toContain('가격 기준: AI 추천');
+  expect(text).toContain('가격 기준: AI 분석');
 });
 
 const representative: LlmRepresentative = {

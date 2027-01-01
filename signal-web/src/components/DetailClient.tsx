@@ -238,6 +238,7 @@ export default function DetailClient({
 
   return (
     <div className="page-with-footer">
+      <MenuRow />
       <TopNav
         marketIndices={marketIndices}
         scanFreshnessWarning={scanFreshnessWarning}
@@ -251,9 +252,7 @@ export default function DetailClient({
         onOpenAbout={() => setAboutOpen(true)}
       />
 
-      <MenuRow>
-        <Link href="/" className="menu-back">← 목록으로</Link>
-      </MenuRow>
+      <Link href="/" className="menu-back">← 목록으로</Link>
 
       {notices.length > 0 && (
         <div role="alert" className={styles.notices}>

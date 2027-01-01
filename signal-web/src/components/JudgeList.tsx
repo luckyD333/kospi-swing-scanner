@@ -95,7 +95,7 @@ export default function JudgeList({ data, now, llm }: {
   return (
     <main className={page.page}>
       <PageHeader
-        title={`AI 추천${latest?.picks.length ? ` ${latest.picks.length}종목` : ''}`}
+        title={`AI 분석${latest?.picks.length ? ` ${latest.picks.length}종목` : ''}`}
         meta={<>
           {latest && `추천 생성 ${formatKST(latest.generated_at)} · `}
           {notice}
