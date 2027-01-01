@@ -11,8 +11,8 @@ def test_기본_소스는_naver():
     assert "naver" in available_sources()
 
 
-def test_toss는_미구현_명시_오류():
-    with pytest.raises(NotImplementedError):
+def test_등록하지_않은_toss는_명시_오류():
+    with pytest.raises(ValueError):
         create_source("toss")
 
 

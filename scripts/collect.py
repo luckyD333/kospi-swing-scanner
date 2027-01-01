@@ -895,7 +895,7 @@ def _fetch_v_kospi(target_date: str) -> dict | None:
 def _fetch_market_phase(target_date: str) -> dict | None:
     """지수 일봉(index_daily 공급처) → 장세 페이로드. 수집 실패 시 None.
 
-    공급처 설정 오류(미등록·toss)는 삼키지 않고 명시적으로 실패한다.
+    공급처 설정 오류(미등록)는 삼키지 않고 명시적으로 실패한다.
     """
     src = create_source(kind="index_daily")
     try:

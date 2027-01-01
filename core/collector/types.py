@@ -1,8 +1,9 @@
 """collector 데이터 종류와 공급처 계약.
 
 데이터 종류(kind)마다 공급처를 따로 고를 수 있다. 종류별 환경변수는
-``DATA_SOURCE_<KIND>`` (예: ``DATA_SOURCE_QUOTE``)이고, 없으면 ``DATA_SOURCE``,
-그것도 없으면 기본 공급처 naver 를 쓴다. 해석은 ``core.collector.config`` 가 맡는다.
+``DATA_SOURCE_<KIND>`` (예: ``DATA_SOURCE_QUOTE``)이고, 없으면 기본 공급처
+naver 를 쓴다. daily, minute, quote 는 그 사이에 ``DATA_SOURCE`` 를 본다.
+해석은 ``core.collector.config`` 가 맡는다.
 """
 from __future__ import annotations
 
@@ -142,8 +143,13 @@ class JudgeDataClient(Protocol):
 
     종류별 공급처 선택은 구현체(JudgeCollector)가 내부에서 한다. 조회 실패는
     예외 대신 None 으로 돌려주어 호출부가 확인 불가로 처리한다. 단, 공급처
-    설정 오류(미등록·toss)는 생성 시점에 명시적으로 실패한다.
+    설정 오류(미등록)는 생성 시점에 명시적으로 실패한다.
+
+    daily_cache_usable 은 전략 수집이 저장한 일봉 캐시를 판정에 써도 되는지다.
+    전략용 일봉과 판정 일봉의 공급처가 다르면 False 다.
     """
+
+    daily_cache_usable: bool
 
     def fetch_ranking(self, ranking: str, market: str, page: int) -> Any | None: ...
 

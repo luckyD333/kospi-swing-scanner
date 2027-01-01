@@ -4,6 +4,7 @@
 공급처로 갔는지 확인하고, 운영 코드에 직접 생성·직접 import 가 남지
 않았는지 정적으로도 확인한다.
 """
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -11,12 +12,29 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+import requests
 
-from core.collector import DailyDataSource, JudgeCollector, register_source
+from core.collector import (
+    DATA_KINDS,
+    DailyDataSource,
+    JudgeCollector,
+    create_judge_collector,
+    env_var_for,
+    register_source,
+    registry,
+)
 from core.data_fetch import DataClient
-from tests.fixtures_judge_data import AFTER_CLOSE, FakeNaver, ranking_row
+from tests.fixtures_judge_data import AFTER_CLOSE, FakeNaver, chart_rows, ranking_row
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(autouse=True)
+def _격리된_공급처_설정(monkeypatch):
+    """등록한 공급처와 환경변수를 다른 테스트에 남기지 않는다."""
+    monkeypatch.setattr("core.collector.registry._FACTORIES", dict(registry._FACTORIES))
+    for name in ("DATA_SOURCE", *map(env_var_for, DATA_KINDS)):
+        monkeypatch.delenv(name, raising=False)
 
 
 class _KindSource(DailyDataSource):
@@ -49,6 +67,24 @@ class _KindSource(DailyDataSource):
     def get_etf_list(self, target_date):
         self.calls.append(("etf_list",))
         return {self.name}
+
+    def get_current_quote(self, ticker):
+        self.calls.append(("quote", ticker))
+        return {"current_price": 100, "change_pct": 1.0}
+
+
+@pytest.fixture
+def naver_requests(monkeypatch):
+    """네이버로 나가는 요청을 막고 (주소, params) 를 기록한다."""
+    sent = []
+
+    def fake_get(url, params=None, **kwargs):
+        sent.append((url, params))
+        raise requests.ConnectionError("테스트에서 네트워크 차단")
+
+    monkeypatch.setattr("core.collector.naver.requests.get", fake_get)
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    return sent
 
 
 def _register_kind_sources(monkeypatch, kinds, prefix):
@@ -89,6 +125,76 @@ def test_data_client_주입이_설정보다_우선(monkeypatch):
     assert client.get_tickers("KOSPI", "20261228") == ["injected"]
     client.get_ohlcv("005930", "20260101", "20261228")
     assert ("ohlcv", "005930", "1D") in injected.calls
+
+
+@pytest.mark.parametrize("name", ["fake-global", "toss"])
+def test_DATA_SOURCE는_봉과_현재가만_바꾼다(monkeypatch, naver_requests, name):
+    from scripts import collect_live
+
+    fake = _KindSource(name)
+    register_source(name, lambda: fake)
+    monkeypatch.setenv("DATA_SOURCE", name)
+    monkeypatch.setattr("core.collector.yfinance.fetch_vix", lambda: None)
+
+    client = DataClient()
+    client.get_ohlcv("005930", "20260101", "20261228", timeframe="1D")
+    client.get_ohlcv("005930", "202612280900", "202612281530", timeframe="1m")
+    prices = collect_live._fetch_current_prices(["005930"])
+    assert prices["005930"]["current_price"] == 100
+    expected = [("ohlcv", "005930", "1D"), ("ohlcv", "005930", "1m"), ("quote", "005930")]
+    assert fake.calls == expected
+    assert naver_requests == []
+
+    judge = create_judge_collector(10)
+    others = [
+        lambda: client.get_tickers("KOSPI", "20261228"),
+        lambda: client.get_tickers("ETF", "20261228"),
+        lambda: client.get_fundamentals("KOSPI", "20261228"),
+        lambda: client.get_ohlcv("KOSPI", "20260101", "20261228"),
+        lambda: collect_live._fetch_market_indices("20261228"),
+        lambda: judge.fetch_basic("005930"),
+        lambda: judge.fetch_chart("item", "005930", "20260101", "20261228"),
+    ]
+    for call in others:
+        naver_requests.clear()
+        try:
+            call()
+        except (RuntimeError, requests.ConnectionError):
+            pass  # 네트워크를 막아 실패한다. 요청이 네이버로 갔는지만 본다.
+        assert naver_requests and all("naver.com" in url for url, _ in naver_requests)
+    assert fake.calls == expected
+
+
+def test_설정이_없으면_봉과_현재가를_네이버에_요청한다(naver_requests):
+    from scripts import collect_live
+
+    client = DataClient()
+    for start, end, timeframe in (
+        ("20260101", "20261228", "1D"), ("202612280900", "202612281530", "1m"),
+    ):
+        with pytest.raises(requests.ConnectionError):
+            client.get_ohlcv("005930", start, end, timeframe=timeframe)
+    collect_live._fetch_current_prices(["005930"])
+
+    assert [params for _, params in naver_requests[:2]] == [
+        {"symbol": "005930", "requestType": 1, "startTime": "20260101",
+         "endTime": "20261228", "timeframe": "day"},
+        {"symbol": "005930", "requestType": 1, "startTime": "202612280900",
+         "endTime": "202612281530", "timeframe": "minute"},
+    ]
+    assert len(naver_requests) == 3
+    assert all("naver.com" in url for url, _ in naver_requests)
+    assert "005930" in naver_requests[2][0]
+
+
+def test_등록하지_않은_DATA_SOURCE는_실패한다(monkeypatch):
+    from scripts import collect_live
+
+    monkeypatch.setenv("DATA_SOURCE", "toss")
+    with pytest.raises(ValueError, match="toss"):
+        DataClient()
+    with pytest.raises(ValueError, match="toss"):
+        collect_live._fetch_current_prices(["005930"])
 
 
 def test_collect_live_현재가_지수_매크로_종류별(monkeypatch):
@@ -134,10 +240,10 @@ def test_collect_live_설정_오류는_삼키지_않는다(monkeypatch):
     from scripts import collect_live
 
     monkeypatch.setenv("DATA_SOURCE_QUOTE", "toss")
-    with pytest.raises(NotImplementedError, match="toss"):
+    with pytest.raises(ValueError, match="toss"):
         collect_live._fetch_current_prices(["005930"])
     monkeypatch.setenv("DATA_SOURCE_INDEX_QUOTE", "toss")
-    with pytest.raises(NotImplementedError, match="toss"):
+    with pytest.raises(ValueError, match="toss"):
         collect_live._fetch_market_indices("20261228")
 
 
@@ -196,6 +302,50 @@ def test_판정_입력_종류별_공급처(tmp_path):
     }
     assert [c[1] for c in seen["news"]] == ["news"]
     assert [c[1] for c in seen["disclosure"]] == ["disclosure"]
+
+
+@pytest.mark.parametrize(("env", "names", "source"), [
+    ({}, None, "cache"),
+    ({"DATA_SOURCE": " NAVER "}, None, "cache"),
+    ({"DATA_SOURCE_DAILY": "fake"}, None, "cache"),
+    ({"DATA_SOURCE": "fake", "DATA_SOURCE_DAILY": "naver"}, None, "cache"),
+    ({"DATA_SOURCE_QUOTE": "naver", "DATA_SOURCE_MINUTE": "fake"}, None, "cache"),
+    ({"DATA_SOURCE": "fake"}, None, "chart"),
+    ({}, {"daily": "fake"}, "chart"),
+])
+def test_판정은_전략용_일봉과_공급처가_같을_때만_캐시를_쓴다(monkeypatch, tmp_path, env, names, source):
+    from core.judge_data.collect import RawCache, collect_stock, fetch_index_bars
+
+    code = "000010"
+    naver, fake = (FakeNaver([ranking_row(code, "가나")]) for _ in range(2))
+    register_source("naver", lambda: naver)
+    register_source("fake", lambda: fake)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+
+    rows = chart_rows(450)
+    path = tmp_path / "ohlcv" / "1D" / f"{code}.parquet"
+    path.parent.mkdir(parents=True)
+    pd.DataFrame(
+        {name: [float(row[key]) for row in rows] for name, key in (
+            ("open", "openPrice"), ("high", "highPrice"), ("low", "lowPrice"),
+            ("close", "closePrice"), ("volume", "accumulatedTradingVolume"),
+        )},
+        index=pd.to_datetime([row["localDate"] for row in rows]),
+    ).to_parquet(path)
+    os.utime(path, (AFTER_CLOSE.timestamp(),) * 2)
+
+    client = create_judge_collector(10, names=names)
+    index_bars = {"KOSPI": fetch_index_bars(client, "KOSPI", AFTER_CLOSE)}
+    item = collect_stock(
+        client, RawCache(tmp_path / "judge"), tmp_path / "ohlcv", index_bars, code, AFTER_CLOSE,
+    )
+
+    assert item.bars_source == source
+    assert len(item.bars) == (450 if source == "cache" else 300)
+    judge_daily = fake if names else naver
+    requested = [c for c in (naver, fake) if any("/domestic/item/" in url for url in c.calls)]
+    assert requested == ([] if source == "cache" else [judge_daily])
 
 
 # --- 정적 연결 확인 ---
