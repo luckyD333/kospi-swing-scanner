@@ -28,7 +28,7 @@ PLAN = {"entry": ENTRY, "stop": STOP, "target": TARGET}
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     monkeypatch.setattr(signals_module, "_loader", SignalLoader(tmp_path / "signals.json"))
     monkeypatch.setattr(signals_module, "_market_loader", MarketLoader(tmp_path / "market_snapshot.json"))
     return tmp_path

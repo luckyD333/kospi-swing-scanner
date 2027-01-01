@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from app.main import app
+from core.store import Store
 from httpx import ASGITransport, AsyncClient, Response
 
 TOKEN = "test-token"
@@ -50,7 +51,7 @@ def _set_now(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     _set_now(monkeypatch, f"{DAY}T17:00:00+09:00")
     _write_history(
         tmp_path, _stock("000010"), _stock("000020", False), _stock("000030", None),
@@ -60,13 +61,13 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 async def _get(url: str, token: str | None = None) -> Response:
-    headers = {} if token is None else {"X-Muse-Token": token}
+    headers = {} if token is None else {"X-Sig-Bora-Token": token}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.get(url, headers=headers)
 
 
 async def _post(body: Any, token: str | None = TOKEN) -> Response:
-    headers = {} if token is None else {"X-Muse-Token": token}
+    headers = {} if token is None else {"X-Sig-Bora-Token": token}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.post(URL, json=body, headers=headers)
 
@@ -161,7 +162,7 @@ async def test_auth(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     payload = _payload(await _judgment())
     for token in (None, "wrong"):
         assert (await _post(payload, token)).status_code == 401
-    monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     assert (await _post(payload)).json() == {"error": "muse_ingest_not_configured"}
     assert not (root / "plan_judgments").exists()
 
@@ -281,3 +282,13 @@ async def test_corrupt_judgments_do_not_hide_performance(root: Path) -> None:
     body = response.json()
     assert (response.status_code, body["decision_status"], body["decision_summary"]) == (200, "malformed", None)
     assert body["summary"]["allowed"]["trade_count"] == 3
+
+
+async def test_public_get_hides_forbidden_reason_in_old_history(root: Path) -> None:
+    assert (await _post(_payload(await _judgment()))).status_code == 201
+    store = Store(root)
+    saved = store.read("plan_judgments", DAY)
+    saved["history"][0]["reason"] = "2차 목표가 +10%"  # 검사 규칙을 추가하기 전에 저장한 판정
+    store.write("plan_judgments", saved, DAY)
+    body = (await _get(f"{URL}?date={DAY}")).json()
+    assert [row["reason"] for row in body["judgments"] + body["history"]] == ["", ""]

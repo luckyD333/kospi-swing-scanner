@@ -29,7 +29,7 @@ FIRST = {"passed": True, "confidence": 71.5, "entry": 70000, "stop": 67000, "tar
 
 @pytest.fixture(autouse=True)
 def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    for name in ("MUSE_DATA_DIR", "SIGBORA_DB_PATH", "SIGNAL_API_ADMIN_TOKEN", "MUSE_INGEST_TOKEN"):
+    for name in ("MUSE_DATA_DIR", "SIGBORA_DB_PATH", "SIGNAL_API_ADMIN_TOKEN", "SIG_BORA_INGEST_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
     store_write(tmp_path, "judge_screen", {
@@ -188,10 +188,10 @@ PRICE_KEYS = ("entry", "stop", "target")
 def test_invalid_prices_are_shown_only_with_token(
     data: Path, muse: dict[str, str], monkeypatch: pytest.MonkeyPatch, read: str,
 ) -> None:
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", "shared-token-for-test")
-    readers = [muse, {"X-Muse-Token": muse["Authorization"][7:]}, {"X-Muse-Token": "shared-token-for-test"},
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", "shared-token-for-test")
+    readers = [muse, {"X-Sig-Bora-Token": muse["Authorization"][7:]}, {"X-Sig-Bora-Token": "shared-token-for-test"},
                {"Authorization": "Bearer shared-token-for-test"}]
-    public = [{}, {"Authorization": "Bearer wrong"}, {"X-Muse-Token": "wrong"}]
+    public = [{}, {"Authorization": "Bearer wrong"}, {"X-Sig-Bora-Token": "wrong"}]
 
     def shown(headers: dict[str, str]) -> dict[str, Any]:
         path = f"/api/stocks/{JUDGED}" if read == "상세" else f"/api/stocks?codes={JUDGED}"
@@ -339,7 +339,7 @@ def test_price_sentence_is_hidden_when_prices_are_not_valid(data: Path) -> None:
 
 
 @pytest.mark.parametrize(("method", "path"), [("PATCH", ""), ("POST", "/news"), ("GET", "/news")])
-@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"X-Muse-Token": "wrong"}])
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"X-Sig-Bora-Token": "wrong"}])
 def test_bad_token_is_401_before_body_is_read(method: str, path: str, headers: dict[str, str]) -> None:
     response = client.request(method, f"/api/stocks/{JUDGED}{path}", content="{", headers=headers)
     assert (response.status_code, response.json()) == (401, {"error": "unauthorized"})
@@ -356,15 +356,15 @@ def test_shared_token_scope_size_and_unknown_code(
     store = ExternalStore(data)
     store.update_service(store.list_services()[0]["service_id"], {"scopes": ["read"]})
     assert patch(muse, 0, passed=True).status_code == 403
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", "shared-token-for-test")
-    assert patch({"X-Muse-Token": "shared-token-for-test"}, 0, passed=True).status_code == 200
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", "shared-token-for-test")
+    assert patch({"X-Sig-Bora-Token": "shared-token-for-test"}, 0, passed=True).status_code == 200
 
 
 # -- 기존 LLM 판정과의 연결 ---------------------------------------------------
 @pytest.fixture
 def judging(muse: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     """기존 수신 주소는 공용 토큰을 설정한 서버에서만 열린다."""
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", "shared-token-for-test")
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", "shared-token-for-test")
     return muse
 
 
@@ -533,7 +533,7 @@ def test_database_failure_is_503(data: Path, muse: dict[str, str]) -> None:
     assert (response.status_code, response.json()) == (503, {"error": "storage_failed"})
 
 
-@pytest.mark.parametrize("headers", [{"Authorization": "Bearer nope"}, {"X-Muse-Token": "nope"}])
+@pytest.mark.parametrize("headers", [{"Authorization": "Bearer nope"}, {"X-Sig-Bora-Token": "nope"}])
 @pytest.mark.parametrize("path", ["/api/stocks", f"/api/stocks/{JUDGED}"], ids=["목록", "상세"])
 def test_damaged_database_file_with_token_is_503(data: Path, path: str, headers: dict[str, str]) -> None:
     db_path(base_dir=data).write_bytes(b"not a database" * 100)

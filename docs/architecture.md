@@ -81,9 +81,8 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 - SQLite 문서 대상: judge_screen·judge_history, signals·signals_archive,
   market_snapshot, muse_results·muse_market, llm_judgments·llm_latest(대표
   색인), plan_judgments, paper_trading·plan_ledger,
-  fear_greed_peers·holding_recommendations. 외부 서비스·추가 정보는 문서가
-  아니라 전용 테이블 `external_services`·`external_information`에 둔다
-  (서비스 토큰 해시와 추가 정보 버전 이력). 종목별 최종 값(`ticker_values`),
+  fear_greed_peers·holding_recommendations. 외부 서비스는 문서가
+  아니라 전용 테이블 `external_services`에 둔다(서비스 토큰 해시). 종목별 최종 값(`ticker_values`),
   종목과 링크별 뉴스(`ticker_news`), 수집한 종목 목록(`ticker_list`)도
   같은 DB의 전용 표에 저장한다. 이 세 표에는 호환 JSON 파일이 없다. 기본 DB는
   `data/sigbora.sqlite3`이고 `SIGBORA_DB_PATH`로 고정한다. 배치와
@@ -156,8 +155,8 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 ### 4. 외부 제공/수신 API (external)
 라우터 모음 `signal-api/app/api/external.py`. 인증은 대상에 따라 갈린다.
 
-- 관리자: `SIGNAL_API_ADMIN_TOKEN`(없으면 기존 `MUSE_INGEST_TOKEN`)을
-  `X-Admin-Token` 또는 Bearer 로 받는다. 서비스 등록·권한 변경·토큰
+- 관리자: `SIGNAL_API_ADMIN_TOKEN`(없으면 기존 `SIG_BORA_INGEST_TOKEN`)을
+  `X-Admin-Token`, `X-Sig-Bora-Token`, Bearer 로 받는다. 서비스 등록·권한 변경·토큰
   교체·폐기는 관리자만 한다.
 - 서비스: 등록 때 1회 발급하는 서비스별 Bearer 토큰. 해시만 SQLite
   (`external_services`)에 저장하고, 교체하면 이전 토큰은 즉시 무효,
@@ -167,11 +166,13 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
   않는다. 서버에서 `python scripts/register_external_service.py <이름>`으로도
   등록하며, 같은 이름을 다시 등록하면 토큰을 새로 발급한다.
 - 기존 전용 API(판정 대상·원시 상태·계획 후보 조회와 LLM 판정·AI 추천·
-  시황·계획 판정 수신)는 공유 토큰(`MUSE_INGEST_TOKEN`)과 서비스 토큰을
-  모두 받는다. 헤더는 `X-Muse-Token`과 `Authorization: Bearer` 둘 다 된다.
+  시황·계획 판정 수신)는 공유 토큰(`SIG_BORA_INGEST_TOKEN`)과 서비스 토큰을
+  모두 받는다. 헤더는 `X-Sig-Bora-Token`과 `Authorization: Bearer` 둘 다 된다.
   기존 전용 API는 공유 토큰을 설정하지 않으면 서비스 토큰을 보내도 503이다.
-- [종목 수정·뉴스·봉 조회](./external-service-api.md)는 같은 두 헤더와 두 종류의
-  토큰을 받는다. 공유 토큰을 설정하지 않아도 서비스 토큰을 쓸 수 있다.
+- [종목 수정·뉴스·봉 조회](./external-service-api.md)와 `/api/external/*`도 같은 두
+  헤더와 두 종류의 토큰을 받는다. 공유 토큰을 설정하지 않아도 서비스 토큰을 쓸 수 있다.
+- 공유 토큰 하나로 인증 API를 모두 쓸 수 있다. 단, `SIGNAL_API_ADMIN_TOKEN`을 따로
+  설정하면 관리자 주소는 그 토큰만 받는다.
 
 | 방향 | 엔드포인트 | 내용 |
 |---|---|---|
@@ -189,27 +190,13 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 | 제공 | GET /api/llm-judgments/targets | 판정 대상 종목 목록(full/delta, 증분 사유·입력 해시) |
 | 제공 | GET /api/llm-state/{ticker} | 종목 원시 상태 패키지 |
 | 제공 | GET /api/plan-candidates | 마감본 계획 후보와 input_hash |
-| 수신 | POST /api/external/information, /batch | 추가 정보 단건·일괄 수신(아래 envelope) |
-| 조회 | GET /api/external/information | 자기 서비스 최신본·이력 |
 | 수신 | POST /api/llm-judgments, /batch | LLM 필터·가격 판정 종목별 저장 |
 | 수신 | POST /api/muse-results | AI 추천 최종 10종목 |
 | 수신 | POST /api/muse-market | 시황·뉴스 |
 | 수신 | POST /api/plan-judgments | 계획 shadow 판정 |
 
-추가 정보는 공통 envelope(`schema_version=1`, `external_id`, `ticker`,
-`kind`, `as_of`, `expires_at`, `payload`)로 받는다. 종류는
-`trade_plan`·`price`·`recommendation`·`news`·`market_commentary`(시장
-전체 시황만 ticker 생략)이고, 종류별 payload 필드 외 임의 필드는
-거부한다. 서비스별 `external_id` 중복은 저장하지 않고, 내용이 바뀐
-재전송은 버전 이력으로 남긴다(`external_information` 테이블). 공개 금지
-정보(보유·평단·잔고·수량·투표 수)는 키와 문장 모두 수신 단계에서
-거부한다. 수신 정보는 종목 상세·시황에 출처와 기준 시각을 붙여 표시만
-하고 종목별 최종 값·판정·정산에는 반영하지 않는다.
-
-- **확장 지점**: 새 외부 서비스(뮤즈·피클 등)는 관리자 등록으로 토큰과
-  권한을 발급받는다. 새 추가 정보 종류는
-  `signal-api/app/models/external.py`의 payload 모델과
-  `layers.ENDPOINT_LAYERS`에 등록한다.
+- **확장 지점**: 새 외부 서비스(뮤즈·피클 등)는 공유 토큰을 쓰거나 관리자
+  등록으로 토큰과 권한을 발급받는다. 새 주소는 `layers.ENDPOINT_LAYERS`에 등록한다.
 
 ### 5. web API
 토큰 없는 공개 GET. 라우터 모음 `signal-api/app/api/web.py`(일부 web GET은
@@ -217,7 +204,7 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 금지 문장 제거)은 signals·judge-screen·muse-results·performance·plan
 계열 응답에 적용된다. health·market·muse-market GET에는 이 가공이 없다.
 muse-market은 수신할 때 형식을 검사하며 금지 문구를 검사하지 않는다.
-information은 공개용 변환을 거친다. muse-results는 가공 뒤 유효한 최종 가격을
+muse-results는 가공 뒤 유효한 최종 가격을
 채운다. 종목 조회의 `final`은 토큰이 없으면 유효한 가격만 주고, 토큰이
 있으면 수정에 쓰도록 탈락한 종목의 가격도 준다(`prices_valid`로 구분).
 홈·스크리너·후보의 필터·정렬은 서버 API가 수행하고 프론트는 선택 상태와
@@ -234,7 +221,6 @@ information은 공개용 변환을 거친다. muse-results는 가공 뒤 유효�
 | GET /api/catalog | 홈 카드 출처·자산군·AI 통과·점수·차단·만료·목표 도달 필터와 6종 정렬 |
 | GET /api/judge-screen | 스크리너. 파라미터 없으면 기존 전체 응답, 있으면 조건식 AND/OR·프리셋·최소 점수·AI 통과 필터와 4종 정렬(조건별 ETag). `view=list`는 목록 행의 항목과 AI 판정 요약만 준다 |
 | GET /api/candidates | 후보 단계·AI 통과 필터와 점수·신뢰도 정렬 |
-| GET /api/information | 외부 추가 정보 공개 최신본(종목 상세·시황, 출처·기준 시각 포함, 만료·비활성 제외) |
 | GET /api/signals, /api/signals/{ticker} | 전략 신호(홈 카드 원본 중 하나)·상세. 홈은 judge-screen·muse-results·llm summary도 함께 쓴다 |
 | GET /api/muse-results | AI 추천 |
 | GET /api/muse-market | 시황 화면 |

@@ -34,7 +34,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(requests.sessions.Session, "request", blocked)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("SIGNAL_API_CACHE_ROOT", raising=False)
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     (tmp_path / "data").mkdir()
     store_write(tmp_path / "data", "judge_screen", {
         "generated_at": SAVED, "failed": [],
@@ -60,7 +60,7 @@ def _save_bar(cache_root: Path, close: float) -> None:
 
 
 async def _get(code: str = CODE, token: str | None = TOKEN) -> Response:
-    headers = {} if token is None else {"X-Muse-Token": token}
+    headers = {} if token is None else {"X-Sig-Bora-Token": token}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.get(f"/api/llm-state/{code}", headers=headers)
 
@@ -97,7 +97,7 @@ async def test_auth(monkeypatch: pytest.MonkeyPatch) -> None:
     for token in (None, "wrong"):
         response = await _get(token=token)
         assert (response.status_code, response.json()) == (401, {"error": "unauthorized"})
-    monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     assert (await _get()).status_code == 503
 
 
@@ -117,7 +117,7 @@ async def test_unknown_stock_reports_missing() -> None:
 async def _get_timeframe(timeframe: str) -> Response:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.get(
-            f"/api/llm-state/{CODE}", params={"timeframe": timeframe}, headers={"X-Muse-Token": TOKEN},
+            f"/api/llm-state/{CODE}", params={"timeframe": timeframe}, headers={"X-Sig-Bora-Token": TOKEN},
         )
 
 

@@ -59,7 +59,7 @@
 
 ## 7. API 계약과 호환성
 
-경로는 /api 기준이다. JSON 금액은 원, 비율은 %, 생성 시각 generated_at과 서버 수신 시각 received_at을 구분한다. 송신은 ISO 8601 +09:00을 사용한다. POST는 X-Muse-Token 인증 후 검증하고 GET은 공개 가능한 필드만 반환한다.
+경로는 /api 기준이다. JSON 금액은 원, 비율은 %, 생성 시각 generated_at과 서버 수신 시각 received_at을 구분한다. 송신은 ISO 8601 +09:00을 사용한다. POST는 X-Sig-Bora-Token 인증 후 검증하고 GET은 공개 가능한 필드만 반환한다.
 
 | 메서드와 경로 | 주요 계약 |
 |---|---|

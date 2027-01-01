@@ -7,7 +7,7 @@ Muse 앱이 고른 최종 추천 종목(원칙 10개)을 받아 저장하고 조
 | `POST` | `/api/muse-results` | 쓰기 토큰 | 추천 리스트 저장 |
 | `GET` | `/api/muse-results` | 없음 | 최신 리스트만 반환 |
 
-공용 토큰(`MUSE_INGEST_TOKEN`)이나 [서비스 토큰](./external-service-api.md)을 `X-Muse-Token` 또는 `Authorization: Bearer`로 보낸다. 서비스 토큰에는 쓰기 권한이 필요하다. 서비스 토큰을 써도 서버에는 공용 토큰을 설정해야 한다.
+공용 토큰(`SIG_BORA_INGEST_TOKEN`)이나 [서비스 토큰](./external-service-api.md)을 `X-Sig-Bora-Token` 또는 `Authorization: Bearer`로 보낸다. 서비스 토큰에는 쓰기 권한이 필요하다. 서비스 토큰을 써도 서버에는 공용 토큰을 설정해야 한다.
 
 POST는 서버 간 호출 전용이다. CORS는 GET만 허용하므로 브라우저에서는 호출할 수 없다.
 
@@ -15,7 +15,7 @@ POST는 서버 간 호출 전용이다. CORS는 GET만 허용하므로 브라우
 
 | 환경변수 | 기본값 | 설명 |
 |---|---|---|
-| `MUSE_INGEST_TOKEN` | 없음 | 공유 토큰. 없거나 비어 있으면 POST는 503 |
+| `SIG_BORA_INGEST_TOKEN` | 없음 | 공유 토큰. 없거나 비어 있으면 POST는 503 |
 | `SIGNAL_API_DATA_DIR` | `data` | 저장 디렉터리 |
 | `MUSE_DATA_DIR` | `SIGNAL_API_DATA_DIR` | Muse 전용 저장 디렉터리 |
 
@@ -24,7 +24,7 @@ POST는 서버 간 호출 전용이다. CORS는 GET만 허용하므로 브라우
 ```bash
 # root로 최초 1회 실행
 install -d -o www-data -g www-data -m 0700 /var/lib/signal-api-muse
-(umask 077; set -C; echo "MUSE_INGEST_TOKEN=$(openssl rand -hex 32)" > /etc/signal-api-muse.env)
+(umask 077; set -C; echo "SIG_BORA_INGEST_TOKEN=$(openssl rand -hex 32)" > /etc/signal-api-muse.env)
 systemctl edit signal-api
 # [Service]
 # EnvironmentFile=/etc/signal-api-muse.env
@@ -130,7 +130,7 @@ systemctl restart signal-api
 ```bash
 curl -X POST https://sigbora.com/api/muse-results \
   -H "Content-Type: application/json" \
-  -H "X-Muse-Token: <YOUR_TOKEN>" \
+  -H "X-Sig-Bora-Token: <YOUR_TOKEN>" \
   -d '{
     "generated_at": "2026-12-28T15:40:00+09:00",
     "edition": "close",
@@ -256,7 +256,7 @@ curl https://sigbora.com/api/muse-results
 | 422 | `{"error":"generated_at_in_future"}` | 생성 시각이 서버보다 5분 넘게 미래 |
 | 422 | `{"detail":[...]}` | JSON 오류 또는 스키마 위반(길이·개수 상한 포함). `detail[].loc`에서 위치 확인 |
 | 500 | | 저장 실패. 디렉터리 쓰기 권한과 디스크 용량 확인 |
-| 503 | `{"error":"muse_ingest_not_configured"}` | 서버에 `MUSE_INGEST_TOKEN` 없음 |
+| 503 | `{"error":"muse_ingest_not_configured"}` | 서버에 `SIG_BORA_INGEST_TOKEN` 없음 |
 | 503 | `{"error":"muse_results_malformed"}` | 저장 파일 손상(스키마 위반 포함) 또는 읽기 실패. GET과 POST 공통. 파일은 덮어쓰지 않으므로 복구하거나 다른 곳으로 옮긴 뒤 재전송 |
 
 토큰은 본문보다 먼저 확인하므로, 미인증 요청은 본문이 잘못되거나 너무 커도 401(또는 503)을 받는다.

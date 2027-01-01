@@ -32,7 +32,7 @@ SCREEN = {
 def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     return tmp_path
 
 
@@ -138,7 +138,7 @@ async def test_llm_판정_수신이_DB와_파일에_함께(
     set_now(monkeypatch, "2026-12-28T16:45:00+09:00")
     async with await _client() as client:
         posted = await client.post(
-            "/api/llm-judgments", json=judgment(), headers={"X-Muse-Token": TOKEN},
+            "/api/llm-judgments", json=judgment(), headers={"X-Sig-Bora-Token": TOKEN},
         )
         assert posted.status_code == 201
         assert _count(data_dir, "llm_judgments") == 1
@@ -169,7 +169,7 @@ async def test_muse_market_수신이_DB와_파일에_함께(data_dir: Path) -> N
     }
     async with await _client() as client:
         posted = await client.post(
-            "/api/muse-market", json=payload, headers={"X-Muse-Token": TOKEN},
+            "/api/muse-market", json=payload, headers={"X-Sig-Bora-Token": TOKEN},
         )
         assert posted.status_code == 200
         assert _count(data_dir, "muse_market") == 1

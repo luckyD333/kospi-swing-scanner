@@ -208,7 +208,9 @@ def get_plan_judgments(date: DateStr | None = None) -> JSONResponse:
         return _error(503, "plan_judgments_malformed")
 
     def public(row: StoredPlanJudgment) -> dict[str, Any]:
-        return {**row.model_dump(), "reason": strip_price_text(row.reason)}
+        reason = strip_price_text(row.reason)
+        # 검사 규칙을 추가하기 전에 저장한 판정에는 2차 목표가 등 금지 문구가 남아 있다.
+        return {**row.model_dump(), "reason": "" if forbidden(reason) else reason}
 
     latest = {row.code: public(row) for row in _by_judged_at(history)}
     return JSONResponse(content={

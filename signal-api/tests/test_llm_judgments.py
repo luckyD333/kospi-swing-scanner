@@ -23,7 +23,7 @@ SKIP = {"action": "skip", "win_prob": 30, "excludeCode": "market_headwind"}
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     return tmp_path
 
 
@@ -45,7 +45,7 @@ def _strategy(strategy: str, timeframe: str, **changes: Any) -> dict[str, Any]:
 
 
 async def _post(body: Any, token: str | None = TOKEN) -> Response:
-    headers = {} if token is None else {"X-Muse-Token": token}
+    headers = {} if token is None else {"X-Sig-Bora-Token": token}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.post(URL, json=body, headers=headers)
 
@@ -149,7 +149,7 @@ async def test_future_judgment_is_rejected() -> None:
 async def test_auth(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for token in (None, "wrong"):
         assert (await _post(_payload(), token)).status_code == 401
-    monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     response = await _post(_payload())
     assert (response.status_code, response.json()) == (503, {"error": "muse_ingest_not_configured"})
     assert not (root / "llm_judgments").exists()

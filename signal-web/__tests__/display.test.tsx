@@ -26,7 +26,7 @@ vi.mock('@/lib/api', () => ({
   fetchJudgeScreen: async () => null, fetchPlanPerformance: async () => null,
   fetchPlanJudgments: async () => null, fetchLlmSummaries: async () => ({}),
   fetchCatalog: async () => null, fetchCandidates: async () => null,
-  fetchScreenList: async () => null, fetchScreenStock: async () => screenData.stocks[0], fetchInformation: async () => [],
+  fetchScreenList: async () => null, fetchScreenStock: async () => screenData.stocks[0],
 }));
 
 const host = document.createElement('div');

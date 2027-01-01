@@ -11,7 +11,7 @@ KOSPI·KOSDAQ 주식과 ETF의 전략 스캔, 판정, 외부 서비스 연동 �
 ## Project Structure
 - `cli.py` — CLI 진입점 (스캔 + Phase 2 가중치 인터뷰 모드 `--interview`)
 - `core/` — DataClient, OhlcvCache, universe, indicators, runner, dates
-- `core/store/` — SQLite 문서, 외부 서비스 등록과 추가 정보, 종목별 최종 값·뉴스·종목 목록
+- `core/store/` — SQLite 문서, 외부 서비스 등록, 종목별 최종 값·뉴스·종목 목록
 - `core/decision/` — 의사결정 엔진 (운영 신호 경로 순):
   - 기반: product_type(상품분류)·donchian(채널)·aggregator·ensemble(regime-aware)
   - 시장 국면: market_regime(HMM)·market_axes·market_breadth·per_ticker_regime·atr_volatility·fear_greed(Job A 수집)·market_phase(KOSPI 장세 화면 표시용, 가중치 미반영)
@@ -77,6 +77,7 @@ ETF 는 판정 목록과 별도로 더한다: `collect.py` 가 커버드콜·ETN
 - [Backtest engine](./backtest_engine/README.md) — 엔진 모듈 사용법
 - [Cron 자동화](./deploy/crontab.example) — 수집/전략 schedule job 운영 예시
 - [VM 배포 가이드](./docs/deploy.md) — DigitalOcean Droplet + signal-api/web + nginx + 로컬 dev 모드
+- [외부 앱 연동 안내](./docs/external-app-guide.md) — 뮤즈, 피클 등에 전달하는 인증 헤더와 할 일별 주소
 - [외부 서비스 API](./docs/external-service-api.md) — 토큰 발급, 종목 조회와 최종 값 수정, 뉴스 전송, 봉 조회
 - [LLM shadow 판정 API](./docs/plan-judgments-api.md) — Muse 가 마감 계획을 승인·축소·거부로 판정해 전송 (주문 미반영, 원장과 신호일+종목+input_hash 로 조인)
 - [LLM 필터·가격 판정 API](./docs/llm-judgments-api.md) — 원시 상태 조회, 판정 수신·검증·저장, 종목 상세 공개 (주문·모의 계좌 미반영)
@@ -90,7 +91,7 @@ ETF 는 판정 목록과 별도로 더한다: `collect.py` 가 커버드콜·ETN
 
 `signal-api/app/services/join.py`는 최신 스냅샷으로 재무·수급·외부 링크와 현재가를 갱신한다. 신호 시각과 전략 계획은 스캔 기준을 유지한다. 공개 응답에는 별도의 가격 공개 규칙을 적용한다.
 
-대표 LLM 판정, 최신 AI 추천, 외부 PATCH는 `ticker_values`를 공유한다. 조회 시 만료와 `prices_valid`를 확인한다. 정산에는 원본을 쓴다. 기존 `POST /api/external/information`은 별도로 저장한다.
+대표 LLM 판정, 최신 AI 추천, 외부 PATCH는 `ticker_values`를 공유한다. 조회 시 만료와 `prices_valid`를 확인한다. 정산에는 원본을 쓴다.
 
 weights.yml(가중치)는 `--interview` 실행 또는 git 배포로 생성. `strategy_weights_by_regime` (3-label BULL/NEUTRAL/BEAR 매트릭스)로 regime-aware ensemble을 적용한다. 구형 `fng_modifier`는 설정 호환용이며 runtime에는 적용하지 않는다. `.cache/regime_analysis.json`(시장 국면)은 `collect.py` 실행 시 HMM 분석으로 자동 생성.
 `data/holding_recommendations.json`(상황별 최적 holding 추천)은 `scripts/aggregate_holding_recommendations.py` 로 WF 백테스트 결과를 marginal table 로 집계해 생성. signals_builder 가 응답 시점에 DecisionMeta.recommended_holding_bars/holding_confidence/holding_status 채움.

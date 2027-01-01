@@ -35,7 +35,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.delenv("SIGBORA_DB_PATH", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     _clock(monkeypatch, NOW)
     store_write(tmp_path, "judge_screen", {
         "generated_at": "2026-12-28T16:10:00+09:00", "universe": {}, "algorithms": [], "failed": [],

@@ -25,11 +25,11 @@ async def client(tmp_path, monkeypatch):
 
     monkeypatch.setattr("app.api.muse_market.datetime", Clock)
     monkeypatch.setenv("MUSE_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", "test")
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", "test")
     async with AsyncClient(
         transport=ASGITransport(app=app),
         base_url="http://test",
-        headers={"X-Muse-Token": "test"},
+        headers={"X-Sig-Bora-Token": "test"},
     ) as session:
         yield session
 
@@ -38,9 +38,9 @@ async def test_auth_before_parsing(client, monkeypatch):
     client.headers.clear()
     assert (await client.post(URL, content=b"{")).status_code == 401
     assert (
-        await client.post(URL, json=PAYLOAD, headers={"X-Muse-Token": "bad"})
+        await client.post(URL, json=PAYLOAD, headers={"X-Sig-Bora-Token": "bad"})
     ).status_code == 401
-    monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     assert (await client.post(URL, json=PAYLOAD)).status_code == 503
 
 

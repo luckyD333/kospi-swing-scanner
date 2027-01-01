@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from app.api.layers import ENDPOINT_LAYERS
 from app.main import app, token_rejected
 from app.services.external_auth import TokenRejected, require_token
 from core.store.external import ExternalStore
@@ -38,7 +39,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for name in ("MUSE_DATA_DIR", "SIGBORA_DB_PATH", "SIGNAL_API_ADMIN_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     return tmp_path
 
 
@@ -114,9 +115,9 @@ async def test_existing_endpoints_accept_both_tokens_in_both_headers(
     root: Path, method: str, path: str,
 ) -> None:
     service = ExternalStore(root).register_service("probe-svc")
-    expected = await call(method, path, {"X-Muse-Token": TOKEN})
+    expected = await call(method, path, {"X-Sig-Bora-Token": TOKEN})
     assert expected.status_code not in (401, 403)
-    for headers in (bearer(TOKEN), {"X-Muse-Token": service}, bearer(service)):
+    for headers in (bearer(TOKEN), {"X-Sig-Bora-Token": service}, bearer(service)):
         response = await call(method, path, headers)
         assert (response.status_code, response.json().keys()) == (expected.status_code, expected.json().keys())
 
@@ -127,7 +128,7 @@ async def test_existing_endpoints_reject_bad_tokens(
 ) -> None:
     other = "write" if method == "GET" else "read"
     limited = token_with(root, scopes=[other])
-    for headers in ({}, bearer("wrong"), {"X-Muse-Token": "wrong"}):
+    for headers in ({}, bearer("wrong"), {"X-Sig-Bora-Token": "wrong"}):
         response = await call(method, path, headers)
         assert (response.status_code, response.json()) == UNAUTHORIZED
     response = await call(method, path, bearer(limited))
@@ -135,7 +136,7 @@ async def test_existing_endpoints_reject_bad_tokens(
 
     # 공용 토큰을 설정하지 않은 서버는 서비스 토큰이어도 503 이다.
     service = ExternalStore(root).register_service("probe-svc")
-    monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     response = await call(method, path, bearer(service))
     assert (response.status_code, response.json()) == (503, {"error": "muse_ingest_not_configured"})
 
@@ -145,13 +146,13 @@ async def test_dependency_checks_shared_token_and_scopes(
     root: Path, monkeypatch: pytest.MonkeyPatch, shared: str | None,
 ) -> None:
     if shared is None:
-        monkeypatch.delenv("MUSE_INGEST_TOKEN")
+        monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     reader = token_with(root, scopes=["read"])
-    assert (await call("GET", "/read", {"X-Muse-Token": TOKEN}, probe)).status_code == (200 if shared else 401)
-    assert (await call("GET", "/read", {"X-Muse-Token": reader}, probe)).status_code == 200
+    assert (await call("GET", "/read", {"X-Sig-Bora-Token": TOKEN}, probe)).status_code == (200 if shared else 401)
+    assert (await call("GET", "/read", {"X-Sig-Bora-Token": reader}, probe)).status_code == 200
     denied = await call("GET", "/write", bearer(reader), probe)
     assert (denied.status_code, denied.json()) == (403, {"error": "scope_forbidden"})
-    for headers in ({}, bearer(""), {"X-Muse-Token": ""}, {"X-Muse-Token": "토큰".encode()}):
+    for headers in ({}, bearer(""), {"X-Sig-Bora-Token": ""}, {"X-Sig-Bora-Token": "토큰".encode()}):
         response = await call("GET", "/read", headers, probe)
         assert (response.status_code, response.json()) == UNAUTHORIZED
 
@@ -179,6 +180,26 @@ async def test_token_check_does_not_wait_for_batch_writing_db(root: Path) -> Non
 
 async def test_service_token_does_not_open_admin_endpoints(root: Path) -> None:
     token = ExternalStore(root).register_service("probe-svc")
-    for headers in (bearer(token), {"X-Admin-Token": token}, {"X-Muse-Token": token}):
+    for headers in (bearer(token), {"X-Admin-Token": token}, {"X-Sig-Bora-Token": token}):
         assert (await call("GET", "/api/external/services", headers)).status_code == 401
         assert (await call("POST", "/api/external/services", headers, json={"name": "x"})).status_code == 401
+
+
+@pytest.mark.parametrize("headers", [bearer(TOKEN), {"X-Sig-Bora-Token": TOKEN}])
+async def test_shared_token_opens_every_external_endpoint(headers: dict) -> None:
+    # 빈 본문, 없는 종목, 없는 판정 파일은 인증을 통과한 뒤의 오류라 여기서 보지 않는다.
+    denied = {"unauthorized", "forbidden", "scope_forbidden", "admin_not_configured", "muse_ingest_not_configured"}
+    for (method, path), layer in ENDPOINT_LAYERS.items():
+        if layer != "external":
+            continue
+        url = path.format(ticker="000010", code="000010", service_id="svc_none")
+        response = await call(method, url, headers, json={} if method in ("POST", "PATCH") else None)
+        assert response.json().get("error") not in denied, (method, path, response.text)
+    me = await call("GET", "/api/external/services/me", headers)
+    assert (me.status_code, me.json()["service_id"]) == (200, "svc_shared")
+
+
+async def test_shared_token_does_not_replace_separate_admin_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIGNAL_API_ADMIN_TOKEN", "separate-admin")
+    for headers in (bearer(TOKEN), {"X-Sig-Bora-Token": TOKEN}):
+        assert (await call("GET", "/api/external/services", headers)).status_code == 401

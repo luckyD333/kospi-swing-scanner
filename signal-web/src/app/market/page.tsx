@@ -1,7 +1,6 @@
 import MenuRow from '@/components/MenuRow';
 import fetchMarketNav from '@/components/MarketNav';
-import { fetchInformation, fetchMuseMarket } from '@/lib/api';
-import ExternalInformation from '@/components/ExternalInformation';
+import { fetchMuseMarket } from '@/lib/api';
 import { ts } from '@/lib/typography';
 import type { Briefing } from '@/types/muse-market';
 import Markdown, { coloredText } from './Markdown';
@@ -69,18 +68,14 @@ type Props = { searchParams: Promise<{ id?: string; date?: string }> };
 
 export default async function MarketPage({ searchParams }: Props) {
   const { id, date } = await searchParams;
-  const [data, nav, external] = await Promise.all([
+  const [data, nav] = await Promise.all([
     fetchMuseMarket(id, undefined, date || 'latest').catch(() => null),
     fetchMarketNav(),
-    id ? Promise.resolve([]) : fetchInformation({ kind: 'market_commentary' }),
   ]);
   const day = date || data?.latest?.generated_at.slice(0, 10);
   const days = new Set(data?.history.map(row => row.generated_at.slice(0, 10)));
   const selected = data?.selected;
   const items = data?.briefings ?? (data?.latest && !date ? [data.latest] : []);
-  // 기존 시황과 같은 제목·본문이면 중복 표시하지 않는다.
-  const externalItems = external.filter(item => !items.some(briefing =>
-    briefing.title === item.payload.title || briefing.body_markdown === item.payload.body));
   return <>
     {nav}
     <MenuRow current="/market" />
@@ -93,7 +88,7 @@ export default async function MarketPage({ searchParams }: Props) {
           <h2><Stamp item={selected} /> · {selected.title} · 원문</h2>
           <Markdown source={selected.body_markdown} />
         </article> : <p role="alert">선택한 브리핑을 찾을 수 없습니다. 오늘 시황만 보관합니다. <a href="/market">최신 시황 보기</a></p>
-        : data.status === 'empty' && !externalItems.length ? <p>등록된 시황이 없습니다.</p>
+        : data.status === 'empty' ? <p>등록된 시황이 없습니다.</p>
         : <>
           <nav aria-label="시황 날짜">
             <a href="/market" aria-current={!date ? 'page' : undefined}>최신</a>
@@ -102,7 +97,6 @@ export default async function MarketPage({ searchParams }: Props) {
           </nav>
           {items.length ? <Daily key={day} items={items} /> : <p>이 날짜에 등록된 시황이 없습니다.</p>}
         </>}
-      {!id && <ExternalInformation items={externalItems} />}
     </main>
   </>;
 }

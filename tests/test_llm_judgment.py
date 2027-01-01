@@ -240,13 +240,13 @@ def call_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., h
 
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", "test-token")
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", "test-token")
 
     def call(method: str, url: str, body: dict | None = None) -> httpx.Response:
         async def send() -> httpx.Response:
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-                return await client.request(method, url, json=body, headers={"X-Muse-Token": "test-token"})
+                return await client.request(method, url, json=body, headers={"X-Sig-Bora-Token": "test-token"})
 
         return asyncio.run(send())
 

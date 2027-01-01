@@ -5,9 +5,7 @@ import type { MusePreview, MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import type { PerformanceResponse, PlanPerformanceResponse } from '@/types/performance';
 import type { PlanJudgmentsResponse } from '@/types/plan-judgments';
-import type {
-  CandidatesResponse, CatalogResponse, ExternalInformation,
-} from '@/types/external-information';
+import type { CandidatesResponse, CatalogResponse } from '@/types/catalog';
 
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
@@ -186,18 +184,4 @@ export async function fetchCandidates(params: CandidatesParams = {}): Promise<Ca
   if (params.sort) query.set('sort', params.sort);
   const data = await fetchJson<CandidatesResponse>(`/api/candidates${query.size ? `?${query}` : ''}`);
   return data && data.stages && typeof data.stages === 'object' ? data : null;
-}
-
-// ── 외부 추가 정보 공개 조회 (이슈 4) ────────────────────────────────────
-
-export async function fetchInformation(
-  params: { ticker?: string; kind?: string } = {},
-): Promise<ExternalInformation[]> {
-  const query = new URLSearchParams();
-  if (params.ticker) query.set('ticker', params.ticker);
-  if (params.kind) query.set('kind', params.kind);
-  const data = await fetchJson<{ items: ExternalInformation[] }>(
-    `/api/information${query.size ? `?${query}` : ''}`,
-  );
-  return data && Array.isArray(data.items) ? data.items : [];
 }

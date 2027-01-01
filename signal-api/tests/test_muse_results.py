@@ -16,7 +16,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.conftest import store_delete, store_write
 
 TOKEN = "test-token"
-HEADERS = {"X-Muse-Token": TOKEN}
+HEADERS = {"X-Sig-Bora-Token": TOKEN}
 JSON_HEADERS = {**HEADERS, "Content-Type": "application/json"}
 URL = "/api/muse-results"
 
@@ -86,7 +86,7 @@ def results_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     data_dir = tmp_path / "data"
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(data_dir))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     screen = store_write(tmp_path, "judge_screen", {
         "generated_at": "2026-12-28T15:30:00+09:00",
         "stocks": [{"code": f"{i:06d}"} for i in range(1, 11)],
@@ -99,12 +99,12 @@ def results_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.mark.parametrize("value", [None, "", "  "])
 async def test_post_returns_503_when_token_not_configured(monkeypatch, results_path, value):
     if value is None:
-        monkeypatch.delenv("MUSE_INGEST_TOKEN")
+        monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     else:
-        monkeypatch.setenv("MUSE_INGEST_TOKEN", value)
+        monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", value)
 
     async with _client() as client:
-        response = await client.post(URL, json=_payload(), headers={"X-Muse-Token": ""})
+        response = await client.post(URL, json=_payload(), headers={"X-Sig-Bora-Token": ""})
 
     assert response.status_code == 503
     assert response.json() == {"error": "muse_ingest_not_configured"}
@@ -113,7 +113,7 @@ async def test_post_returns_503_when_token_not_configured(monkeypatch, results_p
 
 @pytest.mark.parametrize(
     "headers",
-    [{}, {"X-Muse-Token": "wrong"}, {"X-Muse-Token": "토큰".encode()}],
+    [{}, {"X-Sig-Bora-Token": "wrong"}, {"X-Sig-Bora-Token": "토큰".encode()}],
 )
 async def test_post_rejects_missing_or_wrong_token(results_path, headers):
     async with _client() as client:

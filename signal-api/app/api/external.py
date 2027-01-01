@@ -6,7 +6,6 @@
 """
 from .bars import router as bars_router
 from .external_data import router as external_data_router
-from .external_information import router as external_information_router
 from .external_services import router as external_services_router
 from .llm_judgments import router as llm_judgments_router
 from .llm_state import router as llm_state_router
@@ -19,7 +18,6 @@ from .stocks import router as stocks_router
 EXTERNAL_ROUTERS = [
     external_services_router,
     external_data_router,
-    external_information_router,
     bars_router,
     stocks_router,
     plan_judgments_router,
