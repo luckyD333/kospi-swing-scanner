@@ -20,6 +20,7 @@ from fastapi.routing import APIRoute
 from ..models.muse import KST, MuseResultsFile, MuseResultsPayload
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from core.dates import previous_session  # noqa: E402
 from core.store import Store  # noqa: E402
 from core.store.files import write_json_atomic  # noqa: E402
 from core.store.ticker_values import (  # noqa: E402
@@ -205,8 +206,6 @@ def _screen_path() -> Path:
 
 def _stock_codes(payload: MuseResultsPayload) -> set[str] | None:
     """당일 또는 직전 거래일 판정 목록. 마감본(15:45)도 당일 판정(16:10)보다 먼저 도착한다."""
-    from exchange_calendars import get_calendar
-
     path = _screen_path()
     try:
         screen = Store(path.parent, api=True).read("judge_screen", compat_path=path)
@@ -218,7 +217,7 @@ def _stock_codes(payload: MuseResultsPayload) -> set[str] | None:
         snapshot = stamp.astimezone(KST).date()
         if snapshot != day and (
             snapshot > day
-            or get_calendar("XKRX").date_to_session(day - timedelta(days=1), direction="previous").date() != snapshot
+            or previous_session(day) != snapshot
         ):
             return None
         return {row["code"].upper() for key in ("stocks", "failed") for row in screen[key]} or None

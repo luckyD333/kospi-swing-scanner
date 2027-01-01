@@ -6,6 +6,7 @@ core/dates.py — 거래일 계산 헬퍼.
 """
 from __future__ import annotations
 
+import threading
 from datetime import date, datetime, time, timedelta, timezone
 
 KST = timezone(timedelta(hours=9))
@@ -37,18 +38,27 @@ def latest_business_day(allow_today: bool = True) -> str:
 
 
 _XKRX_CALENDAR = None
+_XKRX_LOCK = threading.Lock()
 
 
 def _xkrx_calendar():
     """XKRX 캘린더 lazy load + 모듈 캐시 (exchange_calendars 의존성).
 
     매 요청마다 get_calendar 재호출하면 latency 누적되므로 1회만 로드.
+    라이브러리가 만드는 중에 전역 휴일 표를 고치므로 여러 스레드가 동시에 만들면 ValueError·KeyError 가 난다.
     """
     global _XKRX_CALENDAR
     if _XKRX_CALENDAR is None:
-        from exchange_calendars import get_calendar
-        _XKRX_CALENDAR = get_calendar("XKRX")
+        with _XKRX_LOCK:
+            if _XKRX_CALENDAR is None:
+                from exchange_calendars import get_calendar
+                _XKRX_CALENDAR = get_calendar("XKRX")
     return _XKRX_CALENDAR
+
+
+def previous_session(day: date) -> date:
+    """day 보다 앞선 가장 최근 거래일 (XKRX 캘린더)."""
+    return _xkrx_calendar().date_to_session(day - timedelta(days=1), direction="previous").date()
 
 
 def trading_days_since(signal_date: date, today: date | None = None) -> int:
