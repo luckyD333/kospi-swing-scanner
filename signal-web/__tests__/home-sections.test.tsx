@@ -52,12 +52,12 @@ it('홈에 순위순 추천 10개와 70점 이상만 점수순으로 표시하�
   ]);
   cards.slice(1, 10).forEach((card, i) => {
     expect(card).toContain(`>추천종목${i + 2}<`);
-    expect(card).toMatch(new RegExp(`>추천 순위</div><div[^>]*>${i + 2}<`));
+    expect(card).toMatch(new RegExp(`>근거</div><div[^>]*>추천 순위 ${i + 2}위<`));
     expect(card).toContain('>12,000<');
     expect(card).toContain('+2.00%');
   });
-  expect(cards[10]).toMatch(/>고득점<.*>점수<\/div><div[^>]*>91</);
-  expect(cards[11]).toMatch(/>기준점<.*>점수<\/div><div[^>]*>70</);
+  expect(cards[10]).toMatch(/>고득점<.*>점수<\/div><div[^>]*>91\.0</);
+  expect(cards[11]).toMatch(/>기준점<.*>점수<\/div><div[^>]*>70\.0</);
   expect(cards.map(card => card.includes('제외 사유 있음'))).toEqual(cards.map((_, i) => i === 10));
   expect(html).not.toMatch(/추천종목11|미달|미산정/);
   expect(html).toContain('href="/judge"');

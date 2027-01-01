@@ -68,8 +68,8 @@ describe('추천 표시 헬퍼', () => {
 describe('AI 추천', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('순위대로 근거, 필터, 투표를 표시하고 응답에 섞인 수식 가격은 표시하지 않는다', () => {
-    const second = { ...pick, entry: 99000, stop: 95000, target: 108000,name: '두번째', code: '000660', rank: 2, pct_change: -1, filter_passed: false };
+  it('순위대로 근거, 필터, 투표, 매매 가격을 표시한다', () => {
+    const second = { ...pick, name: '두번째', code: '000660', rank: 2, pct_change: -1, filter_passed: false };
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, latest: { ...latest, picks: [second, pick] },
     }} />);
@@ -80,7 +80,6 @@ describe('AI 추천', () => {
       '필터 통과', '필터 미통과',
       '100,000원', 'var(--gain)', 'var(--loss)',
     ]) expect(html).toContain(text);
-    expect(html).not.toMatch(/99,000원|95,000원|108,000원/);
     expect(html).not.toContain('오래된 추천');
     expect(html).not.toContain('지난 추천');
   });
@@ -266,15 +265,17 @@ describe('AI 추천', () => {
   it('AI 판정을 의견보다 먼저 보여 주고 의견은 펼친 채로 둔다', () => {
     const html = renderVotes({ group_conclusions: { expert: '추세 확인', masters: '관망' } });
     const article = html.match(/<article[\s\S]*?<\/article>/)![0];
-    expect(article.indexOf('AI 매매 신뢰도')).toBeGreaterThan(-1);
-    expect(article.indexOf('AI 매매 신뢰도')).toBeLessThan(article.indexOf('거장 결론'));
+    expect(article.indexOf('신뢰도')).toBeGreaterThan(-1);
+    expect(article.indexOf('신뢰도')).toBeLessThan(article.indexOf('거장 결론'));
     expect(article).toContain('전문가 결론');
     expect(article).not.toContain('<details');
   });
 
-  it('현재가 바로 다음에 AI 신뢰도와 진입가를 표시하고 그 뒤에 선정 이유를 둔다', () => {
-    const text = renderVotes({}).match(/<article[\s\S]*?<\/article>/)![0].replace(/<[^>]+>/g, ' ');
-    expect(text).toMatch(/\+[\d.]+%\s+AI 매매 신뢰도[\s\S]*AI 진입가[\s\S]*선정 이유/);
+  it('현재가 바로 다음에 진입가, 손절가, 목표가와 신뢰도를 표시하고 그 뒤에 선정 이유를 둔다', () => {
+    const llm = { '005930': { code: '005930', status: 'valid' as const, confidence: 70, entry: 99000, stop: 95000, target: 108000,
+      judged_at: null, expires_at: null } };
+    const text = renderToStaticMarkup(<JudgeList now={now} data={data} llm={llm} />).match(/<article[\s\S]*?<\/article>/)![0].replace(/<[^>]+>/g, ' ');
+    expect(text).toMatch(/\+[\d.]+%\s+진입가\s+99,000원\s+손절가\s+95,000원\s+목표가\s+108,000원\s+신뢰도[\s\S]*선정 이유/);
   });
 
   it('선정 이유와 반대 근거를 같은 이름표와 글자 모양으로 표시한다', () => {
@@ -417,7 +418,7 @@ describe('AI 추천', () => {
     const html = renderToStaticMarkup(<JudgeList now={now} data={{
       ...data, latest: { ...latest, picks: [sparse] },
     }} />);
-    for (const text of ['삼성전자', '점수 — · 단계 —', 'AI 판정 확인 불가']) {
+    for (const text of ['삼성전자', '점수 — · 단계 —', '판정 확인 불가']) {
       expect(html).toContain(text);
     }
     expect(html).not.toMatch(/null|undefined|NaN|필터 (통과|미통과)/);

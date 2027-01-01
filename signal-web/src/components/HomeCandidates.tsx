@@ -30,7 +30,7 @@ function CandidateTable({ label, items, llm, showRemaining }: {
           <th role="columnheader">종목</th>
           <th role="columnheader" className={page.num}>현재가</th>
           <th role="columnheader" className={page.num}>등락률</th>
-          <th role="columnheader">AI 매매 신뢰도</th>
+          <th role="columnheader">신뢰도</th>
           <th role="columnheader" className={page.num}>점수</th>
           <th role="columnheader">단계</th>
           <th role="columnheader">판정</th>
@@ -46,7 +46,7 @@ function CandidateTable({ label, items, llm, showRemaining }: {
             </td>
             <td role="cell" className={page.num}>{stock.price.toLocaleString('ko-KR')}</td>
             <td role="cell" className={page.num} style={{ color: CHANGE_COLOR[directionOf(stock.pct_change)] }}>{formatChange(stock.pct_change)}</td>
-            <td role="cell" className={styles.verdict} data-label="AI 매매 신뢰도"><LlmCell summary={summaryFor(llm, stock.code)} /></td>
+            <td role="cell" className={styles.verdict} data-label="신뢰도"><LlmCell summary={summaryFor(llm, stock.code)} /></td>
             <td role="cell" className={`${page.num} ${styles.extra}`} data-label="점수">{stock.score ?? '—'}</td>
             <td role="cell" className={styles.extra} data-label="단계">{stock.stage_name || '—'}</td>
             <td role="cell" className={styles.extra} data-label="판정">{stock.verdict || '—'}</td>
@@ -134,7 +134,7 @@ export default function HomeCandidates({ data, llm }: { data: Candidates | null;
             <select aria-label="정렬" value={byConfidence ? 'ai' : 'score'}
               onChange={event => setByConfidence(event.target.value === 'ai')}>
               <option value="score">점수순</option>
-              <option value="ai" disabled={!candidates.some(c => summary(c)?.confidence != null)}>AI 매매 신뢰도</option>
+              <option value="ai" disabled={!candidates.some(c => summary(c)?.confidence != null)}>신뢰도</option>
             </select>
             <PassedOnlyButton active={passedOnly} available={candidates.some(c => isPassed(summary(c)))}
               onChange={setPassedOnly} />
@@ -148,7 +148,7 @@ export default function HomeCandidates({ data, llm }: { data: Candidates | null;
         <section key={key} className={page.section}>
           <h2>
             {label}{' '}
-            <span style={ts('caption', 'var(--muted)')}>{`${counts[key]}종목 중 ${byConfidence ? 'AI 매매 신뢰도순' : '점수순'} ${items.length}종목`}</span>
+            <span style={ts('caption', 'var(--muted)')}>{`${counts[key]}종목 중 ${byConfidence ? '신뢰도순' : '점수순'} ${items.length}종목`}</span>
           </h2>
           <CandidateTable label={label} items={items} llm={llm} showRemaining={key !== 'interest'} />
         </section>

@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import Page from '@/app/page';
 import CandidatesPage from '@/app/candidates/page';
 import CatalogClient from '@/components/CatalogClient';
+import TickerCard from '@/components/TickerCard';
 import type { CardProps } from '@/lib/adapt';
 import { cardsForSource, compareCards, homeMuse, homeScreen, mergeCards, type Source } from '@/lib/home-grid';
 import type { JudgeScreenResponse } from '@/types/judge-screen';
@@ -178,12 +179,31 @@ it('오래된 목록에는 마지막 갱신 시각과 경고를 표시한다', a
   expect(html).toMatch(/스크리너 · 오래된 데이터 · 마지막 갱신 .*16:45 KST/);
 });
 
-it('응답에 수식 가격이 섞여도 카드에는 현재가만 원 없이 표시한다', async () => {
-  mockData();
-  const rows = renderToStaticMarkup(await Page()).split('class="ticker-card"').slice(1);
-  expect(rows.join('')).not.toMatch(/11,900|13,800|9,700|10,600|손절|목표/);
-  expect(rows[1]).toContain('>12,000<');
-  expect(rows[10]).toContain('>10,000<');
+it('전략 신호, AI 추천, 스크리너 카드는 같은 항목을 같은 순서로 표시하고 출처가 아니라 종목의 최종 가격을 쓴다', () => {
+  const signal = {
+    ticker: 'S', name: '신호', entry: 125000, stop: 119000, target1: 140000, signalStrength: 61.24, signalStatus: 'VALID',
+    signalComponents: [{ key: 'rsi', label: 'RSI 과매도', status: 'ok', value: null }], strategyId: 'strategy_one_d_v2',
+    strategyLabel: '과매도 반등', timeframe: '1D', rsi: 50, confirmationLevel: 'STRONG',
+  } as unknown as CardProps;
+  const cards = mergeCards([signal],
+    homeMuse({ latest: { generated_at: '2026-12-28T14:30:00+09:00', picks: [picks[10]] } } as unknown as MuseResultsResponse),
+    homeScreen({ ...example, stocks: [stock('Z', 90)] } as unknown as JudgeScreenResponse),
+    { S: { code: 'S', status: 'valid', confidence: 70, entry: 124000, stop: 118000, target: 139000, judged_at: null, expires_at: null } });
+  const host = document.createElement('div');
+  const rows = cards.map((card, i) => {
+    host.innerHTML = renderToStaticMarkup(<TickerCard card={card} index={i} />);
+    // 이름표, 값, 설명 순서로 그린다
+    return [...host.querySelectorAll('.ticker-card > :last-child > div > div')].map(m => [...m.children].map(c => c.textContent));
+  });
+  expect(rows).toHaveLength(3);
+  for (const row of rows) {
+    expect(row.map(([label]) => label)).toEqual(['진입가', '손절가', '목표가', '신뢰도', '점수', '상태', '근거']);
+  }
+  expect(rows.map(row => row.slice(0, 3).map(([, value]) => value))).toEqual([
+    ['124,000', '118,000', '139,000'], ['—', '—', '—'], ['—', '—', '—'],
+  ]);
+  expect(rows.map(row => row[4][1])).toEqual(['61.2', '82.0', '90.0']);
+  expect(rows[1][6][1]).toBe('추천 순위 1위');
 });
 
 it('차단된 계획을 제외하고 허용 및 이전 계획을 유지한다', () => {
@@ -208,9 +228,9 @@ it('차단된 계획을 제외하고 허용 및 이전 계획을 유지한다', 
 it.each([null, 42, 82])('중복 카드는 AI 점수 %s에 스크리너 점수를 섞지 않고 하단 문구를 생략한다', async score => {
   mockData('', false, true, score);
   const row = renderToStaticMarkup(await Page()).split('class="ticker-card"')[1];
-  expect(row).toMatch(new RegExp(`스크리너.*추천종목1.*12,000.*>${score ?? '—'}<.*상승`));
+  expect(row).toMatch(new RegExp(`스크리너.*추천종목1.*12,000.*>${score?.toFixed(1) ?? '—'}<.*상승`));
   expect(row).not.toContain('표시 기준');
-  expect(row).not.toContain('>70<');
+  expect(row).not.toContain('>70.0<');
 });
 
 it('출처 필터를 고르면 중복 종목도 그 출처의 가격, 점수, 단계만 표시한다', () => {
@@ -249,7 +269,7 @@ it('다른 필터와 함께 쓰면 결과가 없는 선택지와 값이 모두 �
   try {
     flushSync(() => root.render(page));
     expect(disabled('출처')).toEqual([]);
-    expect(disabled('정렬')).toEqual(['AI 매매 신뢰도', '신호 강도', '잠재력 점수', '기회 점수']);
+    expect(disabled('정렬')).toEqual(['신뢰도', '신호 강도', '잠재력 점수', '기회 점수']);
     choose('정렬', 'price');
     // 이 신호에는 현재가가 없어 가격 정렬도 의미가 없다. 필터를 풀면 고른 정렬로 돌아간다.
     choose('출처', '전략 신호');

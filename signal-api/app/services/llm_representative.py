@@ -163,16 +163,19 @@ def summary_view(
     values = values or own
     if values is None:
         return {
-            "code": code, "status": "pending", "confidence": None, "entry": None,
+            "code": code, "status": "pending", "confidence": None, "entry": None, "stop": None, "target": None,
             "judged_at": None, "expires_at": None,
         }
+    show_prices = values.prices_valid(now)
     # 판정이 정한 만료 그대로면 판정이 보낸 기한을 준다(다음 거래일 장전으로 줄이기 전의 값).
     same_expiry = own and (own.judged_at, own.expires_at) == (values.judged_at, values.expires_at)
     return {
         "code": code,
         "status": _final_status(row, values, now),
         "confidence": _confidence(values, own),
-        "entry": values.entry if values.prices_valid(now) else None,
+        "entry": values.entry if show_prices else None,
+        "stop": values.stop if show_prices else None,
+        "target": values.target if show_prices else None,
         "judged_at": _iso(values.judged_at),
         "expires_at": row.judgment.expires_at if same_expiry else _iso(values.expires_at),
     }

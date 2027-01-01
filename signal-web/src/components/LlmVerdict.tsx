@@ -1,12 +1,12 @@
 import { formatPrice } from '@/lib/judge';
 import { formatConfidence, isPassed, llmStatuses } from '@/lib/llm-judgments';
 import type { LlmStatus, LlmSummary } from '@/types/llm-judgment';
-import { MetricRow } from './CardShell';
+import type { Metric } from './CardShell';
 import styles from './Card.module.css';
 
 // 조회에 실패한 종목은 대기 중인지 알 수 없으므로 pending 과 구분한다.
 const statusOf = (status?: LlmStatus) =>
-  status ? llmStatuses[status] : { label: 'AI 판정 확인 불가', tone: 'var(--muted)' };
+  status ? llmStatuses[status] : { label: '판정 확인 불가', tone: 'var(--muted)' };
 
 function LlmBadge({ status }: { status?: LlmStatus }) {
   const { label, tone } = statusOf(status);
@@ -19,26 +19,25 @@ export function LlmCell({ summary }: { summary?: LlmSummary }) {
   return (
     <>
       <p>{formatConfidence(summary?.confidence)} <span style={{ color: tone }}>{label}</span></p>
-      {isPassed(summary) && <p>AI 진입가 <span style={{ color: 'var(--link)' }}>{formatPrice(summary!.entry)}</span></p>}
+      {isPassed(summary) && <p>진입가 <span style={{ color: 'var(--link)' }}>{formatPrice(summary!.entry)}</span></p>}
     </>
   );
 }
 
-// 홈 카드와 AI 추천이 함께 쓰는 판정 요약
-export default function LlmVerdict({ summary }: { summary?: LlmSummary }) {
-  return (
-    <MetricRow items={[
-      {
-        label: 'AI 매매 신뢰도', value: formatConfidence(summary?.confidence),
-        sub: <LlmBadge status={summary?.status} />,
-      },
-      {
-        label: 'AI 진입가', value: formatPrice(isPassed(summary) ? summary!.entry : null),
-        tone: 'var(--link)',
-      },
-    ]} />
-  );
-}
+// 홈 카드와 AI 추천이 함께 쓰는 신뢰도 항목. 판정이 통과가 아니어도 상태를 함께 보여 준다.
+export const confidenceMetric = (summary?: LlmSummary): Metric => ({
+  label: '신뢰도', value: formatConfidence(summary?.confidence), sub: <LlmBadge status={summary?.status} />,
+});
+
+// 세 가격은 종목의 최종 값이다. 통과했고 만료되지 않은 판정에만 있으며 어느 화면에서나 같다.
+export const priceMetrics = (summary?: LlmSummary, format = formatPrice): Metric[] => {
+  const prices = isPassed(summary) ? summary : undefined;
+  return [
+    { label: '진입가', value: format(prices?.entry ?? null), tone: 'var(--link)' },
+    { label: '손절가', value: format(prices?.stop ?? null), tone: 'var(--quality-bad)' },
+    { label: '목표가', value: format(prices?.target ?? null), tone: 'var(--quality-good)' },
+  ];
+};
 
 export function PassedOnlyButton({ active, available, onChange }: {
   active: boolean; available: boolean; onChange: (active: boolean) => void;

@@ -167,7 +167,8 @@ async def test_long_rejection_reason_is_not_cut(root: Path) -> None:
 async def test_final_value_without_judgment_is_public_everywhere(root: Path) -> None:
     await _recommend(LATER, CODE)
     assert await _summary() == {
-        "code": CODE, "status": "valid", "confidence": 57, "entry": 10050, "judged_at": LATER, "expires_at": NEXT_OPEN,
+        "code": CODE, "status": "valid", "confidence": 57, "entry": 10050, "stop": 9500, "target": 11001,
+        "judged_at": LATER, "expires_at": NEXT_OPEN,
     }
     body = (await get(f"llm-judgments/{CODE}")).json()
     assert (body["status"], body["judgments"]) == ("ok", [])

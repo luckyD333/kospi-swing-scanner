@@ -10,7 +10,8 @@ import { llmNotice, summaryFor } from '@/lib/llm-judgments';
 import { ts } from '@/lib/typography';
 import type { LlmSummaries, LlmSummary } from '@/types/llm-judgment';
 import type { DiscussionTurn, MusePick, MuseResultsResponse } from '@/types/muse-results';
-import LlmVerdict from './LlmVerdict';
+import { MetricRow } from './CardShell';
+import { confidenceMetric, priceMetrics } from './LlmVerdict';
 
 const muted = ts('caption', 'var(--muted)');
 
@@ -75,7 +76,10 @@ function Recommendation({ pick, discussion, llm }: { pick: MusePick; discussion?
           <strong style={ts('numeric-md')}>{formatPrice(pick.price)}</strong>
           {' '}<span style={ts('button', color)}>{formatChange(pick.pct_change)}</span>
         </div>
-        <LlmVerdict summary={llm} />
+        <MetricRow items={[
+          ...priceMetrics(llm),
+          confidenceMetric(llm),
+        ]} />
       </div>
       <PickReason pick={pick} columns />
       <TechnicalLine pick={pick} />

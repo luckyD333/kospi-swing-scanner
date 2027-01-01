@@ -77,7 +77,7 @@ const screen = {
   ...data, status: 'ok', stocks: [{ ...stock, score: 90, exclusions: [], matched: ['R1'], plan: null }],
 } as unknown as JudgeScreenResponse;
 
-it('목표가에 도달한 종목은 수식 가격이 없어도 후보에 넣지 않는다', () => {
+it('목표가에 도달한 종목은 가격이 없어도 후보에 넣지 않는다', () => {
   expect(isHidden(adaptSignal(signal('TARGET_REACHED'), ''))).toBe(true);
   const reached = signalTickers(response(signal('TARGET_REACHED')))!;
   expect(reached).toEqual({ confirmed: [], reached: [stock.code] });

@@ -226,7 +226,7 @@ muse-results는 가공 뒤 유효한 최종 가격을
 | GET /api/muse-market | 시황 화면 |
 | GET /api/market | 지수·매크로 표시(시황 화면이 아니다) |
 | GET /api/performance, /api/plan-performance | 성과 |
-| GET /api/llm-judgments/summary, /{ticker} | AI 매매 신뢰도·계획 표시 |
+| GET /api/llm-judgments/summary, /{ticker} | 신뢰도·AI 매매 계획 표시 |
 | GET /api/plan-judgments | 계획 판정 표시 |
 | GET /api/health | 상태 확인 |
 

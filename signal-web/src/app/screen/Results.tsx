@@ -141,7 +141,7 @@ export default function Results({
             <table aria-label="스크리너 결과">
               <thead><tr>
                 <th>종목 / 코드</th>{header('price', '현재가')}{header('pct_change', '등락률')}
-                {header('ai', 'AI 매매 신뢰도')}{header('score', '점수')}<th>단계와 판정</th><th>충족 조건</th>
+                {header('ai', '신뢰도')}{header('score', '점수')}<th>단계와 판정</th><th>충족 조건</th>
                 <th>거장 판정</th><th>계획 상태</th>
               </tr></thead>
               <tbody>
