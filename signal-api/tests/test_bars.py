@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 TOKEN = "bars-token-for-test"
 CODE = "005930"
-client = TestClient(app, headers={"X-Muse-Token": TOKEN})
+client = TestClient(app, headers={"X-Sig-Bora-Token": TOKEN})
 
 
 @pytest.fixture(autouse=True)
@@ -23,7 +23,7 @@ def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> OhlcvDiskCache:
     for name in ("SIGNAL_API_CACHE_ROOT", "SIGBORA_DB_PATH", "SIGNAL_API_ADMIN_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     return OhlcvDiskCache(tmp_path / ".cache")
 
 

@@ -65,7 +65,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.delenv("SIGNAL_API_CACHE_ROOT", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     set_now(monkeypatch, NOW)
     data = tmp_path / "data"
     _write(data / "judge_screen.json", {
@@ -284,5 +284,5 @@ async def test_auth_and_mode(monkeypatch: pytest.MonkeyPatch) -> None:
         assert (await get("llm-judgments/targets", token)).status_code == 401
     response = await get("llm-judgments/targets?mode=all", TOKEN)
     assert (response.status_code, response.json()) == (422, {"error": "invalid_mode"})
-    monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     assert (await get("llm-judgments/targets", TOKEN)).status_code == 503

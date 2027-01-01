@@ -15,7 +15,7 @@ ADMIN = "admin-token-for-test"
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("SIGNAL_API_ADMIN_TOKEN", ADMIN)
-    monkeypatch.delenv("MUSE_INGEST_TOKEN", raising=False)
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN", raising=False)
     return tmp_path
 
 

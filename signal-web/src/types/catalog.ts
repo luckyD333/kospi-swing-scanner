@@ -1,19 +1,3 @@
-export type ExternalInformationKind =
-  | 'trade_plan' | 'price' | 'recommendation' | 'news' | 'market_commentary';
-
-export interface ExternalInformation {
-  service_id: string;
-  source: string | null;
-  external_id: string;
-  version: number;
-  ticker: string | null;
-  kind: ExternalInformationKind;
-  as_of: string;
-  expires_at: string | null;
-  received_at: string;
-  payload: Record<string, unknown>;
-}
-
 export interface CatalogItem {
   ticker: string;
   source: string;

@@ -162,7 +162,7 @@ def root(tmp_path, monkeypatch):
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.delenv("SIGBORA_DB_PATH", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     set_now(monkeypatch, NOW)
     for module in ("app.api.muse_results", "app.api.stocks", "app.services.stocks", "app.services.web_data"):
         monkeypatch.setattr(f"{module}.datetime", FixedClock)

@@ -16,7 +16,7 @@ PATHS = ("plan-candidates", f"plan-candidates?date={DAY}")
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     history = tmp_path / "judge_history"
     history.mkdir()
     (history / f"{DAY}.json").write_text(json.dumps({
@@ -46,7 +46,7 @@ async def test_missing_or_wrong_token_is_rejected(path: str, token: str | None) 
 
 
 async def test_unconfigured_server_does_not_open(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     response = await get("plan-candidates", TOKEN)
     assert (response.status_code, response.json()) == (503, {"error": "muse_ingest_not_configured"})
 

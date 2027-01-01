@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import CatalogClient from '@/components/CatalogClient';
-import ExternalInformation from '@/components/ExternalInformation';
 import HomeCandidates from '@/components/HomeCandidates';
 import { homeCandidates } from '@/lib/home-candidates';
 import type { CardProps } from '@/lib/adapt';
 import type { ScreenData, ScreenStock } from '@/types/judge-screen';
-import type { ExternalInformation as Item } from '@/types/external-information';
 import example from './fixtures/judge-screen.json';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
@@ -95,29 +92,4 @@ it('후보 AI 통과 필터는 서버 후보 API를 요청한다', async () => {
   } finally {
     root.unmount();
   }
-});
-
-it('외부 추가 정보는 종류·출처·기준 시각과 함께 표시한다', () => {
-  const items: Item[] = [
-    {
-      service_id: 'svc_1', source: 'Muse', external_id: 'a', version: 1,
-      ticker: '005930', kind: 'recommendation', as_of: '2026-12-31T15:30:00+09:00',
-      expires_at: null, received_at: '2026-12-31T15:31:00+09:00',
-      payload: { grade: '관심', score: 82, confidence: 0.85, reason: '거래량 증가' },
-    },
-    {
-      service_id: 'svc_1', source: 'Muse', external_id: 'b', version: 1,
-      ticker: '005930', kind: 'trade_plan', as_of: '2026-12-31T15:30:00+09:00',
-      expires_at: null, received_at: '2026-12-31T15:31:00+09:00',
-      payload: { entry: 70000, stop: 67000, target: 76000, holding_days: 10, reason: '추세' },
-    },
-  ];
-  const html = renderToStaticMarkup(<ExternalInformation items={items} />);
-  expect(html).toContain('외부 추천');
-  expect(html).toContain('출처 Muse');
-  expect(html).toContain('기준');
-  expect(html).toContain('거래량 증가');
-  expect(html).toContain('외부 매매 계획');
-  expect(html).toContain('70,000');
-  expect(html).toContain('판정과 주문에는 반영하지 않습니다');
 });

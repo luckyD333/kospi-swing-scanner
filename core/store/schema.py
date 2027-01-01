@@ -114,24 +114,6 @@ CREATE TABLE IF NOT EXISTS external_services (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_external_services_token ON external_services (token_hash);
-CREATE TABLE IF NOT EXISTS external_information (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    service_id TEXT NOT NULL REFERENCES external_services (service_id),
-    external_id TEXT NOT NULL,
-    version INTEGER NOT NULL,
-    ticker TEXT,
-    kind TEXT NOT NULL,
-    as_of TEXT NOT NULL,
-    expires_at TEXT,
-    payload_json TEXT NOT NULL,
-    content_hash TEXT NOT NULL,
-    received_at TEXT NOT NULL,
-    UNIQUE (service_id, external_id, version)
-);
-CREATE INDEX IF NOT EXISTS idx_external_information_latest
-    ON external_information (service_id, external_id, version DESC);
-CREATE INDEX IF NOT EXISTS idx_external_information_ticker
-    ON external_information (ticker, kind, as_of DESC);
 CREATE TABLE IF NOT EXISTS ticker_values (
     code TEXT PRIMARY KEY,
     version INTEGER NOT NULL,

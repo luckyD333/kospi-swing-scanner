@@ -17,7 +17,7 @@ from .llm_helpers import CODE, FILTER, NOW, PRICE, PRICE_SKIP, TOKEN, get, judgm
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     set_now(monkeypatch, NOW)
     return tmp_path
 
@@ -148,7 +148,7 @@ async def test_envelope_and_auth(root: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert (await post_batch(*[judgment()] * 101)).status_code == 422
     for token in (None, "wrong"):
         assert (await post_batch(judgment(), token=token)).status_code == 401
-    monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     assert (await post_batch(judgment())).status_code == 503
     assert _stored(root) == []
 
