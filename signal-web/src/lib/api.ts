@@ -1,11 +1,13 @@
 import type { MuseMarketResponse } from '@/types/muse-market';
-import type { JudgeScreenResponse, ScreenListResponse, ScreenStock } from '@/types/judge-screen';
+import type { JudgeScreenResponse } from '@/types/judge-screen';
 import type { LlmJudgmentsResponse, LlmSummaries, LlmSummary } from '@/types/llm-judgment';
 import type { MusePreview, MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import type { PerformanceResponse, PlanPerformanceResponse } from '@/types/performance';
 import type { PlanJudgmentsResponse } from '@/types/plan-judgments';
-import type { CandidatesResponse, CatalogResponse } from '@/types/catalog';
+import type {
+  CandidatesResponse, CatalogResponse, ExternalInformation,
+} from '@/types/external-information';
 
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
@@ -103,34 +105,6 @@ export async function fetchJudgeScreen(): Promise<JudgeScreenResponse> {
   return data;
 }
 
-// 5초 제한과 호출한 쪽의 취소를 함께 건다. AbortSignal.any 는 Safari 17.4, Chrome 116 부터라 쓰지 않는다.
-async function fetchWithin5s<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  const timer = setTimeout(abort, 5000);
-  signal?.addEventListener('abort', abort);
-  try {
-    const res = await fetch(API_BASE_URL + path, { cache: 'no-store', signal: controller.signal });
-    if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
-    return await res.json() as T;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-// 스크리너 목록. 거르기와 정렬은 서버가 하고 query 는 lib/judge-screen.ts 의 listQuery 로 만든다.
-export function fetchScreenList(query: string, signal?: AbortSignal) {
-  return fetchWithin5s<ScreenListResponse>('/api/judge-screen?view=list' + (query && '&' + query), signal);
-}
-
-// 스크리너에서 펼친 종목의 판정 전체
-export async function fetchScreenStock(code: string, signal?: AbortSignal): Promise<ScreenStock> {
-  const path = `/api/stocks/${encodeURIComponent(code)}`;
-  const { judgment } = await fetchWithin5s<{ judgment: ScreenStock | null }>(path, signal);
-  if (!judgment) throw new Error(`판정 없음: ${path}`);
-  return judgment;
-}
-
 export async function fetchMuseMarket(id?: string, signal?: AbortSignal, date?: string): Promise<MuseMarketResponse> {
   const query = id ? `?id=${encodeURIComponent(id)}` : date ? `?date=${encodeURIComponent(date)}` : '';
   const res = await fetch(`${API_BASE_URL}/api/muse-market${query}`, { cache: 'no-store', signal });
@@ -184,4 +158,47 @@ export async function fetchCandidates(params: CandidatesParams = {}): Promise<Ca
   if (params.sort) query.set('sort', params.sort);
   const data = await fetchJson<CandidatesResponse>(`/api/candidates${query.size ? `?${query}` : ''}`);
   return data && data.stages && typeof data.stages === 'object' ? data : null;
+}
+
+export interface JudgeScreenParams {
+  ids?: string[];
+  mode?: 'and' | 'or';
+  preset?: string;
+  sort?: string;
+  descending?: boolean;
+  aiPass?: boolean;
+}
+
+export type FilteredJudgeScreen = JudgeScreenResponse & {
+  total?: number;
+  filtered?: number;
+  unknown_count?: number;
+};
+
+export async function fetchJudgeScreenFiltered(
+  params: JudgeScreenParams,
+): Promise<FilteredJudgeScreen | null> {
+  const query = new URLSearchParams();
+  if (params.ids?.length) query.set('a', params.ids.join(','));
+  if (params.mode === 'or') query.set('mode', 'or');
+  if (params.preset) query.set('preset', params.preset);
+  if (params.sort) query.set('sort', params.sort);
+  if (params.descending === false) query.set('direction', 'asc');
+  if (params.aiPass) query.set('ai_pass', 'true');
+  const data = await fetchJson<FilteredJudgeScreen>(`/api/judge-screen?${query}`);
+  return data && Array.isArray(data.stocks) ? data : null;
+}
+
+// ── 외부 추가 정보 공개 조회 (이슈 4) ────────────────────────────────────
+
+export async function fetchInformation(
+  params: { ticker?: string; kind?: string } = {},
+): Promise<ExternalInformation[]> {
+  const query = new URLSearchParams();
+  if (params.ticker) query.set('ticker', params.ticker);
+  if (params.kind) query.set('kind', params.kind);
+  const data = await fetchJson<{ items: ExternalInformation[] }>(
+    `/api/information${query.size ? `?${query}` : ''}`,
+  );
+  return data && Array.isArray(data.items) ? data.items : [];
 }

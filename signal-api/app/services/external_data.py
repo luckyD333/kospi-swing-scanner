@@ -29,7 +29,7 @@ _TICKER = re.compile(r"^[0-9A-Za-z]{6}$")
 
 def _read(kind: str) -> dict[str, Any]:
     try:
-        body = Store(data_dir(), api=True).read(kind)
+        body = Store(data_dir()).read(kind)
     except (StoreNotFoundError, OSError, ValueError):
         return {}
     return body if isinstance(body, dict) else {}
@@ -91,21 +91,6 @@ def list_stocks(
     }
 
 
-def ticker_info(row: dict[str, Any]) -> dict[str, Any]:
-    """시장 스냅샷의 한 종목에서 공개하는 재무, 수급, 거래량, 시가총액."""
-    fundamentals = row.get("fundamentals") or {}
-    flow = row.get("flow") or {}
-    return {
-        "fundamentals": {
-            key: _num(fundamentals.get(key))
-            for key in ("per", "pbr", "eps", "dividend_yield_pct", "high_52w", "low_52w")
-        },
-        "flow": {"foreign_ratio_pct": _num(flow.get("foreign_ratio_pct"))},
-        "volume": _num(row.get("volume")),
-        "market_cap_krw": _num(row.get("market_cap_krw")),
-    }
-
-
 def stock_detail(code: str) -> dict[str, Any] | None:
     code = code.upper()
     screen, stocks = _screen_stocks()
@@ -142,7 +127,15 @@ def stock_detail(code: str) -> dict[str, Any] | None:
             "base_date": stock.get("base_date"),
         }
     if ticker_row:
-        detail.update(ticker_info(ticker_row))
+        fundamentals = ticker_row.get("fundamentals") or {}
+        flow = ticker_row.get("flow") or {}
+        detail["fundamentals"] = {
+            key: _num(fundamentals.get(key))
+            for key in ("per", "pbr", "eps", "dividend_yield_pct", "high_52w", "low_52w")
+        }
+        detail["flow"] = {"foreign_ratio_pct": _num(flow.get("foreign_ratio_pct"))}
+        detail["volume"] = _num(ticker_row.get("volume"))
+        detail["market_cap_krw"] = _num(ticker_row.get("market_cap_krw"))
     detail["signals"] = [
         {
             "strategy_id": (row.get("strategy") or {}).get("id"),

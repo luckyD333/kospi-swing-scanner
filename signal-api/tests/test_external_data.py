@@ -11,8 +11,6 @@ import requests
 from app.main import app
 from httpx import ASGITransport, AsyncClient
 
-from tests.conftest import store_write
-
 ADMIN = "admin-token-for-test"
 CODE = "005930"
 
@@ -29,7 +27,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(requests.sessions.Session, "request", blocked)
     data = tmp_path / "data"
     data.mkdir()
-    store_write(data, "judge_screen", {
+    (data / "judge_screen.json").write_text(json.dumps({
         "generated_at": "2026-12-31T09:00:00+09:00", "universe": {"count": 1},
         "algorithms": [], "failed": [],
         "stocks": [{
@@ -40,8 +38,8 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             "votes24": {"buy": 15, "sell": 5}, "masters": {"representative": "매수"},
             "base_date": "2026-12-31",
         }],
-    })
-    store_write(data, "market_snapshot", {
+    }, ensure_ascii=False), encoding="utf-8")
+    (data / "market_snapshot.json").write_text(json.dumps({
         "generated_at": "2026-12-31T09:00:00+09:00",
         "tickers": {CODE: {
             "ticker": CODE, "name": "삼성전자", "current_price": 71200, "change_pct": 1.5,
@@ -49,7 +47,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             "fundamentals": {"per": 12.3, "high_52w": 80000, "low_52w": 50000},
             "flow": {"foreign_ratio_pct": 55.1},
         }},
-    })
+    }, ensure_ascii=False), encoding="utf-8")
     cache = tmp_path / ".cache" / "1D"
     cache.mkdir(parents=True)
     pd.DataFrame(

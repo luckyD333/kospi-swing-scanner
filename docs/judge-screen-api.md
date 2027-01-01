@@ -6,11 +6,11 @@
 |---|---|---|---|
 | `GET` | `/api/judge-screen` | 없음 | 최신 판정 결과 전체 |
 
-쿼리 파라미터가 없으면 전체 판정을 저장된 순서로 준다. [거르기, 정렬, 목록용 보기](#거르기-정렬-목록용-보기)는 서버가 계산한다.
+쿼리 파라미터는 없다. 필터링과 정렬은 클라이언트가 한다.
 
 ```
-scripts/build_judge.py ──→ data/sigbora.sqlite3 의 판정 문서 ──→ GET /api/judge-screen
-  (네이버 수집 + 판정)        (호환 파일 judge_screen.json 도 함께)   (계획 가격을 빼고 반환)
+scripts/build_judge.py ──→ data/judge_screen.json ──→ GET /api/judge-screen
+  (네이버 수집 + 판정)        (원자적으로 교체)          (계획 가격을 빼고 반환)
 ```
 
 ## 응답 상태
@@ -30,31 +30,6 @@ scripts/build_judge.py ──→ data/sigbora.sqlite3 의 판정 문서 ──�
 공개 응답에서 `stocks[].votes24`와 `stocks[].masters`는 각각 매수 수가 매도 수보다 많은지 `buy_dominant`(boolean)로 알려 준다. 동률은 `false`다. `masters.representative`와 개별 판정은 유지한다. `buy`, `neutral`, `sell`, `hold` 숫자는 저장 파일에만 남는다.
 
 파일이 오래됐는지는 API가 판단하지 않는다. 배치가 실패하면 이전 파일이 그대로 남으므로, 화면은 `generated_at`으로 신선도를 표시해야 한다.
-
-## 거르기, 정렬, 목록용 보기
-
-| 인자 | 값 |
-|---|---|
-| `a`, `mode` | 쉼표로 구분한 알고리즘 `id`. `mode=and`(기본값)는 모두, `or`는 하나 이상 충족. 모르는 `id`는 무시한다 |
-| `preset` | `score`(60점 이상) \| `masters`, `votes24`(매수 우세) |
-| `min_score` | 타점 점수의 최솟값. 점수가 없는 종목은 빠진다 |
-| `ai_pass` | `true`는 LLM 요약의 `status`가 `valid`인 종목, `false`는 나머지 전부(탈락, 만료, 값 없음) |
-| `sort`, `direction` | `score`(기본값) \| `price` \| `pct_change` \| `ai`(신뢰도), `desc`(기본값) \| `asc`. 값이 없는 종목은 항상 뒤에 오고, 같은 값은 저장된 순서를 따른다 |
-| `limit`, `offset` | 거르고 정렬한 결과에서 잘라 낼 개수와 시작 위치 |
-| `view` | `full`(기본값) \| `list`(스크리너 목록용 보기) |
-
-`a`, `preset`, `min_score`, `sort`, `ai_pass`, `limit` 중 하나를 보내거나 `mode`, `direction`, `offset`, `view`를 기본값과 다르게 보내면 최상위에 세 항목이 추가된다. `total`은 전체 종목 수, `filtered`는 `limit`을 적용하기 전의 결과 수, `unknown_count`는 확인 불가 때문에 결과에서 빠진 종목 수다. `algorithms`의 충족 수와 확인 불가 수는 항상 전체 종목 기준이다. `mode`, `preset`, `sort`, `direction`, `view`의 값이 틀리면 422와 `{"error": "invalid_filter"}`를 반환한다.
-
-`view=list`는 다른 인자와 함께 쓸 수 있고 최상위 항목은 위와 같다. `stocks`의 각 행에는 아래 항목만 있다. 행을 펼친 상세는 [`GET /api/stocks/{code}`](./external-service-api.md#2-종목-목록과-상세-조회)의 `judgment`로 받는다.
-
-| 항목 | 내용 |
-|---|---|
-| `code`, `name`, `market`, `price`, `pct_change`, `score`, `verdict`, `stage_name`, `stage_sub`, `matched`, `base_date`, `input_hash` | 전체 응답과 같다. 저장된 판정에 없는 항목은 `null`이다 |
-| `masters` | `{representative}` |
-| `plan` | `{trade_allowed}`. 계획이 없으면 `null` |
-| `llm` | [`GET /api/llm-judgments/summary`](./llm-judgments-api.md)의 `judgments` 항목과 같다. 판정이 아직 없는 종목은 `status`가 `pending`이다. `null`이면 그 종목의 요약을 읽지 못한 것이다 |
-
-최상위의 `llm_available`이 `false`면 LLM 요약을 하나도 읽지 못한 것이다. 이때도 200을 반환하고 모든 `llm`이 `null`이므로 `ai_pass=true`의 결과는 비고 `sort=ai`는 저장된 순서가 된다. 판정이 아직 없는 `empty` 응답에는 `llm_available`이 없다.
 
 ## 응답 스키마
 
@@ -277,7 +252,7 @@ python scripts/build_judge.py --data-dir data --cache-root .cache
 
 | 인자 | 기본값 | 설명 |
 |---|---|---|
-| `--data-dir` | `data` | `sigbora.sqlite3`·`judge_screen.json`과 `judge_cache/`를 둘 디렉터리. signal-api의 `SIGNAL_API_DATA_DIR`과 같아야 한다 |
+| `--data-dir` | `data` | `judge_screen.json`과 `judge_cache/`를 둘 디렉터리. signal-api의 `SIGNAL_API_DATA_DIR`과 같아야 한다 |
 | `--cache-root` | `.cache` | Job A가 만든 parquet 캐시 위치 |
 | `--max-seconds` | `600` | 네이버 수집 전체 제한 시간(초). 넘으면 새 요청을 보내지 않는다 |
 | `--save-history` | 꺼짐 | 마감 배치 전용. 거래일 15:30 이후면 `judge_history/YYYY-MM-DD.json`에도 저장한다. [보존 정책](./plan-ledger.md#1-마감본-보존-정책) |

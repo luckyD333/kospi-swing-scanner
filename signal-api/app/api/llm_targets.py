@@ -46,7 +46,7 @@ def _exposed(data_dir: Path, screen: dict[str, Any], unavailable: list[str]) -> 
     except MuseResultsMalformedError:
         unavailable.append("final")
     try:
-        signals = Store(data_dir, api=True).read("signals")["signals"]
+        signals = Store(data_dir).read("signals")["signals"]
         rows = [
             (row["ticker"], row.get("name"), "strategy") for row in signals
             if row.get("signal_status") != "TARGET_REACHED"
@@ -100,7 +100,7 @@ def get_llm_targets(request: Request, mode: str = "full") -> JSONResponse:
     data_dir = Path(os.getenv("SIGNAL_API_DATA_DIR", "data"))
     cache_root = Path(os.getenv("SIGNAL_API_CACHE_ROOT") or data_dir.parent / ".cache")
     now = datetime.now(KST)
-    screen = load_judge_screen(data_dir / "judge_screen.json", api=True)
+    screen = load_judge_screen(data_dir / "judge_screen.json")
     if screen is None:
         # 일부 종목만 주면 유니버스가 줄어든 것으로 읽힌다
         return JSONResponse(status_code=503, content={"error": "stock_universe_unavailable"}, headers=_NO_STORE)

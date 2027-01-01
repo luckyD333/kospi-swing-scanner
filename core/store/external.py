@@ -1,7 +1,8 @@
-"""외부 서비스 등록·인증 토큰 해시 저장.
+"""외부 서비스 등록·인증 토큰 해시·추가 정보 수신 저장.
 
 신규 데이터라 호환 파일은 없고 SQLite 가 기준이다. 토큰 원문은 저장하지 않고
-SHA-256 해시만 둔다.
+SHA-256 해시만 둔다. 추가 정보는 (service_id, external_id) 단위로 버전을
+쌓으며, 같은 내용 재전송은 새 버전을 만들지 않는다.
 """
 from __future__ import annotations
 
@@ -14,15 +15,10 @@ from pathlib import Path
 from typing import Any
 
 from . import paths
-from .database import StoreError, connect, connect_existing, transaction
+from .database import StoreError, connect, transaction
 
 KINDS = ("trade_plan", "price", "recommendation", "news", "market_commentary")
 SCOPES = ("read", "write")
-# 공용 토큰으로 인증한 요청의 서비스 정보. 토큰은 환경변수에 있고 DB 에는 저장하지 않는다.
-SHARED_SERVICE: dict[str, Any] = {
-    "service_id": "svc_shared", "name": "공용 토큰", "scopes": list(SCOPES),
-    "allowed_kinds": list(KINDS), "active": True,
-}
 
 
 class ExternalStoreError(StoreError):
@@ -41,8 +37,13 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def content_hash(envelope: dict[str, Any]) -> str:
+    raw = json.dumps(envelope, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 class ExternalStore:
-    """데이터 디렉터리 1개의 외부 서비스 저장소."""
+    """데이터 디렉터리 1개의 외부 서비스·수신 정보 저장소."""
 
     def __init__(self, data_dir: str | Path | None = None, *, db_path: str | Path | None = None):
         self.data_dir = paths.data_dir(data_dir)
@@ -93,29 +94,6 @@ class ExternalStore:
             conn.close()
         return self.get_service(service_id), token  # type: ignore[return-value]
 
-    def register_service(self, name: str) -> str:
-        """이름으로 등록하고 새 토큰 원문을 돌려준다. 이미 있으면 토큰을 바꾸고 다시 활성화한다."""
-        token = secrets.token_urlsafe(32)
-        now = _now()
-        conn = self._connect()
-        try:
-            with transaction(conn):
-                conn.execute(
-                    "INSERT INTO external_services (service_id, name, scopes_json,"
-                    " allowed_kinds_json, active, token_hash, token_issued_at, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)"
-                    " ON CONFLICT(name) DO UPDATE SET scopes_json = excluded.scopes_json, active = 1,"
-                    " token_hash = excluded.token_hash, token_issued_at = excluded.token_issued_at,"
-                    " updated_at = excluded.updated_at",
-                    ("svc_" + secrets.token_hex(6), name, json.dumps(SCOPES), json.dumps(KINDS),
-                     token_hash(token), now, now, now),
-                )
-        except sqlite3.Error as exc:
-            raise ExternalStoreError(f"서비스 등록 실패: {exc}") from exc
-        finally:
-            conn.close()
-        return token
-
     def list_services(self) -> list[dict[str, Any]]:
         if not self.db_path.exists():
             return []
@@ -144,17 +122,12 @@ class ExternalStore:
         """Bearer 토큰 원문으로 서비스를 찾는다. 비활성·폐기 토큰은 None."""
         if not token or not self.db_path.exists():
             return None
-        # 인증은 요청마다 하므로 스키마를 쓰지 않는 연결로 읽는다. 배치가 쓰는 중에도 기다리지 않는다.
-        conn = connect_existing(self.db_path)
+        conn = self._connect()
         try:
             row = conn.execute(
                 "SELECT * FROM external_services WHERE token_hash = ? AND active = 1",
                 (token_hash(token),),
             ).fetchone()
-        except sqlite3.OperationalError as exc:
-            if "no such table" in str(exc):  # 등록한 서비스가 아직 없는 DB
-                return None
-            raise
         finally:
             conn.close()
         return self._service(row) if row else None
@@ -223,3 +196,97 @@ class ExternalStore:
         finally:
             conn.close()
         return True
+
+    # -- 추가 정보 -------------------------------------------------------
+    @staticmethod
+    def _information(row: sqlite3.Row, service_name: str | None = None) -> dict[str, Any]:
+        return {
+            "service_id": row["service_id"],
+            "service_name": service_name,
+            "external_id": row["external_id"],
+            "version": row["version"],
+            "schema_version": 1,
+            "ticker": row["ticker"],
+            "kind": row["kind"],
+            "as_of": row["as_of"],
+            "expires_at": row["expires_at"],
+            "payload": json.loads(row["payload_json"]),
+            "received_at": row["received_at"],
+        }
+
+    def put_information(self, service_id: str, envelope: dict[str, Any]) -> dict[str, Any]:
+        """단건 저장. 같은 내용이면 duplicate, 다르면 새 버전(updated)."""
+        digest = content_hash(envelope)
+        conn = self._connect()
+        try:
+            with transaction(conn):
+                latest = conn.execute(
+                    "SELECT * FROM external_information WHERE service_id = ? AND external_id = ?"
+                    " ORDER BY version DESC LIMIT 1",
+                    (service_id, envelope["external_id"]),
+                ).fetchone()
+                if latest is not None and latest["content_hash"] == digest:
+                    return {"status": "duplicate", "item": self._information(latest)}
+                version = (latest["version"] + 1) if latest is not None else 1
+                received_at = _now()
+                conn.execute(
+                    "INSERT INTO external_information (service_id, external_id, version, ticker,"
+                    " kind, as_of, expires_at, payload_json, content_hash, received_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (service_id, envelope["external_id"], version, envelope.get("ticker"),
+                     envelope["kind"], envelope["as_of"], envelope.get("expires_at"),
+                     json.dumps(envelope["payload"], ensure_ascii=False), digest, received_at),
+                )
+                row = conn.execute(
+                    "SELECT * FROM external_information WHERE service_id = ? AND external_id = ?"
+                    " AND version = ?",
+                    (service_id, envelope["external_id"], version),
+                ).fetchone()
+                return {
+                    "status": "updated" if latest is not None else "stored",
+                    "item": self._information(row),
+                }
+        except sqlite3.Error as exc:
+            raise ExternalStoreError(f"추가 정보 저장 실패: {exc}") from exc
+        finally:
+            conn.close()
+
+    def list_information(
+        self, *, service_id: str | None = None, ticker: str | None = None,
+        kind: str | None = None, latest_only: bool = True, limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        """수신 정보 조회. latest_only 면 (서비스, external_id)별 최신 버전만."""
+        if not self.db_path.exists():
+            return []
+        where, values = [], []
+        if service_id:
+            where.append("i.service_id = ?")
+            values.append(service_id)
+        if ticker:
+            where.append("i.ticker = ?")
+            values.append(ticker.upper())
+        if kind:
+            where.append("i.kind = ?")
+            values.append(kind)
+        if latest_only:
+            where.append(
+                "i.version = (SELECT MAX(version) FROM external_information"
+                " WHERE service_id = i.service_id AND external_id = i.external_id)"
+            )
+        sql = (
+            "SELECT i.*, s.name AS service_name, s.active AS service_active"
+            " FROM external_information i JOIN external_services s"
+            " ON s.service_id = i.service_id"
+            + (f" WHERE {' AND '.join(where)}" if where else "")
+            + " ORDER BY i.as_of DESC, i.received_at DESC, i.id DESC LIMIT ?"
+        )
+        conn = self._connect()
+        try:
+            rows = conn.execute(sql, [*values, limit]).fetchall()
+        finally:
+            conn.close()
+        return [
+            {**self._information(row, row["service_name"]),
+             "service_active": bool(row["service_active"])}
+            for row in rows
+        ]

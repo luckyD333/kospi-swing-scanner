@@ -1,7 +1,6 @@
 """종류별 공급처 설정 해석.
 
 우선순위: 명시적 주입 → ``DATA_SOURCE_<KIND>`` → ``DATA_SOURCE`` → 기본 naver.
-``DATA_SOURCE`` 는 봉과 현재가(``GLOBAL_SOURCE_KINDS``)에만 적용한다.
 """
 from __future__ import annotations
 
@@ -9,9 +8,6 @@ import os
 from collections.abc import Mapping
 
 from .types import DATA_KINDS, DEFAULT_SOURCE
-
-# DATA_SOURCE 하나로 함께 바뀌는 종류. 나머지는 DATA_SOURCE 를 무시한다.
-GLOBAL_SOURCE_KINDS = ("daily", "minute", "quote")
 
 
 def env_var_for(kind: str) -> str:
@@ -34,6 +30,4 @@ def resolve_source_name(
         per_kind = env.get(env_var_for(kind))
         if per_kind:
             return per_kind.strip().lower()
-        if kind not in GLOBAL_SOURCE_KINDS:
-            return DEFAULT_SOURCE
     return (env.get("DATA_SOURCE") or DEFAULT_SOURCE).strip().lower()

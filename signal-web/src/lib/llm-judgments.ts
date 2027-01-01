@@ -1,12 +1,12 @@
-import type { LlmAction, LlmJudgment, LlmStatus, LlmSummaries, LlmSummary, PriceSource } from '@/types/llm-judgment';
+import type { LlmAction, LlmJudgment, LlmStatus, LlmSummaries, LlmSummary } from '@/types/llm-judgment';
 import { formatStrategyLabel } from './strategy';
 
-export const llmNotice = '신뢰도는 AI 모델이 추정한 값이며 실제 승률이나 수익을 보장하지 않습니다. 주문과 모의 계좌에는 반영하지 않습니다.';
+export const llmNotice = 'AI 매매 신뢰도는 모델이 추정한 값이며 실제 승률이나 수익을 보장하지 않습니다. 주문과 모의 계좌에는 반영하지 않습니다.';
 
 export const llmStatuses: Record<LlmStatus, { label: string; tone: string }> = {
-  pending: { label: '판정 대기 중', tone: 'var(--muted)' },
+  pending: { label: 'AI 판정 대기 중', tone: 'var(--muted)' },
   excluded: { label: '매매 제외', tone: 'var(--quality-bad)' },
-  skip: { label: '진입 보류', tone: 'var(--quality-warn)' },
+  skip: { label: '계획 없음', tone: 'var(--quality-warn)' },
   invalid: { label: '안전 기준 미충족', tone: 'var(--quality-bad)' },
   valid: { label: '통과', tone: 'var(--quality-good)' },
   expired: { label: '판정 만료 · 재판정 대기', tone: 'var(--muted)' },
@@ -20,10 +20,6 @@ export const isPassed = (summary?: LlmSummary) => summary?.status === 'valid';
 
 export const formatConfidence = (value: number | null | undefined) =>
   value == null ? '—' : `${Number(value.toFixed(1))}%`;
-
-// 최종 값이 아닌 가격에만 붙이는 출처 표시.
-export const priceSourceLabel = (source: PriceSource | null | undefined) =>
-  source && { final: null, recommendation: 'AI 추천 계산', strategy: '전략 계산', screener: '스크리너 계산' }[source];
 
 export const actionLabels: Record<LlmAction, string> = {
   enter_now: '즉시 진입', limit_pullback: '눌림 대기', skip: '진입 제외',

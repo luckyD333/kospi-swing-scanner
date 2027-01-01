@@ -1,6 +1,7 @@
 """후보 단계·AI 통과 필터·신뢰도 정렬 (이슈 5)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -8,8 +9,6 @@ import pytest
 from app.main import app
 from app.services.candidates import build_candidates, filter_candidates
 from httpx import ASGITransport, AsyncClient
-
-from tests.conftest import store_write
 
 
 def _stock(code: str, name: str, score: float, **overrides: Any) -> dict[str, Any]:
@@ -68,7 +67,7 @@ def test_ai_pass_and_confidence_sort() -> None:
 @pytest.fixture()
 def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    store_write(tmp_path, "signals", {
+    (tmp_path / "signals.json").write_text(json.dumps({
         "generated_at": "2026-12-31T15:30:00+09:00",
         "signals": [{
             "ticker": "000005", "name": "마",
@@ -77,8 +76,9 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             "ranking": {"rank": 1, "signal_strength": 90},
             "signal_status": "VALID", "trade_plan": {},
         }],
-    })
-    store_write(tmp_path, "judge_screen", {**SCREEN, "universe": {"count": 5}, "failed": []})
+    }, ensure_ascii=False))
+    (tmp_path / "judge_screen.json").write_text(json.dumps(
+        {**SCREEN, "universe": {"count": 5}, "failed": []}, ensure_ascii=False))
     return tmp_path
 
 

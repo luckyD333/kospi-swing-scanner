@@ -30,7 +30,7 @@ const DIRECTIONS = {
   flat: { glyph: '─', color: 'var(--flat)' },
 };
 
-// 홈이 쓰는 카드 외형. 본문만 children으로 받는다.
+// 홈과 후보가 함께 쓰는 카드 외형. 본문만 children으로 받는다.
 export default function CardShell({
   name, ticker, productLabel, priceDisplay, changeDisplay, direction, badges, dimmed, index, children,
 }: Props) {
@@ -84,9 +84,9 @@ export interface Metric {
   sub?: ReactNode;
 }
 
-export function MetricRow({ items, compact }: { items: Metric[]; compact?: boolean }) {
+export function MetricRow({ items }: { items: Metric[] }) {
   return (
-    <div className={styles.metrics} data-compact={compact || undefined}>
+    <div className={styles.metrics}>
       {items.map(({ label, value, tone, sub }) => (
         <div key={label}>
           <div className={styles.label}>{label}</div>

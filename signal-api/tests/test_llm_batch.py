@@ -17,7 +17,7 @@ from .llm_helpers import CODE, FILTER, NOW, PRICE, PRICE_SKIP, TOKEN, get, judgm
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
     set_now(monkeypatch, NOW)
     return tmp_path
 
@@ -61,7 +61,7 @@ async def test_server_rules_are_applied_to_each_item() -> None:
         (True, []), (False, ["stop_cap_exceeded"]), (False, ["rr_insufficient"]),
         (False, ["filter_win_prob_low"]), (False, ["price_win_prob_low"]),
     ]
-    assert [r["prices"]["stop"] for r in body["results"][1:]] == [9000, 9600, 9600, 9600]
+    assert all(r["prices"] is None for r in body["results"][1:])
 
 
 async def test_exclusion_and_skip_are_stored(root: Path) -> None:
@@ -148,7 +148,7 @@ async def test_envelope_and_auth(root: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert (await post_batch(*[judgment()] * 101)).status_code == 422
     for token in (None, "wrong"):
         assert (await post_batch(judgment(), token=token)).status_code == 401
-    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
+    monkeypatch.delenv("MUSE_INGEST_TOKEN")
     assert (await post_batch(judgment())).status_code == 503
     assert _stored(root) == []
 

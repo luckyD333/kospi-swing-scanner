@@ -88,7 +88,7 @@ it('중복 선정 종목은 출처별 이유를 각각 표시하고 응답에 �
   expect(sources).toEqual(['전략 신호', 'AI 추천', '스크리너']);
   expect(host.querySelector('#source-strategy')!.textContent).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
   expect(host.querySelector('#source-ai')!.textContent).toMatch(/3위.*거래량을 동반한 돌파/);
-  expect(host.querySelector('#source-screen')!.textContent).toMatch(/75.*점수 60점 이상/);
+  expect(host.querySelector('#source-screen')!.textContent).toMatch(/75.*점수 70점 이상/);
   expect(text).not.toMatch(/1,111|1,050|1,250|2,222|2,100|2,500|9,700|10,600|매매 파라미터/);
 });
 
@@ -101,13 +101,13 @@ it('전략 상세에도 선정 점수 미만의 스크리너 분석을 표시한
   expect(report.querySelectorAll('[aria-label="판정단"] article')).toHaveLength(12);
   expect(report.textContent).not.toContain('회의 내용');
   expect(sources).toEqual(['전략 신호', '스크리너']);
-  expect(text).toContain('점수 60점 미만');
+  expect(text).toContain('점수 70점 미만');
   expect(text).toContain('규칙 판정 24명');
 });
 
 it.each([
   ['AI 추천', { ai: true }, '거래량을 동반한 돌파'],
-  ['스크리너', { score: 91 }, '점수 60점 이상'],
+  ['스크리너', { score: 91 }, '점수 70점 이상'],
 ] as const)('신호가 없어도 %s 데이터가 있으면 상세를 표시한다', async (label, options, reason) => {
   const { host, sources, text } = await render(options);
   expect(sources).toEqual([label]);
@@ -116,10 +116,10 @@ it.each([
   expect(text).not.toMatch(/매매 파라미터|잠재력 점수|주가 참고 지표/);
 });
 
-it('후보는 점수가 60점 미만이어도 단계와 남은 조건을 표시한다', async () => {
-  const { sources, text } = await render({ ai: true, score: 52, candidate: true });
+it('후보는 점수가 70점 미만이어도 단계와 남은 조건을 표시한다', async () => {
+  const { sources, text } = await render({ ai: true, score: 62, candidate: true });
   expect(sources).toEqual(['AI 추천', '스크리너']);
-  expect(text).toMatch(/60점 미만.*후보 단계 · 신호 임박 · 저점 급락 반전 · 남은 조건: 거래량 1.5배↑/);
+  expect(text).toMatch(/70점 미만.*후보 단계 · 신호 임박 · 저점 급락 반전 · 남은 조건: 거래량 1.5배↑/);
 });
 
 it('만료되거나 스캔이 지연된 전략 신호는 단독이어도 안내로 대신한다', async () => {

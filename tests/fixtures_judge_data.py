@@ -81,8 +81,6 @@ class FakeNaver:
     calls 에는 실제로 요청했을 URL 이 남는다.
     """
 
-    daily_cache_usable = True
-
     def __init__(self, stocks: list[dict[str, Any]], **overrides: Any) -> None:
         """overrides: "코드/항목" 또는 "항목" → 응답. stocks 는 모두 KOSPI 1페이지에 둔다."""
         self.stocks = stocks

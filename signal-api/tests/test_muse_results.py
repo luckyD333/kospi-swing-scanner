@@ -13,10 +13,8 @@ from app.main import app
 from app.models.muse import MuseResultsPayload
 from httpx import ASGITransport, AsyncClient
 
-from tests.conftest import store_delete, store_write
-
 TOKEN = "test-token"
-HEADERS = {"X-Sig-Bora-Token": TOKEN}
+HEADERS = {"X-Muse-Token": TOKEN}
 JSON_HEADERS = {**HEADERS, "Content-Type": "application/json"}
 URL = "/api/muse-results"
 
@@ -29,14 +27,9 @@ _VOTE_COUNTS = {"expert1_votes", "expert2_votes", "judges24"}
 
 
 def _published(pick: dict[str, Any]) -> dict[str, Any]:
-    """투표 수와 추천의 원래 가격은 저장만 하고 공개하지 않는다."""
+    """계획 가격과 투표 수는 저장만 하고 공개하지 않는다."""
     kept = {key: value for key, value in pick.items() if key not in _VOTE_COUNTS}
     return {**kept, "votes_detail": None, "group_conclusions": None, "entry": None, "stop": None, "target": None}
-
-
-def _published_final(pick: dict[str, Any]) -> dict[str, Any]:
-    """받은 가격이 유효한 최종 값이면 그 최종 가격을 공개한다."""
-    return {**_published(pick), **{name: pick[name] for name in ("entry", "stop", "target")}}
 
 
 def _pick(rank: int = 1, **overrides: Any) -> dict[str, Any]:
@@ -86,12 +79,13 @@ def results_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     data_dir = tmp_path / "data"
     monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(data_dir))
-    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
-    screen = store_write(tmp_path, "judge_screen", {
+    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    screen = tmp_path / "judge_screen.json"
+    screen.write_text(json.dumps({
         "generated_at": "2026-12-28T15:30:00+09:00",
         "stocks": [{"code": f"{i:06d}"} for i in range(1, 11)],
         "failed": [{"code": "0126Z0"}],
-    })
+    }))
     monkeypatch.setattr("app.api.muse_results._screen_path", lambda: screen)
     return data_dir / "muse_results.json"
 
@@ -99,12 +93,12 @@ def results_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.mark.parametrize("value", [None, "", "  "])
 async def test_post_returns_503_when_token_not_configured(monkeypatch, results_path, value):
     if value is None:
-        monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
+        monkeypatch.delenv("MUSE_INGEST_TOKEN")
     else:
-        monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", value)
+        monkeypatch.setenv("MUSE_INGEST_TOKEN", value)
 
     async with _client() as client:
-        response = await client.post(URL, json=_payload(), headers={"X-Sig-Bora-Token": ""})
+        response = await client.post(URL, json=_payload(), headers={"X-Muse-Token": ""})
 
     assert response.status_code == 503
     assert response.json() == {"error": "muse_ingest_not_configured"}
@@ -113,7 +107,7 @@ async def test_post_returns_503_when_token_not_configured(monkeypatch, results_p
 
 @pytest.mark.parametrize(
     "headers",
-    [{}, {"X-Sig-Bora-Token": "wrong"}, {"X-Sig-Bora-Token": "토큰".encode()}],
+    [{}, {"X-Muse-Token": "wrong"}, {"X-Muse-Token": "토큰".encode()}],
 )
 async def test_post_rejects_missing_or_wrong_token(results_path, headers):
     async with _client() as client:
@@ -215,7 +209,7 @@ async def test_post_accepts_values_at_limits():
         response = await client.get(URL)
 
     assert stored.status_code == 201
-    assert response.json()["latest"]["picks"] == [_published_final(item) for item in payload["picks"]]
+    assert response.json()["latest"]["picks"] == [_published(item) for item in payload["picks"]]
 
 
 async def test_post_limits_body_size(results_path):
@@ -283,7 +277,7 @@ async def test_post_then_get_round_trip(results_path):
     # 기존 집계 전용 요청에는 새 필드의 기본값이 적용된다.
     assert all("votes_detail" not in pick for pick in second["picks"])
     assert body["latest"] == {
-        **second, "picks": [_published_final(pick) for pick in second["picks"]], "received_at": receipt["received_at"],
+        **second, "picks": [_published(pick) for pick in second["picks"]], "received_at": receipt["received_at"],
     }
     saved = json.loads(results_path.read_text(encoding="utf-8"))["history"][0]["picks"][0]
     assert {key: saved[key] for key in _VOTE_COUNTS} == {key: second["picks"][0][key] for key in _VOTE_COUNTS}
@@ -667,9 +661,9 @@ async def test_close_retry():
 async def test_snapshot_dates(tmp_path, edition, snapshot, status):
     path = tmp_path / "judge_screen.json"
     if snapshot:
-        store_write(tmp_path, "judge_screen", {**json.loads(path.read_text()), "generated_at": snapshot})
+        path.write_text(json.dumps({**json.loads(path.read_text()), "generated_at": snapshot}))
     else:
-        store_delete(tmp_path, "judge_screen")
+        path.unlink()
     payload = _payload(edition=edition, generated_at="2026-12-28T15:45:00+09:00")
     async with _client() as client:
         assert (await client.post(URL, json=payload, headers=HEADERS)).status_code == status
@@ -677,7 +671,7 @@ async def test_snapshot_dates(tmp_path, edition, snapshot, status):
 
 async def test_close_blocks_etf_with_previous_snapshot(tmp_path, results_path):
     path = tmp_path / "judge_screen.json"
-    store_write(tmp_path, "judge_screen", {**json.loads(path.read_text()), "generated_at": "2026-12-24T16:30:00+09:00"})
+    path.write_text(json.dumps({**json.loads(path.read_text()), "generated_at": "2026-12-24T16:30:00+09:00"}))
     payload = _payload(edition="close", picks=[_pick(code="069500")])
     async with _client() as client:
         response = await client.post(URL, json=payload, headers=HEADERS)

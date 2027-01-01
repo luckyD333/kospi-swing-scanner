@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -16,7 +15,6 @@ from core.judge_data.collect import RawCache
 from core.judge_data.convert import KST
 from core.llm_delta import HASH_BARS, change_reasons, comparable_state, input_hash, price_moved
 from core.llm_state import ForbiddenFieldError, build_state, ensure_raw_state, find_forbidden_fields, latest_quotes
-from core.store import Store
 from scripts import build_judge
 from tests.fixtures_judge_data import FakeNaver, ranking_row
 
@@ -41,9 +39,6 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _write(path: Path, payload: Any) -> None:
-    if path.name in ("market_snapshot.json", "judge_screen.json"):
-        Store(path.parent).write(path.stem, payload)
-        return
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
@@ -200,8 +195,6 @@ def test_empty_store_reports_everything_and_writes_nothing(tmp_path: Path) -> No
 def test_damaged_files_become_missing(store: Path, body: str) -> None:
     for name in ("market_snapshot.json", "judge_screen.json", f"judge_cache/{CODE}.json", "judge_cache/KOSPI.json"):
         (store / "data" / name).write_text(body, encoding="utf-8")
-    with sqlite3.connect(Store(store / "data").db_path) as conn:
-        conn.execute("UPDATE documents SET payload_json = ?", (body,))
     (store / f".cache/1D/{CODE}.parquet").write_bytes(b"broken")
     state = _build(store)
     assert state["stock"] == {"code": CODE}
@@ -651,23 +644,8 @@ def test_replaced_files_are_read_again(store: Path) -> None:
     assert (state["stock"]["quote"]["price"], state["market"]["breadth"]["up_ratio"]) == (10500, 0.7)
     for name in ("judge_screen", "market_snapshot"):
         (store / f"data/{name}.json").unlink()
-    assert _build(store) == state
-    Store(store / "data").db_path.unlink()
     state = _build(store)
     assert "quote" not in state["stock"] and "breadth" not in state["market"]
-
-
-def test_다른_호환_파일이_남아도_DB_값만_읽는다(store: Path) -> None:
-    """원시 상태는 DB 만 읽는다. 배치가 아닌 곳에서 바뀐 호환 파일을 다시 읽으면 안 된다."""
-    screen, snapshot = _screen(), _snapshot()
-    screen["stocks"][0]["price"] = 10500
-    snapshot["market_breadth"]["1d"]["up_ratio"] = 0.7
-    for name, payload in (("judge_screen", screen), ("market_snapshot", snapshot)):
-        (store / f"data/{name}.json").write_text(
-            json.dumps(payload, ensure_ascii=False), encoding="utf-8",
-        )
-    state = _build(store)
-    assert (state["stock"]["quote"]["price"], state["market"]["breadth"]["up_ratio"]) == (10000, 0.6)
 
 
 def test_input_hash_ignores_time_market_and_quotes(store: Path) -> None:

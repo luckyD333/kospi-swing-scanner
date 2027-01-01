@@ -4,7 +4,7 @@ core/data_fetch.py — 일봉/분봉 데이터 fetch + 메모리/디스크 캐�
 설계 결정:
   - 데이터 소스: core.collector 가 종류별로 고른다 (기본 네이버).
     universe/etf/financials/daily/minute/index_daily 를 각각
-    DATA_SOURCE_<KIND> 로 교체할 수 있다. DATA_SOURCE 는 daily/minute 만 바꾼다.
+    DATA_SOURCE_<KIND> 로 교체할 수 있다.
   - 메모리 캐시: per-run dict (in-process). 같은 (ticker, tf, start, end) 키 재요청 시 fetch 생략.
   - 디스크 캐시 (opt-in via `disk=`): `.cache/ohlcv/{tf}/{ticker}.parquet` 영속화.
     warm 캐시면 last_cached+1 ~ end 만 incremental gap fetch.

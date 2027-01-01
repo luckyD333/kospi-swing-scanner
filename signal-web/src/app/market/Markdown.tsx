@@ -2,35 +2,46 @@ import { closingFence } from './fence';
 import { createElement, type ReactNode } from 'react';
 import styles from './market.module.css';
 
-export function coloredText(text: string) {
+type Highlight = { label: string; tone: string };
+
+export function coloredText(text: string, highlight?: Highlight) {
   const nodes: ReactNode[] = [];
   const changes = /(?<![\d.+−%-])[+−▲▼-](?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%(?![\d%])/g;
   let offset = 0;
+  const dateIndex = highlight ? text.indexOf(highlight.label) : -1;
+  function plain(end: number) {
+    if (highlight && dateIndex >= offset && dateIndex < end) {
+      nodes.push(text.slice(offset, dateIndex),
+        <span key="date" className={styles[highlight.tone]}>{highlight.label}</span>);
+      offset = dateIndex + highlight.label.length;
+    }
+    nodes.push(text.slice(offset, end));
+  }
   for (const { 0: value, index } of text.matchAll(changes)) {
-    nodes.push(text.slice(offset, index),
-      <span key={index} className={/^[+▲]/.test(value) ? styles.up : styles.down}>{value}</span>);
+    plain(index);
+    nodes.push(<span key={index} className={/^[+▲]/.test(value) ? styles.up : styles.down}>{value}</span>);
     offset = index + value.length;
   }
-  nodes.push(text.slice(offset));
+  plain(text.length);
   return nodes;
 }
 
-function inline(text: string) {
+function inline(text: string, highlight?: Highlight) {
   const nodes: ReactNode[] = [];
   const tokens = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
   let offset = 0;
   for (const match of text.matchAll(tokens)) {
     const [raw, code, bold, label, url] = match;
     const key = match.index;
-    nodes.push(coloredText(text.slice(offset, key)));
+    nodes.push(coloredText(text.slice(offset, key), highlight));
     if (code) nodes.push(<code key={key}>{code}</code>);
-    else if (bold) nodes.push(<strong key={key}>{coloredText(bold)}</strong>);
+    else if (bold) nodes.push(<strong key={key}>{coloredText(bold, highlight)}</strong>);
     else if (/^https?:\/\//i.test(url) && URL.canParse(url)) {
-      nodes.push(<a key={key} href={url} rel="noopener noreferrer" target="_blank">{coloredText(label)}</a>);
-    } else nodes.push(coloredText(label));
+      nodes.push(<a key={key} href={url} rel="noopener noreferrer" target="_blank">{coloredText(label, highlight)}</a>);
+    } else nodes.push(coloredText(label, highlight));
     offset = key + raw.length;
   }
-  nodes.push(coloredText(text.slice(offset)));
+  nodes.push(coloredText(text.slice(offset), highlight));
   return nodes;
 }
 
@@ -41,7 +52,7 @@ function cells(line: string) {
   return line.replace(/^\||\|$/g, '').split('|', MAX_TABLE_COLUMNS).map(cell => cell.trim());
 }
 
-export default function Markdown({ source }: { source: string }) {
+export default function Markdown({ source, highlight }: { source: string; highlight?: Highlight }) {
   const raw = source.split(/\r?\n/);
   const lines = raw.map(line => line.trim());
   const blocks: ReactNode[] = [];
@@ -91,7 +102,7 @@ export default function Markdown({ source }: { source: string }) {
           </table>
         </div>
       );
-    } else blocks.push(<p key={key}>{inline(line)}</p>);
+    } else blocks.push(<p key={key}>{inline(line, highlight)}</p>);
   }
   return <>{blocks}</>;
 }

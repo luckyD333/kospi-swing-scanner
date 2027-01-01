@@ -14,7 +14,7 @@ SOURCES = ("전략 신호", "AI 추천", "스크리너")
 SOURCE_KEYS = {"strategy": "전략 신호", "ai": "AI 추천", "screen": "스크리너",
                **{name: name for name in SOURCES}}
 SORT_KEYS = ("composite", "ai", "signal", "decision", "opportunity", "price")
-SCREEN_MIN_SCORE = 60
+SCREEN_MIN_SCORE = 70
 
 
 def _num(value: Any) -> float | None:

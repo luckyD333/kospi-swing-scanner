@@ -1,6 +1,8 @@
 import { isTradingDay } from './trading-days';
 import { CORE_NAMES, expandTerms } from './labels';
-import type { Algorithm } from '@/types/judge-screen';
+import { summaryFor } from './llm-judgments';
+import type { Algorithm, ScreenStock } from '@/types/judge-screen';
+import type { LlmSummaries } from '@/types/llm-judgment';
 
 export const presets = {
   score: '점수 60점 이상',
@@ -96,11 +98,10 @@ export interface Selection {
   preset?: keyof typeof presets;
 }
 
-// 조건 목록을 받기 전에는 algorithms 없이 읽는다. 모르는 ID 는 서버도 버린다.
-export function parseSelection(query: string, algorithms?: Algorithm[]): Selection {
+export function parseSelection(query: string, algorithms: Algorithm[]): Selection {
   const params = new URLSearchParams(query);
-  const ids = [...new Set(params.get('a')?.split(',').filter(id =>
-    algorithms ? algorithms.some(a => a.id === id) : id))];
+  const valid = new Set(algorithms.map(a => a.id));
+  const ids = [...new Set(params.get('a')?.split(',').filter(id => valid.has(id)))];
   const preset = params.get('preset');
   return {
     ids,
@@ -117,19 +118,6 @@ export function serializeSelection({ ids, mode, preset }: Selection) {
   return params.toString().replaceAll('%2C', ',');
 }
 
-export type SortKey = 'score' | 'price' | 'pct_change' | 'ai';
-export interface Sort { key: SortKey; desc: boolean }
-export const defaultSort: Sort = { key: 'score', desc: true };
-
-// 목록 조회에 붙이는 쿼리. 서버의 기본값은 생략하므로 아무것도 고르지 않으면 빈 문자열이다.
-export function listQuery(selection: Selection, sort: Sort = defaultSort, passedOnly = false) {
-  const params = new URLSearchParams(serializeSelection(selection));
-  if (sort.key !== defaultSort.key) params.set('sort', sort.key);
-  if (!sort.desc) params.set('direction', 'asc');
-  if (passedOnly) params.set('ai_pass', 'true');
-  return params.toString();
-}
-
 // KST 17:10부터 당일 16:10 배치를 요구하고 그 전에는 직전 거래일을 본다.
 export function isBatchStale(generated: number, now: number) {
   const kstOffset = 9 * 3600000;
@@ -141,6 +129,33 @@ export function isBatchStale(generated: number, now: number) {
   }
   const scheduled = deadline.getTime() - kstOffset - 3600000;
   return !Number.isFinite(generated) || generated < scheduled;
+}
+
+export function evaluate(stock: ScreenStock, { ids, mode, preset }: Selection) {
+  if (preset === 'score' && (stock.score ?? 0) < 60) return false;
+  if (preset === 'masters' || preset === 'votes24') {
+    const votes = stock[preset];
+    if (!votes || !('buy_dominant' in votes ? votes.buy_dominant : votes.buy > votes.sell)) return false;
+  }
+  const hit = (id: string) => stock.matched.includes(id);
+  if (!ids.length || (mode === 'and' ? ids.every(hit) : ids.some(hit))) return true;
+  const possible = (id: string) => hit(id) || stock.unknown.includes(id);
+  return (mode === 'and' ? ids.every(possible) : ids.some(possible)) ? null : false;
+}
+
+export function matches(stock: ScreenStock, selection: Selection) {
+  return evaluate(stock, selection) === true;
+}
+
+export type SortKey = 'score' | 'price' | 'pct_change' | 'ai';
+
+export function compareStocks(key: SortKey, descending: boolean, llm?: LlmSummaries | null) {
+  const value = (s: ScreenStock) => key === 'ai' ? summaryFor(llm, s.code)?.confidence : s[key];
+  return (a: ScreenStock, b: ScreenStock) => {
+    const x = value(a), y = value(b);
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    return descending ? y - x : x - y;
+  };
 }
 
 // 판정 엔진의 문장은 원본과 글자까지 같게 유지하므로 조사, 띄어쓰기, 날짜, 지표 약어는 화면에서만 다듬는다.

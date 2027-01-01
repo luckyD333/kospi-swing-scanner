@@ -2,13 +2,12 @@
 
 스크리너(`core/judge`)가 만든 매매 계획이 실제로 맞았는지 확인하기 위한 기록이다. 가상 결과이며 주문을 내지 않는다.
 
-기본 모드에서 아래 이름은 SQLite 문서 종류다. 표에 나오는 JSON 경로는 호환 파일이다. [저장 방식](architecture.md)과 [마감 복구](deploy.md#v5-recovery)를 참고한다.
-
-```text
+```
 deploy/close.sh (평일 16:10)
-  build_judge.py --save-history → judge_screen (최신 판정) + judge_history (날짜별 마감본)
-  collect.py → cli.py → 당일 판정 검증 → paper_trade.py
-  plan_ledger.py → plan_ledger → GET /api/plan-performance → /performance
+  build_judge.py --save-history ─→ data/judge_screen.json          (화면용, 매번 덮어씀)
+                                └→ data/judge_history/YYYY-MM-DD.json (마감본, 날짜별 보존)
+  collect.py → cli.py → paper_trade.py
+  plan_ledger.py ─→ data/plan_ledger.json ─→ GET /api/plan-performance ─→ /performance
 ```
 
 ## 1. 마감본 보존 정책

@@ -46,7 +46,7 @@ export default function StockReport({ stock: s, labels, judgment }: {
       </p>}
       {s.plan?.trade_allowed && <p>매매 허용</p>}
       {judgment && <section aria-label="LLM 판정">
-        <p><strong>LLM 판정 · {decisionLabels[judgment.decision]}</strong>{judgment.reason && ` — ${judgment.reason}`}</p>
+        <p><strong>LLM 판정 · {decisionLabels[judgment.decision]}</strong> — {judgment.reason}</p>
         <p className={styles.meta}>
           shadow 기록으로 주문과 매매 허용 여부에 반영하지 않습니다 · {s.base_date} 마감 계획 기준 ·{' '}
           {formatKST(judgment.judged_at)} · {judgment.model} · {judgment.prompt_version}

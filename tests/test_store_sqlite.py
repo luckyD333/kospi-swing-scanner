@@ -217,16 +217,3 @@ def test_버전은_쓰기마다_달라짐(store: Store) -> None:
     first = store.version("signals")
     store.write("signals", {"signals": [{"ticker": "005930"}]})
     assert store.version("signals") != first
-
-
-def test_여러_문서의_버전은_하나씩_구한_버전과_같음(store: Store) -> None:
-    assert store.versions("llm_judgments", ["000010"]) == {}
-    for code in ("000010", "000020"):
-        store.write("llm_judgments", {"code": code, "history": ["한글"]}, code)
-    store.compat_path("llm_judgments", "000020").unlink()  # DB 에만 있다
-    store.compat_path("llm_judgments", "000030").write_text("{}", encoding="utf-8")  # 파일에만 있다
-
-    codes = ["000010", "000020", "000030", "000040"]
-    versions = store.versions("llm_judgments", codes)
-    assert list(versions) == codes[:3]
-    assert versions == {code: store.version("llm_judgments", code) for code in codes[:3]}

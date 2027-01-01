@@ -74,16 +74,11 @@ class FakeNaver:
         return json.dumps(rows)
 
 
-@pytest.fixture(autouse=True)
-def _run_in_tmp_path(monkeypatch, tmp_path):
-    """신호를 만들 때 읽는 보유 기간 추천 DB도 임시 폴더에 둔다."""
-    monkeypatch.chdir(tmp_path)
-
-
 @pytest.fixture
-def naver(monkeypatch):
+def naver(monkeypatch, tmp_path):
     fake = FakeNaver()
     monkeypatch.setattr("core.data_sources.naver.requests.get", fake.get)
+    monkeypatch.chdir(tmp_path)
     return fake
 
 

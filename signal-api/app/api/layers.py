@@ -2,7 +2,7 @@
 
 - web API: 브라우저(signal-web)가 토큰 없이 읽는 공개 GET. 공개 가공 규칙
   (수식 가격·보유 정보·투표 수 제거)이 적용된다.
-- 외부 API: 외부 서비스(뮤즈·피클 등)가 X-Sig-Bora-Token 인증으로 종목을
+- 외부 API: 외부 서비스(뮤즈·피클 등)가 X-Muse-Token 인증으로 종목을
   제공받고(인증 GET) 종목별 추가 정보를 저장하는(POST) 연동 API.
 
 일부 라우터는 한 파일에 web GET과 외부 POST가 함께 있다(muse-results 등).
@@ -29,8 +29,7 @@ ENDPOINT_LAYERS: dict[tuple[str, str], str] = {
     ("GET", "/api/llm-judgments/{ticker}"): "web",
     ("GET", "/api/catalog"): "web",
     ("GET", "/api/candidates"): "web",
-    ("GET", "/api/stocks"): "web",
-    ("GET", "/api/stocks/{code}"): "web",
+    ("GET", "/api/information"): "web",
     # external: 외부 서비스 제공(인증 GET)
     ("GET", "/api/llm-state/{ticker}"): "external",
     ("GET", "/api/llm-judgments/targets"): "external",
@@ -41,18 +40,17 @@ ENDPOINT_LAYERS: dict[tuple[str, str], str] = {
     ("GET", "/api/external/stocks/{ticker}"): "external",
     ("GET", "/api/external/stocks/{ticker}/candles"): "external",
     ("GET", "/api/external/stocks/{ticker}/inputs"): "external",
-    ("GET", "/api/bars"): "external",
-    ("GET", "/api/stocks/{code}/news"): "external",
+    ("GET", "/api/external/information"): "external",
     # external: 외부 서비스 수신(인증 POST)
     ("POST", "/api/external/services"): "external",
     ("POST", "/api/external/services/{service_id}/token"): "external",
     ("PATCH", "/api/external/services/{service_id}"): "external",
     ("DELETE", "/api/external/services/{service_id}/token"): "external",
+    ("POST", "/api/external/information"): "external",
+    ("POST", "/api/external/information/batch"): "external",
     ("POST", "/api/muse-results"): "external",
     ("POST", "/api/muse-market"): "external",
     ("POST", "/api/plan-judgments"): "external",
     ("POST", "/api/llm-judgments"): "external",
     ("POST", "/api/llm-judgments/batch"): "external",
-    ("PATCH", "/api/stocks/{code}"): "external",
-    ("POST", "/api/stocks/{code}/news"): "external",
 }

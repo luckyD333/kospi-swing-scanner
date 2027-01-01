@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from core.store import Store, StoreError, StoreNotFoundError
+from core.store import Store, StoreNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -88,12 +88,8 @@ def load_recommendations(path: str | Path) -> dict:
     """
     p = Path(path)
     try:
-        data = Store(p.parent, batch=True).read("holding_recommendations", compat_path=p)
+        data = Store(p.parent).read("holding_recommendations", compat_path=p)
     except StoreNotFoundError:
-        return {}
-    except StoreError as exc:
-        # 없는 것이 정상인 선택 입력이라 조회 실패도 추천 없음으로 두고 마감 배치를 잇는다.
-        logger.error("holding_recommendations 조회 실패, 추천 없이 계속: %s", exc)
         return {}
     version = str(data.get("schema_version", "1.0"))
     if version.startswith("1."):

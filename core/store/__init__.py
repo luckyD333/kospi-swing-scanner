@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from . import external, files, migration, paths, ticker_info, ticker_values
+from . import external, files, migration, paths
 from .database import StoreError, connect, transaction
 from .documents import (
     KINDS,
@@ -69,8 +69,6 @@ __all__ = [
     "read_parquet_file",
     "read_text_file",
     "store_mode",
-    "ticker_info",
-    "ticker_values",
     "transaction",
     "write_bytes_atomic",
     "write_json_atomic",

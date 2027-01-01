@@ -1,19 +1,17 @@
 """외부 서비스 인증: 관리자 토큰과 서비스별 Bearer 토큰.
 
-- 관리자: ``SIGNAL_API_ADMIN_TOKEN`` (없으면 기존 ``SIG_BORA_INGEST_TOKEN``)을
-  ``X-Admin-Token``, ``X-Sig-Bora-Token``, ``Authorization: Bearer`` 로 받는다. 서비스 등록·
+- 관리자: ``SIGNAL_API_ADMIN_TOKEN`` (없으면 기존 ``MUSE_INGEST_TOKEN``)을
+  ``X-Admin-Token`` 또는 ``Authorization: Bearer`` 로 받는다. 서비스 등록·
   토큰 교체·폐기·권한 변경은 관리자만 한다.
 - 서비스: 등록 때 1회 발급한 Bearer 토큰. 해시만 저장하므로 원문은 다시
   조회할 수 없고, 교체하면 이전 토큰은 즉시 무효다.
-- 관리자 주소를 뺀 모든 인증 API: 공용 토큰(``SIG_BORA_INGEST_TOKEN``)과 서비스 토큰을
-  모두 받는다. 헤더는 ``X-Sig-Bora-Token`` 과 ``Authorization: Bearer`` 둘 다 된다.
+- 기존 전용 API의 ``X-Muse-Token`` 호환은 그대로 둔다.
 """
 from __future__ import annotations
 
 import hmac
 import os
 import sys
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +19,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from core.store.external import SHARED_SERVICE, ExternalStore
+from core.store.external import ExternalStore
 
 _NO_STORE = {"Cache-Control": "no-store"}
 
@@ -39,7 +37,7 @@ def error(status: int, code: str) -> JSONResponse:
 
 
 def _admin_token() -> str:
-    return os.getenv("SIGNAL_API_ADMIN_TOKEN") or os.getenv("SIG_BORA_INGEST_TOKEN") or ""
+    return os.getenv("SIGNAL_API_ADMIN_TOKEN") or os.getenv("MUSE_INGEST_TOKEN") or ""
 
 
 def _bearer(request: Request) -> str:
@@ -47,15 +45,11 @@ def _bearer(request: Request) -> str:
     return header[7:].strip() if header.lower().startswith("bearer ") else ""
 
 
-def _supplied(request: Request) -> str:
-    return request.headers.get("X-Sig-Bora-Token", "") or _bearer(request)
-
-
 def admin_error(request: Request) -> JSONResponse | None:
     token = _admin_token()
     if not token:
         return error(503, "admin_not_configured")
-    supplied = request.headers.get("X-Admin-Token", "") or _supplied(request)
+    supplied = request.headers.get("X-Admin-Token", "") or _bearer(request)
     # 비ASCII 헤더는 latin-1 로 복원해 bytes 로 비교한다(기존 _auth_error 와 동일).
     if not hmac.compare_digest(supplied.encode("latin-1"), token.encode("utf-8")):
         return error(401, "unauthorized")
@@ -69,50 +63,16 @@ def is_admin(request: Request) -> bool:
 def service_auth(
     request: Request, *, scope: str | None = None,
 ) -> tuple[dict[str, Any] | None, JSONResponse | None]:
-    """공용 토큰이나 서비스 토큰을 인증한다. (서비스, 오류) 중 하나만 채워진다."""
-    supplied = _supplied(request)
-    if _is_shared(supplied):
-        return dict(SHARED_SERVICE), None
-    service = external_store().service_by_token(supplied)
+    """Bearer 토큰으로 서비스를 인증한다. (서비스, 오류) 중 하나만 채워진다."""
+    token = _bearer(request)
+    if not token:
+        return None, error(401, "unauthorized")
+    service = external_store().service_by_token(token)
     if service is None:
         return None, error(401, "unauthorized")
     if scope and scope not in service["scopes"]:
         return None, error(403, "scope_forbidden")
     return service, None
-
-
-def shared_token() -> str:
-    return os.getenv("SIG_BORA_INGEST_TOKEN", "").strip()
-
-
-def _is_shared(supplied: str) -> bool:
-    shared = shared_token()
-    # 비ASCII str 은 compare_digest 가 TypeError 를 내므로 bytes 로 비교한다.
-    # Starlette 은 헤더를 latin-1 로 디코딩하므로 같은 방식으로 원래 bytes 를 복원한다.
-    return bool(shared) and hmac.compare_digest(supplied.encode("latin-1"), shared.encode("utf-8"))
-
-
-def token_error(request: Request, scope: str) -> JSONResponse | None:
-    """공용 토큰이나 scope 가 있는 서비스 토큰이면 None, 아니면 401·403 응답."""
-    return service_auth(request, scope=scope)[1]
-
-
-class TokenRejected(Exception):
-    """require_token 이 거부한 요청. main 의 예외 처리기가 response 를 그대로 돌려준다."""
-
-    def __init__(self, response: JSONResponse):
-        self.response = response
-
-
-def require_token(scope: str) -> Callable[[Request], None]:
-    """``Depends(require_token("read"))`` 로 쓰는 의존성. scope 는 read 또는 write."""
-
-    def check(request: Request) -> None:
-        rejected = token_error(request, scope)
-        if rejected is not None:
-            raise TokenRejected(rejected)
-
-    return check
 
 
 async def read_json_body(

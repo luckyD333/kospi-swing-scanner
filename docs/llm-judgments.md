@@ -4,7 +4,7 @@ LLM이 낸 필터 판정과 가격 판정의 형식, 검증 규칙, 입력 상�
 
 | 코드 | 역할 |
 |---|---|
-| `core/llm_state.py` | `build_state(code, now, timeframe="1D")`가 DB의 판정·시장 스냅샷과 저장된 자료로 원시 상태를 만든다 |
+| `core/llm_state.py` | `build_state(code, now, timeframe="1D")`가 저장된 파일로 원시 상태를 만든다 |
 | `core/llm_judgment.py` | `validate_judgment(filter_raw, price_raw, style)`가 두 응답을 검증하고 가격을 보정한다 |
 | `tests/fixtures/llm_prices.json` | 다른 구현과 함께 쓰는 경계값 사례 |
 
@@ -33,7 +33,7 @@ LLM이 낸 필터 판정과 가격 판정의 형식, 검증 규칙, 입력 상�
 | 필드 | 제약 |
 |---|---|
 | `action` | 필수. `enter_now`, `limit_pullback`, `skip` 중 하나 |
-| `entryPrice`, `stopPrice`, `targetPrice` | 숫자(원). `skip`이 아니면 필수. `skip`이어도 보내면 화면에 표시한다 |
+| `entryPrice`, `stopPrice`, `targetPrice` | 숫자(원). `skip`이 아니면 필수 |
 | `chaseLimit` | 숫자. 생략하거나 `null`이면 `entryPrice`와 같다 |
 | `excludeCode` | `skip`이면 필수. 그 외에는 `null`이거나 생략 |
 | `reason` | 필수. 근거 문장 |
@@ -87,7 +87,7 @@ LLM이 낸 필터 판정과 가격 판정의 형식, 검증 규칙, 입력 상�
 | 손절폭이 스윙(`swing`) 8%, 단타(`day`) 4% 이하다 | `stop_cap_exceeded` |
 | `(목표가 - 진입가) / (진입가 - 손절가) >= 1.5` | `rr_insufficient` |
 
-응답 전체가 객체가 아니면 `<필드>` 자리에 `response`가 들어간다. 필터 형식 오류, 필터 제외, 가격 `skip`이면 가격 규칙을 검사하지 않는다. 이때도 세 가격의 형식과 순서가 맞으면 화면 표시용으로 `prices`에 남긴다. 가격 순서가 틀리면 손절폭과 손익비를 계산하지 않는다.
+응답 전체가 객체가 아니면 `<필드>` 자리에 `response`가 들어간다. 필터 형식 오류나 필터 제외이면 가격 응답을 검사하지 않는다. 가격이 `skip`이면 가격 값은 검사하지 않는다. 가격 순서가 틀리면 손절폭과 손익비를 계산하지 않는다.
 
 ## 검증 결과
 
@@ -103,7 +103,7 @@ LLM이 낸 필터 판정과 가격 판정의 형식, 검증 규칙, 입력 상�
 | `excludeCode` | LLM이 `skip`과 함께 낸 코드. 손익비가 미달이면 `rr_insufficient` |
 | `win_prob`, `reason` | 가격 판정의 값. 필터에서 탈락했거나 쓸 수 있는 가격 판정이 없으면 필터의 값 |
 
-탈락해도 `prices`가 남을 수 있다. 화면에는 판정 결과와 함께 표시하고, 주문에는 `passed`가 `true`일 때만 쓴다.
+탈락해도 `prices`가 남을 수 있다. 기록용이므로 `passed`가 `true`일 때만 전송이나 주문에 쓴다.
 
 ## 원시 상태
 
@@ -114,12 +114,12 @@ LLM이 낸 필터 판정과 가격 판정의 형식, 검증 규칙, 입력 상�
 | `timeframe` | 요청한 시간봉. `1D` 또는 `10m` |
 | `calendar` | XKRX 캘린더. `session`은 `pre_open`, `regular`, `after_close`, `holiday` |
 | `market.indices.KOSPI`, `market.indices.KOSDAQ` | `data/judge_cache/index_bars.json`의 최근 일봉 5개. [지수 봉](#지수-봉) 참고 |
-| `market.live_indices` | DB의 market_snapshot 문서에 있는 KOSPI·KOSDAQ 현재값. 장중에는 2분마다 갱신된다. `as_of`는 지수마다 실제로 받은 시각(`quoted_at`)이다 |
-| `market.breadth` | DB의 market_snapshot 문서에 있는 상승 종목 비율과 20일선 상회 비율 |
-| `market.macro` | DB의 market_snapshot 문서에 있는 원·달러 환율, VIX, VKOSPI |
-| `stock.quote`, `stock.levels`, `stock.ranks` | DB의 judge_screen 문서에 있는 판정 시점 가격, 지지·저항·돌파선, 거래량·시가총액 순위 |
-| `stock.live_quote` | DB의 market_snapshot 문서에 있는 현재가. 전략 신호나 모의 계좌에 있는 종목만 2분마다 갱신되므로 `as_of`를 확인한다 |
-| `stock.range_52w` | DB의 market_snapshot 문서 |
+| `market.live_indices` | `data/market_snapshot.json`의 KOSPI·KOSDAQ 현재값. 장중에는 2분마다 갱신된다. `as_of`는 지수마다 실제로 받은 시각(`quoted_at`)이다 |
+| `market.breadth` | `data/market_snapshot.json`의 상승 종목 비율과 20일선 상회 비율 |
+| `market.macro` | `data/market_snapshot.json`의 원·달러 환율, VIX, VKOSPI |
+| `stock.quote`, `stock.levels`, `stock.ranks` | `data/judge_screen.json`의 판정 시점 가격, 지지·저항·돌파선, 거래량·시가총액 순위 |
+| `stock.live_quote` | `data/market_snapshot.json`의 현재가. 전략 신호나 모의 계좌에 있는 종목만 2분마다 갱신되므로 `as_of`를 확인한다 |
+| `stock.range_52w` | `data/market_snapshot.json` |
 | `stock.candles` | 최근 60봉. [봉](#봉) 참고 |
 | `stock.flow` | `data/judge_cache/<코드>.json`의 최근 5일 투자자별 순매수 수량. 단위는 주 |
 | `stock.trading_value` | 같은 파일의 integration 응답. 단위가 붙은 원문 문자열 |

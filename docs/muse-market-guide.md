@@ -6,7 +6,7 @@ Muse(주식 판정단)와 같은 포맷을 쓰며, 어느 쪽에서 보내도 �
 ## 엔드포인트
 
 - `POST https://sigbora.com/api/muse-market`
-- 헤더: `X-Sig-Bora-Token: <토큰>`, `Content-Type: application/json`
+- 헤더: `X-Muse-Token: <토큰>`, `Content-Type: application/json`
 - 토큰은 최종 추천 10종목 전송과 공용이다. 값은 별도로 전달받은 토큰 파일 내용을 그대로 쓴다.
 - 토큰은 코드 저장소에 커밋하지 말고 환경변수나 비공개 파일로 보관한다.
 - 응답: 성공 200 + 저장 id, 토큰 오류 401, 스키마 오류 422.

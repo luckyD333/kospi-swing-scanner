@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { fetchJudgeScreen, fetchLlmJudgments, fetchMuseResults, fetchPlanJudgments, fetchSignal, fetchSignals } from '@/lib/api';
+import { fetchInformation, fetchJudgeScreen, fetchLlmJudgments, fetchMuseResults, fetchPlanJudgments, fetchSignal, fetchSignals } from '@/lib/api';
 import { adaptDetailV2, adaptSignal } from '@/lib/adapt';
 import { activeSignalCards, groupSignalCards, isHidden, signalTickers } from '@/lib/catalog';
 import { naverFinanceUrl } from '@/lib/external-links';
@@ -11,19 +11,21 @@ import DetailClient, { type DetailSource } from '@/components/DetailClient';
 import LlmPlan from '@/components/LlmPlan';
 import LlmSection from '@/components/LlmSection';
 import { AiSection, ScreenSection } from '@/components/SourceSections';
+import ExternalInformation from '@/components/ExternalInformation';
 
 export default async function Page({ params }: { params: Promise<{ ticker: string }> }) {
   const { ticker } = await params;
   const same = (code: string) => code.toUpperCase() === ticker.toUpperCase();
 
   // 신호가 없으면 null, 조회에 실패하면 undefined
-  const [signal, context, muse, judge, judgments, llm] = await Promise.all([
+  const [signal, context, muse, judge, judgments, llm, external] = await Promise.all([
     fetchSignal(ticker).catch((error: Error) => error.message.startsWith('API 404') ? null : undefined),
     fetchSignals().catch(() => null),
     fetchMuseResults().catch(() => null),
     fetchJudgeScreen().catch(() => null),
     fetchPlanJudgments().catch(() => null),
     fetchLlmJudgments(ticker).catch(() => null),
+    fetchInformation({ ticker }),
   ]);
 
   const screen = judge?.status === 'ok' ? judge : null;
@@ -32,7 +34,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   const item = pick ?? stock;
   const llmJudgments = llm?.judgments ?? [];
 
-  if (!signal && !item && !llmJudgments.length && !llm?.representative) {
+  if (!signal && !item && !llmJudgments.length && !llm?.representative && !external.length) {
     // 일부 조회가 실패했다면 없는 종목이라고 단정할 수 없다.
     if (signal === undefined || !muse || !judge || !llm) throw new Error('종목 데이터를 불러오지 못했습니다');
     notFound();
@@ -134,6 +136,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
       {stock && <ScreenSection stock={stock} candidate={candidate} data={screen!} now={now}
         judgment={judgmentFor(judgments, stock)} />}
       {llmJudgments.length > 0 && <LlmSection judgments={llmJudgments} now={now} />}
+      <ExternalInformation items={external} />
     </DetailClient>
   );
 }

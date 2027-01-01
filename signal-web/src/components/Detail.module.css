@@ -54,7 +54,6 @@
 }
 .stats:last-child { border-bottom: 1px solid var(--hairline); }
 .stats + .body { border-top: 1px solid var(--hairline); }
-.stats[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .stats[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .stats > div { padding: 20px clamp(8px, 2.5vw, 32px); border-left: 1px solid var(--hairline); }
 .stats > div:first-child { padding-left: 0; border-left: none; }

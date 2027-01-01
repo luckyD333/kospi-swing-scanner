@@ -25,7 +25,7 @@ import cli
 from output import formatters
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-PYTHON = sys.executable
+PYTHON = str(PROJECT_ROOT / ".venv" / "bin" / "python")
 
 
 # ============================================================================

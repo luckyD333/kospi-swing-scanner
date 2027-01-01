@@ -4,11 +4,11 @@
 
 | 메서드 | 경로 | 인증 | 용도 |
 |---|---|---|---|
-| `GET` | `/api/plan-candidates` | `X-Sig-Bora-Token` | 판정할 계획 후보와 `input_hash` |
-| `POST` | `/api/plan-judgments` | `X-Sig-Bora-Token` | 판정 저장 |
+| `GET` | `/api/plan-candidates` | `X-Muse-Token` | 판정할 계획 후보와 `input_hash` |
+| `POST` | `/api/plan-judgments` | `X-Muse-Token` | 판정 저장 |
 | `GET` | `/api/plan-judgments` | 없음 | 저장된 판정 조회 |
 
-공용 토큰(`SIG_BORA_INGEST_TOKEN`)이나 [서비스 토큰](./external-service-api.md)을 `X-Sig-Bora-Token` 또는 `Authorization: Bearer`로 보낸다. 서비스 토큰은 조회에 읽기 권한, 전송에 쓰기 권한이 필요하다. 후보에는 공개하지 않는 계획 가격이 들어 있으므로 조회에도 토큰이 필요하다. **Muse cron은 후보를 조회할 때도 인증 헤더를 보내야 한다.** 헤더가 없으면 401을 받아 그날 판정을 만들 수 없다.
+토큰은 [muse-results](./muse-results-api.md#서버-설정)와 같은 `MUSE_INGEST_TOKEN`이다. 후보에는 공개하지 않는 계획 가격이 들어 있으므로 조회에도 토큰이 필요하다. **Muse cron은 후보를 조회할 때도 `X-Muse-Token` 헤더를 보내야 한다.** 헤더가 없으면 401을 받아 그날 판정을 만들 수 없다.
 
 ```
 data/judge_history/YYYY-MM-DD.json ─→ GET /api/plan-candidates ─→ Muse 판정
@@ -25,7 +25,7 @@ data/judge_history/YYYY-MM-DD.json ─→ GET /api/plan-candidates ─→ Muse �
 
 ## 판정 절차
 
-1. 평일 16:10 마감 배치가 시작된 뒤 `X-Sig-Bora-Token` 헤더를 붙여 `GET /api/plan-candidates`를 조회한다. `date`가 오늘이 아니면 아직 마감본이 없는 것이므로 몇 분 뒤 다시 조회한다. 휴장일에는 바뀌지 않는다.
+1. 평일 16:10 마감 배치가 시작된 뒤 `X-Muse-Token` 헤더를 붙여 `GET /api/plan-candidates`를 조회한다. `date`가 오늘이 아니면 아직 마감본이 없는 것이므로 몇 분 뒤 다시 조회한다. 휴장일에는 바뀌지 않는다.
 2. `candidates`의 각 종목을 판정한다. `plan.trade_allowed`가 `false`인 종목도 들어 있다. 판정해도 되지만 승인이 매매 차단을 풀지는 않는다.
 3. 종목마다 `decision`과 `reason`을 정하고, 후보의 `code`와 `input_hash`를 그대로 붙인다.
 4. `deadline`(다음 거래일 09:00 KST) 전에 `POST /api/plan-judgments`로 보낸다. 그 뒤에는 체결일 시세를 본 판정이 섞일 수 있어 받지 않는다.
@@ -50,7 +50,7 @@ data/judge_history/YYYY-MM-DD.json ─→ GET /api/plan-candidates ─→ Muse �
 ## GET /api/plan-candidates
 
 ```bash
-curl https://sigbora.com/api/plan-candidates -H "X-Sig-Bora-Token: <YOUR_TOKEN>"
+curl https://sigbora.com/api/plan-candidates -H "X-Muse-Token: <YOUR_TOKEN>"
 ```
 
 토큰이 없거나 틀리면 401 `{"error":"unauthorized"}`, 서버에 토큰이 없으면 503 `{"error":"muse_ingest_not_configured"}`이다. 토큰은 환경변수나 비공개 파일에서 읽고 로그에 남기지 않는다.
@@ -118,7 +118,7 @@ JavaScript는 `2.0`을 `2`로 바꿔 쓰므로 다시 계산하면 값이 달라
 ```bash
 curl -X POST https://sigbora.com/api/plan-judgments \
   -H "Content-Type: application/json" \
-  -H "X-Sig-Bora-Token: <YOUR_TOKEN>" \
+  -H "X-Muse-Token: <YOUR_TOKEN>" \
   -d '{
     "date": "2026-12-28",
     "judgments": [{
@@ -158,13 +158,13 @@ curl -X POST https://sigbora.com/api/plan-judgments \
 | 409 | `{"error":"judgment_conflict","codes":[...]}` | 같은 판정 키로 다른 내용을 보냄. 정정이면 새 `judged_at`으로 전체를 다시 전송 |
 | 413 | `{"error":"payload_too_large"}` | 본문이 256KB 초과. 나눠서 전송 |
 | 422 | `{"detail":[...]}` | 스키마 위반. 가격 필드 등 정의되지 않은 필드 포함 |
-| 422 | `{"error":"forbidden_public_text","codes":[...]}` | [공개 금지 문구](./llm-judgments-api.md#공개-금지-문구)가 있음. `reason`을 고쳐 재전송 |
+| 422 | `{"error":"forbidden_public_text","codes":[...]}` | 보유 정보나 투표 수 표현. `reason`을 고쳐 재전송 |
 | 422 | `{"error":"judged_at_in_future","codes":[...]}` | 판정 시각이 미래 |
 | 422 | `{"error":"candidates_not_found"}` | 그 날짜의 마감본이 없음 |
 | 422 | `{"error":"judgment_window_closed"}` | 다음 거래일 09:00이 지남. 재전송하지 않는다 |
 | 422 | `{"error":"outside_plan_candidates","codes":[...]}` | 후보에 없는 종목 |
 | 422 | `{"error":"input_hash_mismatch","codes":[...]}` | 다른 입력을 보고 한 판정. 후보를 다시 받아 판정 |
-| 503 | `{"error":"muse_ingest_not_configured"}` | 서버에 `SIG_BORA_INGEST_TOKEN` 없음 |
+| 503 | `{"error":"muse_ingest_not_configured"}` | 서버에 `MUSE_INGEST_TOKEN` 없음 |
 | 503 | `{"error":"judge_history_malformed"}` | 마감본 손상 |
 | 503 | `{"error":"plan_judgments_malformed"}` | 판정 파일 손상. 덮어쓰지 않으므로 복구한 뒤 재전송 |
 

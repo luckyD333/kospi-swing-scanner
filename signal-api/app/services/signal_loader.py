@@ -34,15 +34,15 @@ class SignalLoader:
 
     def load(self) -> LoadedSignals:
         with self._lock:
-            store = Store(self._path.parent, api=True)
+            store = Store(self._path.parent)
+            if not store.exists("signals", compat_path=self._path):
+                raise FileNotFoundError(self._path)
+
+            now = time.monotonic()
+            if self._cache is not None and (now - self._cache_set_at) < _TTL_SECONDS:
+                return self._cache
+
             try:
-                if not store.exists("signals", compat_path=self._path):
-                    raise FileNotFoundError(self._path)
-
-                now = time.monotonic()
-                if self._cache is not None and (now - self._cache_set_at) < _TTL_SECONDS:
-                    return self._cache
-
                 raw = store.read("signals", compat_path=self._path)
             except StoreMalformedError as e:
                 raise ValueError("malformed") from e

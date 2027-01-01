@@ -6,7 +6,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import Page from '@/app/page';
 import CandidatesPage from '@/app/candidates/page';
 import CatalogClient from '@/components/CatalogClient';
-import TickerCard from '@/components/TickerCard';
 import type { CardProps } from '@/lib/adapt';
 import { cardsForSource, compareCards, homeMuse, homeScreen, mergeCards, type Source } from '@/lib/home-grid';
 import type { JudgeScreenResponse } from '@/types/judge-screen';
@@ -37,14 +36,14 @@ function mockData(failure = '', empty = false, noSignals = false, aiScore: numbe
     if (key === 'muse-results') return Response.json({ latest: empty ? null : { generated_at: '2026-12-28T14:30:00+09:00', picks: picks.map(p => p.rank === 1 ? { ...p, score: aiScore } : p) } });
     if (failure === 'unrun') return Response.json({ status: 'empty', generated_at: null, stocks: [] });
     return Response.json({ ...example, stocks: [
-      stock('미달', 59.9), stock('미산정', null),
-      ...empty ? [] : [{ ...stock('aB1', 60), name: '종목1', exclusions: ['거래량'] }, { ...stock('고득점', 91), exclusions: failure === 'excluded' ? ['거래량'] : [] }],
+      stock('미달', 69.9), stock('미산정', null),
+      ...empty ? [] : [{ ...stock('aB1', 70), name: '종목1', exclusions: ['거래량'] }, { ...stock('고득점', 91), exclusions: failure === 'excluded' ? ['거래량'] : [] }],
     ] });
   }));
 }
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it('세 출처를 한 그리드에 합치고 최신 추천 상위 10개와 60점 이상만 표시한다', async () => {
+it('세 출처를 한 그리드에 합치고 최신 추천 상위 10개와 70점 이상만 표시한다', async () => {
   mockData('excluded');
   const html = renderToStaticMarkup(await Page());
   const rows = html.split('class="ticker-card"').slice(1);
@@ -53,7 +52,7 @@ it('세 출처를 한 그리드에 합치고 최신 추천 상위 10개와 60점
   expect(rows[1]).toMatch(/추천종목2.*12,000<.*[+]2.00%.*82.*상승/);
   expect(rows[9]).toContain('추천종목10');
   expect(rows[10]).toMatch(/제외 사유 있음.*고득점.*91/);
-  expect(html).not.toMatch(/추천종목11|미달|미산정|<h2>AI 추천|스크리너 점수 60점 이상|단계별 관찰 후보|신호 임박/);
+  expect(html).not.toMatch(/추천종목11|미달|미산정|<h2>AI 추천|스크리너 점수 70점 이상|단계별 관찰 후보|신호 임박/);
 });
 
 it('신호가 없어도 AI와 스크리너를 병합하고 세 출처가 모두 비면 후보 링크를 표시한다', async () => {
@@ -62,7 +61,7 @@ it('신호가 없어도 AI와 스크리너를 병합하고 세 출처가 모두 
   expect(html).toMatch(/>AI 추천<.*>스크리너<.*추천종목1.*고득점/);
   expect(html).not.toContain('현재 전략 신호가 없습니다');
   mockData('', true, true);
-  expect(renderToStaticMarkup(await Page())).toMatch(/현재 전략 신호가 없습니다.*신호 대기 종목 보기/);
+  expect(renderToStaticMarkup(await Page())).toMatch(/현재 전략 신호가 없습니다.*후보 탭으로 이동/);
 });
 
 it('모든 카드는 출처와 무관하게 상세로 이동하고, 중복 선정 종목은 해당하는 모든 출처 필터에 나온다', async () => {
@@ -145,9 +144,8 @@ it('AI 조회 실패 시에도 스크리너를 표시한다', async () => {
 it('후보 메뉴를 활성화하고 요약과 확정 종목을 제외한 목록을 표시한다', async () => {
   mockData();
   const html = renderToStaticMarkup(await CandidatesPage());
-  expect(html).toMatch(/href="\/candidates" aria-current="page"[^>]*>신호 대기</);
+  expect(html).toMatch(/href="\/candidates" aria-current="page"[^>]*>후보</);
   expect(html).toContain('전체 확정 1');
-  expect(html).toContain('스크리너에서 조건으로 찾기');
   expect(html).toContain('신호 임박');
   expect(html).toContain('고득점');
   expect(html).not.toContain('종목1');
@@ -158,16 +156,14 @@ it.each(['signals', 'judge-screen', 'stale'])('후보 조회 실패 또는 스�
   mockData(failure);
   const html = renderToStaticMarkup(await CandidatesPage());
   expect(html).toContain('후보를 불러오지 못했습니다');
-  expect(html).toMatch(/<h1[^>]*>신호 대기<\/h1>/);
-  expect(html).toContain('아직 매수 신호가 아닌 종목입니다.');
-  expect(html).not.toMatch(/단계별 관찰 후보|<table/);
+  expect(html).not.toMatch(/전체 신호 현황|단계별 관찰 후보/);
 });
 
 it('판정 배치 미실행을 점수 미달과 구분한다', async () => {
   mockData('unrun');
   const html = renderToStaticMarkup(await Page());
   expect(html).toContain('아직 배치가 실행되지 않았습니다');
-  expect(html).not.toContain('60점 이상 종목 없음');
+  expect(html).not.toContain('70점 이상 종목 없음');
 });
 
 it('오래된 목록에는 마지막 갱신 시각과 경고를 표시한다', async () => {
@@ -179,31 +175,12 @@ it('오래된 목록에는 마지막 갱신 시각과 경고를 표시한다', a
   expect(html).toMatch(/스크리너 · 오래된 데이터 · 마지막 갱신 .*16:45 KST/);
 });
 
-it('전략 신호, AI 추천, 스크리너 카드는 같은 항목을 같은 순서로 표시하고 출처가 아니라 종목의 최종 가격을 쓴다', () => {
-  const signal = {
-    ticker: 'S', name: '신호', entry: 125000, stop: 119000, target1: 140000, signalStrength: 61.24, signalStatus: 'VALID',
-    signalComponents: [{ key: 'rsi', label: 'RSI 과매도', status: 'ok', value: null }], strategyId: 'strategy_one_d_v2',
-    strategyLabel: '과매도 반등', timeframe: '1D', rsi: 50, confirmationLevel: 'STRONG',
-  } as unknown as CardProps;
-  const cards = mergeCards([signal],
-    homeMuse({ latest: { generated_at: '2026-12-28T14:30:00+09:00', picks: [picks[10]] } } as unknown as MuseResultsResponse),
-    homeScreen({ ...example, stocks: [stock('Z', 90)] } as unknown as JudgeScreenResponse),
-    { S: { code: 'S', status: 'valid', confidence: 70, price_confidence: null, price_source: 'final', entry: 124000, stop: 118000, target: 139000, judged_at: null, expires_at: null } });
-  const host = document.createElement('div');
-  const rows = cards.map((card, i) => {
-    host.innerHTML = renderToStaticMarkup(<TickerCard card={card} index={i} />);
-    // 이름표, 값, 설명 순서로 그린다
-    return [...host.querySelectorAll('.ticker-card > :last-child > div > div')].map(m => [...m.children].map(c => c.textContent));
-  });
-  expect(rows).toHaveLength(3);
-  for (const row of rows) {
-    expect(row.map(([label]) => label)).toEqual(['진입가', '손절가', '목표가', '신뢰도', '점수', '상태', '근거']);
-  }
-  expect(rows.map(row => row.slice(0, 3).map(([, value]) => value))).toEqual([
-    ['124,000', '118,000', '139,000'], ['—', '—', '—'], ['—', '—', '—'],
-  ]);
-  expect(rows.map(row => row[4][1])).toEqual(['61.2', '82.0', '90.0']);
-  expect(rows[1][6][1]).toBe('추천 순위 1위');
+it('응답에 수식 가격이 섞여도 카드에는 현재가만 원 없이 표시한다', async () => {
+  mockData();
+  const rows = renderToStaticMarkup(await Page()).split('class="ticker-card"').slice(1);
+  expect(rows.join('')).not.toMatch(/11,900|13,800|9,700|10,600|손절|목표/);
+  expect(rows[1]).toContain('>12,000<');
+  expect(rows[10]).toContain('>10,000<');
 });
 
 it('차단된 계획을 제외하고 허용 및 이전 계획을 유지한다', () => {
@@ -228,9 +205,9 @@ it('차단된 계획을 제외하고 허용 및 이전 계획을 유지한다', 
 it.each([null, 42, 82])('중복 카드는 AI 점수 %s에 스크리너 점수를 섞지 않고 하단 문구를 생략한다', async score => {
   mockData('', false, true, score);
   const row = renderToStaticMarkup(await Page()).split('class="ticker-card"')[1];
-  expect(row).toMatch(new RegExp(`스크리너.*추천종목1.*12,000.*>${score?.toFixed(1) ?? '—'}<.*상승`));
+  expect(row).toMatch(new RegExp(`스크리너.*추천종목1.*12,000.*>${score ?? '—'}<.*상승`));
   expect(row).not.toContain('표시 기준');
-  expect(row).not.toContain('>70.0<');
+  expect(row).not.toContain('>70<');
 });
 
 it('출처 필터를 고르면 중복 종목도 그 출처의 가격, 점수, 단계만 표시한다', () => {
@@ -269,7 +246,7 @@ it('다른 필터와 함께 쓰면 결과가 없는 선택지와 값이 모두 �
   try {
     flushSync(() => root.render(page));
     expect(disabled('출처')).toEqual([]);
-    expect(disabled('정렬')).toEqual(['신뢰도', '신호 강도', '잠재력 점수', '기회 점수']);
+    expect(disabled('정렬')).toEqual(['AI 매매 신뢰도', '신호 강도', '잠재력 점수', '기회 점수']);
     choose('정렬', 'price');
     // 이 신호에는 현재가가 없어 가격 정렬도 의미가 없다. 필터를 풀면 고른 정렬로 돌아간다.
     choose('출처', '전략 신호');

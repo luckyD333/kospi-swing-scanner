@@ -59,7 +59,7 @@ def load_ticker(root: Path, code: str) -> TickerBars:
 
 def load_history(data_dir: Path, day: date) -> dict[str, Any] | None:
     try:
-        payload = Store(data_dir, batch=True).read("judge_history", day.isoformat())
+        payload = Store(data_dir).read("judge_history", day.isoformat())
     except StoreNotFoundError:
         return None
     if payload["date"] != day.isoformat():
@@ -70,7 +70,7 @@ def load_history(data_dir: Path, day: date) -> dict[str, Any] | None:
 def run(day: str, data_dir: Path, cache_root: Path) -> bool:
     """정산했으면 True. 휴장일이거나 이미 처리한 날이면 False."""
     current = date.fromisoformat(day)
-    store = Store(data_dir, batch=True)
+    store = Store(data_dir)
     try:
         state = store.read("plan_ledger")
         validate_state(state)

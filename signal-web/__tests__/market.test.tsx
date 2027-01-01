@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
-import { groupEvents, merge } from "@/app/market/briefing";
+import { merge } from "@/app/market/briefing";
 import styles from "@/app/market/market.module.css";
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -99,8 +99,7 @@ it('표를 20열과 본문 100행으로 제한하고 이후 문단을 유지한�
 
 it('가장 최근 날짜와 삭제된 원문을 구분한다', async () => {
   const html = await page(Response.json({ latest: old, history: [old], briefings: [old] }));
-  expect(html).not.toContain('aria-label="시황 날짜"');
-  expect(html).toContain('2026-12-28 15:30 KST 생성');
+  expect(html).toContain('aria-current="date">2026-12-28');
   expect(html).toContain('이전 본문');
   expect(await page(Response.json({ status: 'empty', history: [], selected: null }), 'deleted'))
     .toMatch(/선택한 브리핑을 찾을 수 없습니다.*오늘 시황만 보관합니다/);
@@ -126,22 +125,6 @@ it('12/29 장전 해석 4개와 뉴스 8개, 일정 10개만 합치고 원문을
   expect(document.querySelector('main')?.textContent).not.toContain('other-app');
 });
 
-it('뉴스는 10건만 먼저 보이고 나머지는 접으며 하루치면 날짜 버튼을 만들지 않는다', async () => {
-  const news_items = Array.from({ length: 13 }, (_, i) => ({ title: '기사' + i, url: 'https://press.test/' + i }));
-  const item = { ...latest, news_items, body_markdown: '### 시장 해석\n- 하나' };
-  document.body.innerHTML = await page(Response.json({ status: 'ok', latest: item, history: [item], briefings: [item] }));
-  const news = document.querySelectorAll('main section')[1];
-  expect(news.querySelectorAll(':scope > ul > li')).toHaveLength(10);
-  expect(news.querySelector('details > summary')?.textContent).toBe('나머지 뉴스 3건');
-  expect(news.querySelectorAll('li')).toHaveLength(13);
-  expect(document.querySelector('nav[aria-label="시황 날짜"]')).toBeNull();
-});
-
-it('표로 온 일정은 날짜를 뺀 뒤 앞에 남는 가운뎃점을 지운다', () => {
-  const { events } = merged('2026-12-30', '### 다가오는 일정\n| 날짜 | 일정 |\n|---|---|\n| 12/30 | 15:30 | 폐장 |\n| 12/31 | 휴장 |');
-  expect(groupEvents(events).map(g => g.items)).toEqual([['15:30 · 폐장'], ['휴장']]);
-});
-
 it('선택일 앱별 최신 해석, 최초 기사와 시각, 일정 순서와 기타를 표시한다', async () => {
   const row = (source: string, time: string, body: string) => ({
     ...latest, source, id: time, generated_at: '2026-12-29T' + time + ':00+09:00',
@@ -156,15 +139,13 @@ it('선택일 앱별 최신 해석, 최초 기사와 시각, 일정 순서와 �
   document.body.innerHTML = render(await MarketPage({ searchParams: Promise.resolve({ date: '2026-12-29' }) }));
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining('?date=2026-12-29'), { cache: 'no-store' });
   const sections = document.querySelectorAll('main section');
-  expect(sections[0].querySelectorAll(':scope > article')).toHaveLength(2);
-  expect(Array.from(sections[0].querySelectorAll('details'), d => [d.querySelector('summary')?.textContent, d.open]))
-    .toEqual([['이전 해석 1건', false]]);
+  expect(Array.from(sections[0].querySelectorAll('details'), d => d.open)).toEqual([true, true, false]);
   const articles = sections[1].querySelectorAll('li');
   expect(articles).toHaveLength(2);
   expect(articles[1].textContent).toMatch(/09:00.*a.test.*최초/);
   expect(articles[0].textContent).toContain('신규');
   expect(Array.from(sections[2].querySelectorAll('li'), li => li.textContent))
-    .toEqual(['종일', '23:00', '15:30', '2027/01/02', '미정']);
+    .toEqual(['12/29 종일', '12/29 23:00', '12/30 15:30', '2027/01/02', '미정']);
   expect(sections[3].textContent).toContain('기타특징주');
 });
 
@@ -191,22 +172,6 @@ it('본문과 표의 부호 있는 등락률만 강조하고 코드와 날짜는
   const spans = Array.from(document.querySelectorAll('span'));
   expect(spans.map(s => s.textContent)).toEqual(['+1.25%', '-0.8%', '−3%']);
   expect(spans[0].className).not.toEqual(spans[1].className);
-});
-
-it.each([
-  ['브리핑 생성일이 어제인 일정에는 오늘을 붙이지 않는다', '2026-12-30T08:00:00+09:00', '12/29 화'],
-  ['UTC로 전날인 한국 시각 오전에도 오늘 일정에 붙인다', '2026-12-29T08:00:00+09:00', '12/29 화 (오늘)'],
-])('%s', async (_, now, heading) => {
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
-  try {
-    const item = { ...latest, body_markdown: '### 다가오는 일정\n- 12/29 발표' };
-    document.body.innerHTML = await page(Response.json({ ...data, latest: item, briefings: [item] }));
-    const title = document.querySelector('main h3')!;
-    expect(title.textContent).toBe(heading);
-    expect(title.getAttribute('aria-current')).toBe(heading.endsWith('(오늘)') ? 'date' : null);
-  } finally {
-    vi.useRealTimers();
-  }
 });
 
 function merged(day: string, body_markdown: string) {

@@ -39,9 +39,8 @@
   color: var(--body);
   overflow-wrap: anywhere;
 }
-/* 여섯 자리 이상 가격이 세 열 너비를 넘지 않도록 글자를 줄인다 */
-.metrics[data-compact] .value { font-size: 12px; }
 .sub { margin-top: 4px; font: var(--ts-caption-sm); color: var(--muted-soft); overflow-wrap: anywhere; }
+.note { font: var(--ts-caption); color: var(--body); overflow-wrap: anywhere; }
 
 .heading { display: flex; flex-direction: column; gap: 12px; }
 

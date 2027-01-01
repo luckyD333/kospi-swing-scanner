@@ -4,8 +4,6 @@ import pytest
 from app.main import app
 from httpx import ASGITransport, AsyncClient
 
-from tests.conftest import store_write
-
 DAY = "2026-06-02"
 
 
@@ -96,10 +94,14 @@ async def test_live(saved):
     path = saved
     original = path.read_bytes()
     assert (await get()).json()["accounts"][0]["equity"] == 50_000_000
-    store_write(path.parent, "market_snapshot", {
-        "generated_at": "2026-06-04T09:30:00+09:00",
-        "tickers": {"005930": {"current_price": 111}},
-    })
+    (path.parent / "market_snapshot.json").write_text(
+        json.dumps(
+            {
+                "generated_at": "2026-06-04T09:30:00+09:00",
+                "tickers": {"005930": {"current_price": 111}},
+            }
+        )
+    )
     response = await get()
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
@@ -127,7 +129,7 @@ async def test_ignore_snapshot(saved, stamp):
     snapshot = {"tickers": {"005930": {"current_price": 111}}}
     if stamp:
         snapshot["generated_at"] = stamp
-    store_write(saved.parent, "market_snapshot", snapshot)
+    (saved.parent / "market_snapshot.json").write_text(json.dumps(snapshot))
     assert (await get()).json()["accounts"][0]["equity"] == 50_000_000
 
 

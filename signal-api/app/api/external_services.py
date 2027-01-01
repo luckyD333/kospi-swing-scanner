@@ -1,6 +1,6 @@
 """외부 서비스 등록·조회·토큰 교체·폐기 API (이슈 3).
 
-등록·목록·수정·토큰 관리는 관리자, 자기 정보 조회는 공용 토큰이나 서비스 토큰으로 한다.
+등록·목록·수정·토큰 관리는 관리자, 자기 정보 조회는 서비스 Bearer 토큰으로 한다.
 토큰 원문은 발급 응답에서 1회만 보여 주고 저장하지 않는다(해시만 저장).
 """
 from __future__ import annotations
@@ -57,13 +57,12 @@ def list_services(request: Request) -> JSONResponse:
 
 @router.get("/external/services/{service_id}")
 def get_service(service_id: str, request: Request) -> JSONResponse:
-    if service_id == "me":  # 자기 정보 조회. 공용 토큰은 관리자 토큰을 겸할 수 있어 먼저 확인한다
-        service, err = service_auth(request)
-        return err if err is not None else JSONResponse(content=service, headers=_NO_STORE)
     if not is_admin(request):
         service, err = service_auth(request)
         if err is not None:
             return err
+        if service_id == "me":  # 자기 정보 조회
+            return JSONResponse(content=service, headers=_NO_STORE)
         if service["service_id"] != service_id:  # type: ignore[index]
             return error(403, "forbidden")
     found = external_store().get_service(service_id)

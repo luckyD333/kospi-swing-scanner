@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 def read_doc(kind: str) -> dict[str, Any] | None:
     try:
-        body = Store(data_dir(), api=True).read(kind)
+        body = Store(data_dir()).read(kind)
     except (StoreNotFoundError, OSError, ValueError):
         return None
     return body if isinstance(body, dict) else None
@@ -39,14 +39,10 @@ def signals_body() -> dict[str, Any] | None:
 
 
 def muse_body() -> dict[str, Any] | None:
-    """최신 AI 추천. 배치 문서와 폴더가 다를 수 있어 /api/muse-results 와 같은 경로에서 읽는다."""
-    from ..api.muse_results import _results_path
-
-    path = _results_path()
-    try:
-        history = Store(path.parent).read("muse_results", compat_path=path).get("history") or []
-    except (StoreNotFoundError, OSError, ValueError):
+    raw = read_doc("muse_results")
+    if raw is None:
         return {"latest": None}
+    history = raw.get("history") or []
     return {"latest": public_muse(history[0]) if history else None}
 
 
@@ -61,8 +57,23 @@ def screen_body() -> dict[str, Any] | None:
 
 
 def llm_summaries(codes: list[str]) -> dict[str, dict[str, Any]]:
-    """최종 값 요약. /api/llm-judgments/summary 와 같은 함수를 쓴다."""
-    from ..api.llm_judgments import summaries
+    """대표 판정 요약. /api/llm-judgments/summary 와 같은 상태 판정을 쓴다."""
+    from ..api.llm_judgments import (
+        LlmJudgmentsMalformedError,
+        load_representative,
+        observe_expiry,
+    )
+    from .llm_representative import summary_view
 
-    judgments, _ = summaries(list(dict.fromkeys(c.upper() for c in codes)), datetime.now(KST))
-    return {row["code"]: row for row in judgments}
+    now = datetime.now(KST)
+    out: dict[str, dict[str, Any]] = {}
+    for code in dict.fromkeys(c.upper() for c in codes):
+        try:
+            row = load_representative(code)
+            if row is not None:
+                row, = observe_expiry(code, [row], now)
+        except LlmJudgmentsMalformedError:
+            logger.warning("판정 이력 손상: %s", code)
+            continue
+        out[code] = summary_view(code, row, now)
+    return out

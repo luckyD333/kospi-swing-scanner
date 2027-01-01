@@ -1,6 +1,7 @@
 """스크리너 서버 조건 평가·프리셋·정렬 (이슈 5)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -8,8 +9,6 @@ import pytest
 from app.main import app
 from app.services.judge_screen import evaluate, filter_stocks
 from httpx import ASGITransport, AsyncClient
-
-from tests.conftest import store_write
 
 STOCKS: list[dict[str, Any]] = [
     {"code": "000001", "name": "가", "score": 90, "price": 10000, "pct_change": 2.0,
@@ -63,7 +62,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "algorithms": [{"id": "R1"}, {"id": "P01"}], "failed": [],
         "stocks": [{**s, "plan": {"entry": 1, "stop": 1, "target": 1}} for s in STOCKS],
     }
-    store_write(tmp_path, "judge_screen", body)
+    (tmp_path / "judge_screen.json").write_text(json.dumps(body, ensure_ascii=False))
     return tmp_path
 
 

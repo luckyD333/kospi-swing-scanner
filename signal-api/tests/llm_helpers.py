@@ -44,13 +44,13 @@ def judgment(code: str = CODE, **changes: Any) -> dict[str, Any]:
 
 
 async def get(path: str, token: str | None = None) -> Response:
-    headers = {} if token is None else {"X-Sig-Bora-Token": token}
+    headers = {} if token is None else {"X-Muse-Token": token}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.get(f"/api/{path}", headers=headers)
 
 
 async def post_batch(*items: Any, token: str | None = TOKEN) -> Response:
-    headers = {"Content-Type": "application/json", **({} if token is None else {"X-Sig-Bora-Token": token})}
+    headers = {"Content-Type": "application/json", **({} if token is None else {"X-Muse-Token": token})}
     body = json.dumps({"judgments": list(items)})  # 짝 없는 surrogate 도 보낼 수 있게 ASCII 로 쓴다
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.post("/api/llm-judgments/batch", content=body, headers=headers)

@@ -4,7 +4,9 @@ import { useState } from 'react';
 import { speakerAvatar } from '@/lib/avatars';
 import { ts } from '@/lib/typography';
 
-export default function SpeakerAvatar({ name, color, size = 48 }: { name: string; color?: string; size?: 24 | 48 }) {
+const size = 48;
+
+export default function SpeakerAvatar({ name, color }: { name: string; color?: string }) {
   const src = speakerAvatar(name);
   const [failed, setFailed] = useState<string>();
   return (
@@ -15,8 +17,7 @@ export default function SpeakerAvatar({ name, color, size = 48 }: { name: string
     }}>
       {src && failed !== src
         ? <img src={src} alt="" loading="lazy" decoding="async" width={size} height={size}
-            style={{ objectFit: 'cover', width: '100%', height: '100%',
-              filter: size === 24 && src.endsWith('.svg') ? 'grayscale(1)' : undefined }} onError={() => setFailed(src)} />
+            style={{ objectFit: 'cover', width: '100%', height: '100%' }} onError={() => setFailed(src)} />
         : Array.from(name.trim())[0]}
     </span>
   );

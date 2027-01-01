@@ -254,7 +254,7 @@ def build_payload(
 def _is_settled(data_dir: Path, day: str) -> bool:
     """계획 원장이 그날 마감본을 이미 읽었는지. 원장을 읽을 수 없으면 읽은 것으로 보고 마감본을 지킨다."""
     try:
-        return Store(data_dir, batch=True).read("plan_ledger")["last_run_date"] >= day
+        return Store(data_dir).read("plan_ledger")["last_run_date"] >= day
     except StoreNotFoundError:
         return False
     except (StoreMalformedError, OSError, ValueError, KeyError, TypeError) as exc:
@@ -273,7 +273,7 @@ def save_history(data_dir: Path, payload: dict[str, Any], inputs: dict[str, Any]
     if not is_same_trading_day(day, day) or now.time() < MARKET_CLOSE:
         logger.warning("거래일 마감 뒤가 아니라 판정 이력을 저장하지 않음 (%s)", now.isoformat(timespec="minutes"))
         return None
-    store = Store(data_dir, batch=True)
+    store = Store(data_dir)
     path = store.compat_path("judge_history", day.isoformat())
     if store.exists("judge_history", day.isoformat()) and _is_settled(data_dir, day.isoformat()):
         logger.warning("계획 원장이 이미 정산한 마감본이라 교체하지 않음: %s", path)
@@ -311,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     except BuildError as exc:
         logger.error("%s. 기존 파일을 유지합니다.", exc)
         return 1
-    Store(args.data_dir, batch=True).write("judge_screen", payload, indent=None, allow_nan=False)
+    Store(args.data_dir).write("judge_screen", payload, indent=None, allow_nan=False)
     logger.info(
         "저장: %s (유니버스 %d, 판정 %d, 실패 %d, 항목 누락 %d종목, 일봉 캐시 사용 %d종목, %.1f초)",
         output, payload["universe"]["count"], len(payload["stocks"]), len(payload["failed"]),
