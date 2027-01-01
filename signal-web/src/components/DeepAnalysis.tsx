@@ -16,7 +16,7 @@ type Data = {
   disclosure: Document[];
   news: Document[];
 };
-type Sections = { [K in keyof Data]?: { data: Data[K]; fetched_at: string } | null };
+export type Sections = { [K in keyof Data]?: { data: Data[K]; fetched_at: string } | null };
 
 export function useAnalysis(ticker: string, refresh: number) {
   const [sections, setSections] = useState<Sections>({});
@@ -92,13 +92,20 @@ function Documents({ items }: { items: Document[] }) {
   </details>);
 }
 
-export default function DeepAnalysis({ sections: s, evidence }: { sections: Sections; evidence?: Panel['evidence'] }) {
+export default function DeepAnalysis({ sections, saved, evidence }: {
+  sections: Sections; saved?: Sections; evidence?: Panel['evidence'];
+}) {
+  const s = {
+    chart: sections.chart ?? saved?.chart, flow: sections.flow ?? saved?.flow,
+    disclosure: sections.disclosure ?? saved?.disclosure, news: sections.news ?? saved?.news,
+  };
   return <DetailSection title="심층 분석" id="deep-analysis">
     <div className={styles.deep}>
       {([['chart', '일봉 차트'], ['flow', '투자자별 순매수 (주)'], ['disclosure', '공시 세부조항'], ['news', '뉴스 원문']] as const).map(([key, label]) =>
         <article key={key}>
           <h3>{label}</h3>
-          <p className={styles.meta}>{s[key] === undefined ? '조회 중' : !s[key] ? '조회 실패' : formatKST(s[key].fetched_at) + ' 조회'}</p>
+          <p className={styles.meta}>{s[key] ? formatKST(s[key].fetched_at) + (sections[key] ? ' 조회' : ' 저장본')
+            : sections[key] === null ? '조회 실패' : '조회 중'}</p>
           {key === 'chart' && s.chart && <Chart bars={s.chart.data} />}
           {key === 'flow' && s.flow && <table>
             <thead><tr>{['일자', '외국인', '기관', '개인'].map(label => <th key={label}>{label}</th>)}</tr></thead>

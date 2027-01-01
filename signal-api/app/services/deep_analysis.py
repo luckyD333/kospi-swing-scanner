@@ -1,14 +1,19 @@
 """종목 상세의 독립 조회. 원문은 허용한 발행처의 숫자 식별자로만 요청한다."""
 from __future__ import annotations
 
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from functools import partial
+from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
 
 from core.collector import create_judge_collector
+from core.judge_data.collect import RawCache
+from core.llm_state import daily_snapshot
 from core.judge_data.convert import num, parse_bars, parse_trend
 
 from ..models.muse import KST
@@ -24,16 +29,20 @@ def _html(url: str) -> str:
         if response.status_code != 200:
             return ""
         raw = response.raw.read(2_000_000, decode_content=True)
-        return raw.decode("utf-8", errors="replace")
+        return raw.decode("cp949" if "finance.naver.com/item/" in url else "utf-8", errors="replace")
 
 
 def _original(url: str, news: bool) -> str:
     html = _html(url)
+    if "finance.naver.com/item/" in url:
+        article = BeautifulSoup(html, "html.parser").select_one("#news_read, #newsct_article, .scr01, .view_cnt")
+        return article.get_text(" ", strip=True) if article else ""
     if not news:
         match = re.search(r"""viewDoc\(\s*['"](\d+)['"]\s*,\s*['"](\d+)['"]\s*,\s*['"](\d+)['"]\s*,\s*['"](\d+)['"]\s*,\s*['"](\d+)['"]\s*,\s*['"]([\w.-]+)['"]""", html)
-        if match:
-            keys = ("rcpNo", "dcmNo", "eleId", "offset", "length", "dtd")
-            html = _html(_DART + "?" + "&".join(f"{k}={v}" for k, v in zip(keys, match.groups())))
+        if not match:
+            return ""
+        keys = ("rcpNo", "dcmNo", "eleId", "offset", "length", "dtd")
+        html = _html(_DART + "?" + "&".join(f"{k}={v}" for k, v in zip(keys, match.groups())))
     soup = BeautifulSoup(html, "html.parser")
     if news:
         article = soup.select_one("#dic_area, #newsct_article, article")
@@ -41,7 +50,7 @@ def _original(url: str, news: bool) -> str:
     return "\n".join(tag.get_text(" ", strip=True) for tag in soup.select("tr, p:not(td p)"))
 
 
-def _document(row: dict, news: bool) -> dict:
+def _document(row: dict, news: bool, code: str, live: bool) -> dict:
     url = None
     if news:
         office, article = str(row.get("officeId")), str(row.get("articleId"))
@@ -52,8 +61,10 @@ def _document(row: dict, news: bool) -> dict:
                         if re.fullmatch(r"\d{14}", str(row.get(k)))), None)
         if receipt:
             url = f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt}"
+        elif re.fullmatch(r"\d{1,12}", str(row.get("disclosureId"))):
+            url = f"https://finance.naver.com/item/news_notice_read.naver?no={row['disclosureId']}&code={code}"
     text = ""
-    if url:
+    if live and url:
         try:
             text = _original(url, news)
         except (OSError, requests.RequestException):
@@ -66,6 +77,40 @@ def _document(row: dict, news: bool) -> dict:
     return {"title": str(row["title"])[:200], "date": str(row.get("datetime") or ""),
             "source": str(row.get("officeName") or row.get("author") or ""),
             "url": url, "original": original, "clauses": [s[:240] for s in (clauses or lines)[:4]]}
+
+
+def _items(raw: list, section: str, code: str, live: bool) -> list:
+    rows = [r for group in raw if isinstance(group, dict)
+            for r in (group.get("items") or [group]) if isinstance(r, dict) and r.get("title")
+            and not forbidden(r["title"])][:5]
+    read = partial(_document, news=section == "news", code=code, live=live)
+    return list(_documents.map(read, rows)) if live else [read(r) for r in rows]
+
+
+def _flow(raw: list) -> list:
+    rows = sorted(parse_trend(raw), key=lambda r: r.date, reverse=True)
+    return [{"date": r.date, "foreign": r.foreign, "institution": r.organ, "individual": r.individual}
+            for r in rows[:5] if re.fullmatch(r"\d{8}", r.date)]
+
+
+def snapshot(code: str, root: Path) -> dict:
+    stored = RawCache(root / "judge_cache").load(code)
+    result = {}
+    for key in ("trend", "disclosure", "news"):
+        item = stored.get(key)
+        if not isinstance(item, dict) or not isinstance(item.get("data"), list) or not item.get("fetched_at"):
+            continue
+        raw = item["data"]
+        data = _flow(raw) if key == "trend" else _items(raw, key, code, False)
+        result["flow" if key == "trend" else key] = {"fetched_at": item["fetched_at"], "data": data}
+    cache = Path(os.getenv("SIGNAL_API_CACHE_ROOT") or root.parent / ".cache")
+    candles = daily_snapshot(cache, code, datetime.now(KST))
+    if candles:
+        bars = [{"date": b["date"].replace("-", ""), "close": b["close"], "volume": b["volume"]}
+                for b in candles["bars"] if b["close"] and b["volume"] is not None]
+        if bars:
+            result["chart"] = {"fetched_at": candles["collected_at"], "data": bars}
+    return result
 
 
 def collect(code: str, section: str) -> dict | None:
@@ -84,17 +129,12 @@ def collect(code: str, section: str) -> dict | None:
             return None
         data = [{"date": b.date, "close": b.c, "volume": b.v} for b in bars[-60:]]
     elif section == "flow":
-        rows = sorted(parse_trend(client.fetch_item("trend", code)), key=lambda r: r.date, reverse=True)
-        data = [{"date": r.date, "foreign": r.foreign, "institution": r.organ, "individual": r.individual}
-                for r in rows[:5]]
+        data = _flow(client.fetch_item("trend", code) or [])
         if not data:
             return None
     else:
         raw = client.fetch_item(section, code)
         if not isinstance(raw, list):
             return None
-        rows = [r for group in raw if isinstance(group, dict)
-                for r in (group.get("items") or [group]) if isinstance(r, dict) and r.get("title")
-                and not forbidden(r["title"])]
-        data = list(_documents.map(_document, rows[:5], [section == "news"] * 5))
+        data = _items(raw, section, code, True)
     return {"fetched_at": now.isoformat(timespec="seconds"), "data": data}

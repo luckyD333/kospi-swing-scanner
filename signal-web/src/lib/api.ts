@@ -1,3 +1,4 @@
+import type { Sections } from '@/components/DeepAnalysis';
 import type { MuseMarketResponse } from '@/types/muse-market';
 import type { JudgeScreenResponse, ScreenListResponse, ScreenStock } from '@/types/judge-screen';
 import type { LlmJudgmentsResponse, LlmSummaries, LlmSummary } from '@/types/llm-judgment';
@@ -151,6 +152,10 @@ export type Panel = {
     source: string; section: string; clause: string; impact: string;
   }[];
 };
+
+export function fetchStockSnapshot(code: string) {
+  return fetchWithin5s<Sections>(`/api/stocks/${encodeURIComponent(code)}/snapshot`);
+}
 
 export function fetchPanel(code: string) {
   return fetchWithin5s<Panel | null>(`/api/stocks/${encodeURIComponent(code)}/analysis`);

@@ -415,6 +415,14 @@ def _candles(
     }, notes
 
 
+def daily_snapshot(cache_root: Path, code: str, now: datetime) -> dict[str, Any] | None:
+    """공개 차트용 최근 60개 일봉만 읽는다."""
+    try:
+        return _candles(cache_root, code, "1D", now, 60)[0]
+    except _Unavailable:
+        return None
+
+
 def _raw_item(stored: Mapping[str, Any], item: str, now: datetime) -> tuple[Any, str]:
     entry = _dict(stored.get(item))
     if "data" not in entry:

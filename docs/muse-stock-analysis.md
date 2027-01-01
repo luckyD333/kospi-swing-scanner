@@ -37,7 +37,7 @@ kind는 `disclosure` 또는 `news`다. 뉴스는 section에 해당 문단이나 
 
 ## 서버가 직접 조회하는 항목
 
-시세, 5거래일 수급, 최대 60개 일봉, 공시와 뉴스는 화면에서 `GET /api/stocks/{code}/analysis/{section}`을 병렬 호출한다. section은 quote, flow, chart, disclosure, news 중 하나다. Muse에서 이 원시 데이터를 중복 전송할 필요는 없다. 서버는 식별자가 있는 문서의 원문을 확인하고, 원문을 읽지 못하면 미확인으로 표시한다. 분석 시점에 Muse가 사용한 근거는 최신 조회와 구분해서 유지한다.
+먼저 `GET /api/stocks/{code}/snapshot`에서 일봉·수급·뉴스·공시 저장본을 받아 표시한다. 최신 조회가 실패하면 저장 시각과 함께 유지한다. 시세, 5거래일 수급, 최대 60개 일봉, 공시와 뉴스는 화면에서 `GET /api/stocks/{code}/analysis/{section}`을 병렬 호출한다. section은 quote, flow, chart, disclosure, news 중 하나다. Muse에서 이 원시 데이터를 중복 전송할 필요는 없다. 서버는 식별자가 있는 문서의 원문을 확인하고, 원문을 읽지 못하면 미확인으로 표시한다. 분석 시점에 Muse가 사용한 근거는 최신 조회와 구분해서 유지한다.
 
 ## 결과 확인
 

@@ -43,6 +43,9 @@ function mockData({ signal, expired, second, staleScan, ai, score, candidate, fa
     const key = url.split('/api/')[1];
     if (fail.includes(key)) return new Response(null, { status: 503 });
     if (key.endsWith('/analysis')) return Response.json(null);
+    if (key.endsWith('/snapshot')) return Response.json({
+      chart: { fetched_at: '2026-12-28T16:45:00+09:00', data: [{ date: '20261228', close: 33000, volume: 500 }] },
+    });
     if (key.startsWith('signals/')) {
       return signal ? Response.json({
         ticker: code, name: '가나', live_quote: { current_price: 1100, change_pct: 0 }, fundamentals: { per: 9 },
@@ -87,6 +90,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 it('중복 선정 종목은 출처별 이유를 각각 표시하고 응답에 섞인 수식 가격은 표시하지 않는다', async () => {
   const { host, text, sources } = await render({ signal: true, ai: true, score: 75 });
   expect(sources).toEqual(['전략 신호', 'AI 분석', '기술 분석']);
+  expect(host.querySelector('#deep-analysis')!.textContent).toMatch(/저장본.*33,000원/);
   expect(host.querySelector('#source-strategy')!.textContent).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
   expect(host.querySelector('#source-ai')!.textContent).toMatch(/3위.*거래량을 동반한 돌파/);
   expect(host.querySelector('#source-screen')!.textContent).toMatch(/75.*점수 60점 이상/);

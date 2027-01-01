@@ -15,6 +15,7 @@ from __future__ import annotations
 # (method, path) -> "web" | "external"
 ENDPOINT_LAYERS: dict[tuple[str, str], str] = {
     # web: 공개 조회
+    ("GET", "/api/stocks/{code}/snapshot"): "web",
     ("GET", "/api/stocks/{code}/analysis"): "web",
     ("GET", "/api/stocks/{code}/analysis/{section}"): "web",
     ("GET", "/api/health"): "web",

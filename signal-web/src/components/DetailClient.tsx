@@ -12,7 +12,7 @@ import { signalStatusBadge } from '@/lib/signal-colors';
 import MenuRow from '@/components/MenuRow';
 import TopNav from './TopNav';
 import PriceDisplay from './PriceDisplay';
-import DeepAnalysis, { useAnalysis } from './DeepAnalysis';
+import DeepAnalysis, { type Sections, useAnalysis } from './DeepAnalysis';
 import { formatChange, formatKST, formatPrice } from '@/lib/judge';
 import { directionOf } from '@/lib/home-grid';
 import DetailSection from './DetailSection';
@@ -27,6 +27,7 @@ export interface DetailSource {
 
 interface Props {
   detail: DetailProps;
+  saved?: Sections;
   evidence?: Panel['evidence'];
   // 종목을 선정한 출처. 배지를 누르면 해당 구역으로 이동한다.
   sources?: DetailSource[];
@@ -87,7 +88,7 @@ function Match({ match }: { match: MatchProps }) {
 }
 
 export default function DetailClient({
-  detail, evidence, sources = [], notices = [], priceSource, showStrategy = true, children,
+  detail, saved, evidence, sources = [], notices = [], priceSource, showStrategy = true, children,
   marketIndices, targetDateDisplay, marketBreadth, marketAxes, fearGreed, vKospi, marketPhase, scanFreshnessWarning,
 }: Props) {
   const router = useRouter();
@@ -176,7 +177,7 @@ export default function DetailClient({
             fontSize="clamp(26px, 3vw, 34px)"
           />
           <div className={styles.meta}>
-            거래량 {live?.volume?.toLocaleString('ko-KR') ?? sections.chart?.data.at(-1)?.volume.toLocaleString('ko-KR') ?? detail.volumeDisplay}
+            거래량 {live?.volume?.toLocaleString('ko-KR') ?? (sections.chart ?? saved?.chart)?.data.at(-1)?.volume.toLocaleString('ko-KR') ?? detail.volumeDisplay}
             {sections.quote ? <span>시세 · {formatKST(live?.time || sections.quote.fetched_at)}</span>
               : <span>{priceSource && '가격 기준: ' + priceSource} {sections.quote === null && '현재가 조회 실패'}</span>}
           </div>
@@ -187,7 +188,7 @@ export default function DetailClient({
           <a key={id} href={'#' + id} aria-current={active === id ? 'location' : undefined}>{label}</a>)}
       </nav>
       <main>
-      <DeepAnalysis sections={sections} evidence={evidence} />
+      <DeepAnalysis saved={saved} sections={sections} evidence={evidence} />
       {children}
       <DetailSection id="source-strategy" title="전략 선정 근거">
         {meta && <p className={styles.meta}>{meta}</p>}
