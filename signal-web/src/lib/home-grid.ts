@@ -6,7 +6,7 @@ import { formatChange, formatKST } from './judge';
 import { summaryFor } from './llm-judgments';
 
 // 이 점수부터 스크리너가 선정한 종목으로 본다.
-export const SCREEN_MIN_SCORE = 70;
+export const SCREEN_MIN_SCORE = 60;
 
 export function homeMuse(data: MusePreview | null) {
   if (!data?.latest) return data ? { picks: [], generated_at: null } : null;
@@ -65,7 +65,7 @@ function standaloneCard(item: Muse['picks'][number] | Screen['stocks'][number], 
     ticker: item.code, name: item.name, currentPrice: item.price ?? null,
     priceDisplay: item.price?.toLocaleString('ko-KR') ?? '—', changeDisplay: formatChange(item.pct_change),
     direction: directionOf(item.pct_change),
-    strategyId: ai ? 'muse' : 'screen', strategyLabel: ai ? 'AI 추천' : item.verdict || stage || '—',
+    strategyId: ai ? 'muse' : 'screen', strategyLabel: ai ? `추천 순위 ${item.rank}위` : item.verdict || stage || '—',
     stage, score: item.score ?? null, rank: ai ? item.rank : null,
     signalStatus: null, signalComponents: [], timeframe: '—', generatedAtDisplay: '—',
     reward1Pct: null, rsi: null, signalDate: null, decisionScore: null,
@@ -107,7 +107,7 @@ export function cardsForSource(cards: GridCard[], source: 'ALL' | Source): GridC
 
 export const SORT_OPTIONS = [
   { value: 'composite', label: '추천순' },
-  { value: 'ai', label: 'AI 매매 신뢰도' },
+  { value: 'ai', label: '신뢰도' },
   { value: 'signal', label: '신호 강도' },
   { value: 'decision', label: '잠재력 점수' },
   { value: 'opportunity', label: '기회 점수' },

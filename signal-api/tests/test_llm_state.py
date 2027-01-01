@@ -1,7 +1,6 @@
 """LLM 입력용 원시 상태 조회: 토큰 인증, 저장된 파일만 사용, 읽기 전용."""
 from __future__ import annotations
 
-import json
 import os
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +11,8 @@ import pytest
 import requests
 from app.main import app
 from httpx import ASGITransport, AsyncClient, Response
+
+from tests.conftest import store_write
 
 TOKEN = "test-token"
 CODE = "000010"
@@ -33,9 +34,9 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(requests.sessions.Session, "request", blocked)
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("SIGNAL_API_CACHE_ROOT", raising=False)
-    monkeypatch.setenv("MUSE_INGEST_TOKEN", TOKEN)
+    monkeypatch.setenv("SIG_BORA_INGEST_TOKEN", TOKEN)
     (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "judge_screen.json").write_text(json.dumps({
+    store_write(tmp_path / "data", "judge_screen", {
         "generated_at": SAVED, "failed": [],
         "stocks": [{
             "code": CODE, "name": "가나", "market": "KOSPI", "price": 10000, "pct_change": 1.2,
@@ -44,7 +45,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             "votes24": {"buy": 15}, "supports": [{"price": 9700, "strength": 12}], "resistances": [],
             "breakout_line": None,
         }],
-    }, ensure_ascii=False), encoding="utf-8")
+    })
     _save_bar(tmp_path / ".cache", 10000.0)
     return tmp_path
 
@@ -59,7 +60,7 @@ def _save_bar(cache_root: Path, close: float) -> None:
 
 
 async def _get(code: str = CODE, token: str | None = TOKEN) -> Response:
-    headers = {} if token is None else {"X-Muse-Token": token}
+    headers = {} if token is None else {"X-Sig-Bora-Token": token}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.get(f"/api/llm-state/{code}", headers=headers)
 
@@ -72,8 +73,14 @@ def _keys(value: Any) -> set[str]:
     return set()
 
 
+def _files(root: Path) -> dict[Path, tuple[int, int]]:
+    """남아 있는 파일의 크기와 수정 시각. SQLite 가 조회 중 잠깐 만들었다 지우는
+    -shm, -wal 은 남지 않으므로 여기서 걸러지지 않고, 남으면 새 항목으로 잡힌다."""
+    return {path: (path.stat().st_size, path.stat().st_mtime_ns) for path in root.rglob("*") if path.is_file()}
+
+
 async def test_returns_raw_state_from_saved_files(root: Path) -> None:
-    before = {path: path.stat().st_mtime_ns for path in root.rglob("*")}
+    before = _files(root)
     response = await _get()
     state = response.json()
     assert (response.status_code, response.headers["cache-control"]) == (200, "no-store")
@@ -83,14 +90,14 @@ async def test_returns_raw_state_from_saved_files(root: Path) -> None:
     assert state["stock"]["candles"]["bars"][-1]["close"] == 10000
     assert "stock.news" in {item["field"] for item in state["missing"]}
     assert not _keys(state) & {"score", "verdict", "plan", "stop", "target", "rr", "votes24"}
-    assert {path: path.stat().st_mtime_ns for path in root.rglob("*")} == before, "파일을 만들거나 바꾸지 않는다"
+    assert _files(root) == before, "파일을 만들거나 바꾸지 않는다"
 
 
 async def test_auth(monkeypatch: pytest.MonkeyPatch) -> None:
     for token in (None, "wrong"):
         response = await _get(token=token)
         assert (response.status_code, response.json()) == (401, {"error": "unauthorized"})
-    monkeypatch.delenv("MUSE_INGEST_TOKEN")
+    monkeypatch.delenv("SIG_BORA_INGEST_TOKEN")
     assert (await _get()).status_code == 503
 
 
@@ -110,7 +117,7 @@ async def test_unknown_stock_reports_missing() -> None:
 async def _get_timeframe(timeframe: str) -> Response:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.get(
-            f"/api/llm-state/{CODE}", params={"timeframe": timeframe}, headers={"X-Muse-Token": TOKEN},
+            f"/api/llm-state/{CODE}", params={"timeframe": timeframe}, headers={"X-Sig-Bora-Token": TOKEN},
         )
 
 

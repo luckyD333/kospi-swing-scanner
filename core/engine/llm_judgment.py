@@ -81,7 +81,7 @@ class AdjustedPrices:
 
 @dataclass(frozen=True, slots=True)
 class ValidationResult:
-    """prices 와 rr 은 탈락해도 계산할 수 있었으면 기록용으로 남긴다. 주문·전송에는 passed 가 True 일 때만 쓴다.
+    """prices 와 rr 은 탈락해도 계산할 수 있었으면 표시용으로 남긴다. 주문에는 passed 가 True 일 때만 쓴다.
 
     action, excludeCode, win_prob, reason 은 최종 표시 값이다. LLM 원문과 다를 수 있으므로 원문은 따로 보관한다.
     """
@@ -204,6 +204,18 @@ def _price_rule_failures(priced: PriceJudgment, prices: AdjustedPrices, style: S
     return failures
 
 
+def _submitted_prices(raw: Any) -> AdjustedPrices | None:
+    """진입을 제외한 판정에 함께 보낸 가격. 화면에 표시만 하므로 형식과 순서가 맞지 않으면 버린다."""
+    if isinstance(raw, Mapping) and raw.get("action") == "skip":
+        raw = {**raw, "action": "limit_pullback", "excludeCode": None}
+    try:
+        priced = parse_price_judgment(raw)
+    except JudgmentError:
+        return None
+    prices = adjust_prices(priced)
+    return prices if 0 < prices.stop < prices.entry < prices.target else None
+
+
 def _submitted_skip_code(raw: Any) -> str | None:
     """다른 필드가 틀린 skip 응답에서도 제외 코드는 남긴다."""
     if isinstance(raw, Mapping) and raw.get("action") == "skip" and raw.get("excludeCode") in EXCLUDE_CODES:
@@ -214,7 +226,7 @@ def _submitted_skip_code(raw: Any) -> str | None:
 def validate_judgment(filter_raw: Any, price_raw: Any, style: Style) -> ValidationResult:
     """두 응답을 함께 검증한다. 잘못된 LLM 응답은 예외가 아니라 탈락으로 돌려준다.
 
-    필터가 진입을 제외하면 가격 응답은 보지 않는다. style 은 호출부가 정하는 값이라 잘못되면 ValueError 다.
+    필터가 진입을 제외하면 가격 응답은 표시할 가격만 읽고 규칙은 검사하지 않는다. style 은 호출부가 정하는 값이라 잘못되면 ValueError 다.
     승률과 근거는 가격 판정의 값이 최종이고, 필터에서 탈락했거나 가격 판정이 없으면 필터의 값이다.
     """
     if style not in STOP_CAP_PCT:
@@ -222,10 +234,13 @@ def validate_judgment(filter_raw: Any, price_raw: Any, style: Style) -> Validati
     try:
         screened = parse_filter_judgment(filter_raw)
     except JudgmentError as exc:
-        return ValidationResult(False, tuple(f"filter_invalid:{name}" for name in exc.fields))
+        return ValidationResult(
+            False, tuple(f"filter_invalid:{name}" for name in exc.fields), prices=_submitted_prices(price_raw),
+        )
     if not screened.passed:
         return ValidationResult(
-            False, ("filter_skip",), excludeCode=screened.excludeCode, action="skip",
+            False, ("filter_skip",), prices=_submitted_prices(price_raw),
+            excludeCode=screened.excludeCode, action="skip",
             win_prob=screened.win_prob, reason=screened.reason,
         )
 
@@ -247,7 +262,8 @@ def validate_judgment(filter_raw: Any, price_raw: Any, style: Style) -> Validati
     final = screened if reasons else priced
     if isinstance(priced, SkipJudgment):
         return ValidationResult(
-            False, (*reasons, "price_skip"), excludeCode=priced.excludeCode, action="skip",
+            False, (*reasons, "price_skip"), prices=_submitted_prices(price_raw),
+            excludeCode=priced.excludeCode, action="skip",
             win_prob=final.win_prob, reason=final.reason,
         )
     if priced.win_prob < MIN_WIN_PROB:

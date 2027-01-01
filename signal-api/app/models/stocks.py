@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BeforeValidator, Field, field_validator
@@ -59,3 +59,39 @@ class StockNews(_StrictModel):
 
 class StockNewsBatch(_StrictModel):
     items: Annotated[list[StockNews], Field(min_length=1, max_length=100)]
+
+
+class Opinion(_StrictModel):
+    name: Annotated[NonBlank, Field(max_length=60)]
+    verdict: Annotated[NonBlank, Field(max_length=30)]
+    reason: Annotated[NonBlank, Field(max_length=1500)]
+
+
+class DocumentEvidence(_StrictModel):
+    kind: Literal["disclosure", "news"]
+    title: Annotated[NonBlank, Field(max_length=200)]
+    url: Annotated[str, Field(max_length=2000, pattern=r"^https://[^\s\\]+$")]
+    published_at: AwareDatetime
+    source: Annotated[NonBlank, Field(max_length=100)]
+    section: Annotated[NonBlank, Field(max_length=200)]
+    clause: Annotated[NonBlank, Field(max_length=500)]
+    impact: Annotated[NonBlank, Field(max_length=500)]
+
+    @field_validator("url")
+    @classmethod
+    def check_source(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if not parsed.hostname or parsed.username is not None or parsed.port not in (None, 443):
+            raise ValueError("원문 출처 주소를 확인하세요")
+        return value
+
+
+class PanelAnalysis(_StrictModel):
+    generated_at: AwareDatetime
+    summary: Annotated[NonBlank, Field(max_length=2000)]
+    risks: Annotated[NonBlank, Field(max_length=2000)]
+    agreement: Annotated[NonBlank, Field(max_length=1500)]
+    disagreement: Annotated[NonBlank, Field(max_length=1500)]
+    masters: Annotated[list[Opinion], Field(min_length=12, max_length=12)]
+    experts: Annotated[list[Opinion], Field(min_length=12, max_length=12)]
+    evidence: Annotated[list[DocumentEvidence], Field(max_length=20)] = Field(default_factory=list)

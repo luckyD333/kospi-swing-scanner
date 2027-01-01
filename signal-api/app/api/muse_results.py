@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import fcntl
-import hmac
 import logging
 import os
+import sqlite3
 import sys
 import threading
 from collections.abc import Callable, Iterator
@@ -20,10 +20,19 @@ from fastapi.routing import APIRoute
 from ..models.muse import KST, MuseResultsFile, MuseResultsPayload
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from core.dates import previous_session  # noqa: E402
 from core.store import Store  # noqa: E402
 from core.store.files import write_json_atomic  # noqa: E402
+from core.store.ticker_values import (  # noqa: E402
+    PRICES,
+    Recommendation,
+    apply_recommendation,
+    load_values,
+)
 from ..public_prices import public_muse
 from ..public_text import forbidden
+from ..services.external_auth import shared_token, token_error
+from ..services.web_data import llm_summaries
 
 logger = logging.getLogger(__name__)
 _MAX_BODY_BYTES = 256 * 1024
@@ -36,15 +45,9 @@ class MuseResultsMalformedError(Exception):
 
 
 def _auth_error(request: Request) -> JSONResponse | None:
-    token = os.getenv("MUSE_INGEST_TOKEN", "").strip()
-    if not token:
+    if not shared_token():
         return JSONResponse(status_code=503, content={"error": "muse_ingest_not_configured"})
-    # 비ASCII str 은 compare_digest 가 TypeError 를 내므로 bytes 로 비교한다.
-    # Starlette 은 헤더를 latin-1 로 디코딩하므로 같은 방식으로 원래 bytes 를 복원한다.
-    supplied = request.headers.get("X-Muse-Token", "").encode("latin-1")
-    if not hmac.compare_digest(supplied, token.encode("utf-8")):
-        return JSONResponse(status_code=401, content={"error": "unauthorized"})
-    return None
+    return token_error(request, "read" if request.method == "GET" else "write")
 
 
 async def _read_limited_body(request: Request, limit: int) -> bytes | None:
@@ -146,11 +149,25 @@ def _write_atomic(path: Path, body: dict[str, Any]) -> None:
     write_json_atomic(path, body, indent=2, fsync=True, tmp_style="mkstemp")
 
 
-def _write_history(path: Path, history: list[dict[str, Any]]) -> None:
-    """추천 이력을 SQLite와 호환 파일에 함께 쓴다."""
+def recommendations(result: dict[str, Any]) -> dict[str, Recommendation]:
+    """추천 1건에서 종목별로 최종 값에 반영할 항목."""
+    judged_at = datetime.fromisoformat(result["generated_at"])
+    return {
+        pick["code"].upper(): Recommendation(
+            judged_at=judged_at, passed=pick["filter_passed"], confidence=pick["win_prob"], score=pick["score"],
+            **{name: pick[name] for name in PRICES},
+        )
+        for pick in result["picks"]
+    }
+
+
+def _write_history(
+    path: Path, history: list[dict[str, Any]], also: Callable[[sqlite3.Connection], None] | None = None,
+) -> None:
+    """추천 이력을 SQLite와 호환 파일에 함께 쓴다. also 는 한 트랜잭션에 저장할 최종 값 변경이다."""
     Store(path.parent).write(
         "muse_results", {"history": history}, compat_path=path,
-        indent=2, fsync=True, tmp_style="mkstemp",
+        indent=2, fsync=True, tmp_style="mkstemp", also=also,
     )
 
 
@@ -189,11 +206,9 @@ def _screen_path() -> Path:
 
 def _stock_codes(payload: MuseResultsPayload) -> set[str] | None:
     """당일 또는 직전 거래일 판정 목록. 마감본(15:45)도 당일 판정(16:10)보다 먼저 도착한다."""
-    from exchange_calendars import get_calendar
-
     path = _screen_path()
     try:
-        screen = Store(path.parent).read("judge_screen", compat_path=path)
+        screen = Store(path.parent, api=True).read("judge_screen", compat_path=path)
         raw = screen["generated_at"]
         stamp = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
         if stamp.tzinfo is None:
@@ -202,7 +217,7 @@ def _stock_codes(payload: MuseResultsPayload) -> set[str] | None:
         snapshot = stamp.astimezone(KST).date()
         if snapshot != day and (
             snapshot > day
-            or get_calendar("XKRX").date_to_session(day - timedelta(days=1), direction="previous").date() != snapshot
+            or previous_session(day) != snapshot
         ):
             return None
         return {row["code"].upper() for key in ("stocks", "failed") for row in screen[key]} or None
@@ -249,7 +264,12 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
         # 늦게 도착한 지난 추천은 저장하지 않고 시황 API 와 같은 상태값으로 알린다.
         accepted = any(row is entry for row in history)
         if accepted:
-            _write_history(path, history)
+            def apply(conn: sqlite3.Connection) -> None:
+                for code, rec in recommendations(entry).items():
+                    apply_recommendation(conn, code, rec, datetime.now(KST))
+
+            # 최신 추천만 최종 값이 된다. 최신본보다 이른 마감본은 가상 계좌용으로 보관만 한다.
+            _write_history(path, history, apply if history[0] is entry else None)
 
     return JSONResponse(
         status_code=201,
@@ -262,17 +282,31 @@ def post_muse_results(payload: MuseResultsPayload) -> JSONResponse:
     )
 
 
+def _with_final_values(latest: dict[str, Any], db_path: Path) -> dict[str, Any]:
+    """만료 전에는 최종 통과 여부, 점수, 승률을 반영한다. 가격은 다른 화면과 같은 요약의 값이다."""
+    codes = [pick["code"] for pick in latest["picks"]]
+    summaries = llm_summaries(codes)  # LLM 판정의 조기 만료를 확인해 저장한다. 최종 값과 지금 시각은 그 뒤에 구한다
+    values, now = load_values(db_path, codes), datetime.now(KST)
+    for pick in latest["picks"]:
+        final = values.get(pick["code"].upper())
+        if final and not final.expired(now):
+            pick.update(filter_passed=final.passed, score=final.score, win_prob=final.confidence)
+        if summary := summaries.get(pick["code"].upper()):
+            pick.update({name: summary[name] for name in PRICES})
+    return latest
+
+
 @router.get("/muse-results")
 def get_muse_results(view: str = "full") -> JSONResponse:
     """최신 추천 리스트만 반환한다. history 는 하위호환용 빈 배열이다."""
     path = _results_path()
     try:
         history = _load_history(path)
-    except MuseResultsMalformedError:
+        latest = _with_final_values(public_muse(history[0]), Store(path.parent).db_path) if history else None
+    except (MuseResultsMalformedError, OSError):
         return _malformed_response()
     if len(_retain(history)) < len(history):
         _purge_past(path)
-    latest = public_muse(history[0]) if history else None
     if latest and view in ("home", "timestamp"):
         # 홈 카드와 스크리너 시각 비교에는 회의 전문·투표 내역이 필요 없다.
         fields = ("code", "name", "price", "pct_change", "entry", "stop", "target", "score", "stage", "rank")

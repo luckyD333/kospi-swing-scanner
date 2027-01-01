@@ -5,6 +5,8 @@ from app.main import app
 import app.api.signals as signals_module
 import app.api.market as market_module
 from app.services.signal_loader import SignalLoader
+
+from tests.conftest import store_damage, store_write
 from app.services.market_loader import MarketLoader
 
 
@@ -67,10 +69,9 @@ async def test_signals_returns_503_when_file_missing(with_no_signals):
     assert r.headers.get("retry-after") == "3600"
 
 
-async def test_signals_returns_503_on_malformed_json(tmp_path, monkeypatch):
-    bad = tmp_path / "signals.json"
-    bad.write_text("{ not valid json }", encoding="utf-8")
-    monkeypatch.setattr(signals_module, "_loader", SignalLoader(bad))
+async def test_signals_returns_503_on_malformed_json(signals_file, tmp_path, monkeypatch):
+    store_damage(tmp_path, "signals", "{ not valid json }")
+    monkeypatch.setattr(signals_module, "_loader", SignalLoader(signals_file))
     async with _make_client() as c:
         r = await c.get("/api/signals")
     assert r.status_code == 503
@@ -223,8 +224,7 @@ async def test_signals_overlays_market_breadth_and_axes(
     base = _json.loads(market_file.read_text(encoding="utf-8"))
     base["market_breadth"] = {"1d": {"up_ratio": 0.62, "above_ma20_ratio": 0.45, "avg_atr_pct": 1.2, "top_volume_return_avg": 0.003}}
     base["market_axes"] = {"1d": {"trend_score": 24, "volatility_regime": "MID"}}
-    mf = tmp_path / "market_with_axes.json"
-    mf.write_text(_json.dumps(base), encoding="utf-8")
+    mf = store_write(tmp_path, "market_snapshot", base)
     monkeypatch.setattr(signals_module, "_loader", SignalLoader(signals_file))
     monkeypatch.setattr(signals_module, "_market_loader", MarketLoader(mf))
 
@@ -272,8 +272,7 @@ async def test_signals_overlays_fear_greed(
     (tmp_path / "fear_greed_peers.json").write_text(
         _json.dumps({"checked_at": "2026-12-29T14:00:00+09:00", "items": [peer]}), encoding="utf-8",
     )
-    mf = tmp_path / "market_with_fear_greed.json"
-    mf.write_text(_json.dumps(base), encoding="utf-8")
+    mf = store_write(tmp_path, "market_snapshot", base)
     monkeypatch.setattr(signals_module, "_loader", SignalLoader(signals_file))
     monkeypatch.setattr(signals_module, "_market_loader", MarketLoader(mf))
 
@@ -313,8 +312,7 @@ async def test_signals_overlays_vkospi_separately(
         "percentile_90d": 88.9,
         "status": "informational",
     }
-    mf = tmp_path / "market_with_vkospi.json"
-    mf.write_text(_json.dumps(base), encoding="utf-8")
+    mf = store_write(tmp_path, "market_snapshot", base)
     monkeypatch.setattr(signals_module, "_loader", SignalLoader(signals_file))
     monkeypatch.setattr(signals_module, "_market_loader", MarketLoader(mf))
 
@@ -338,8 +336,7 @@ async def test_signals_includes_market_phase_as_separate_field(
         "signals": [],
         "status": "informational",
     }
-    mf = tmp_path / "market_with_phase.json"
-    mf.write_text(_json.dumps(base), encoding="utf-8")
+    mf = store_write(tmp_path, "market_snapshot", base)
     monkeypatch.setattr(signals_module, "_loader", SignalLoader(signals_file))
     monkeypatch.setattr(signals_module, "_market_loader", MarketLoader(mf))
 

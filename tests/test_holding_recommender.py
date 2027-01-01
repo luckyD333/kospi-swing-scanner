@@ -9,6 +9,7 @@ mock JSON 으로 결합 규칙 검증:
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -302,3 +303,13 @@ def test_v2_regime_missing_in_modifier_silent_skip(mock_recs_v2, tmp_path):
     # BEAR primary n_trades=50 >= 30 → OK
     assert out.status == "OK"
     assert out.recommended_bars == 3
+
+
+def test_손상_DB에_추천_파일이_없으면_추천_없이_계속한다(tmp_path, caplog):
+    """선택 입력이라 조회 실패도 추천 없음으로 두고, 마감 배치의 스캔이 멈추지 않는다."""
+    (tmp_path / "sigbora.sqlite3").write_bytes(b"broken")
+    p = tmp_path / "rec.json"
+    assert not p.exists()
+    with caplog.at_level(logging.ERROR):
+        assert load_recommendations(p) == {}
+    assert "holding_recommendations 조회 실패" in caplog.text

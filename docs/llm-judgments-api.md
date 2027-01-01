@@ -4,31 +4,33 @@
 
 | 메서드 | 경로 | 인증 | 용도 |
 |---|---|---|---|
-| `GET` | `/api/llm-state/{ticker}` | `X-Muse-Token` | 판정에 넣을 원시 상태 |
-| `GET` | `/api/llm-judgments/targets` | `X-Muse-Token` | 판정할 종목 목록 |
-| `POST` | `/api/llm-judgments` | `X-Muse-Token` | 판정 1건 저장 |
-| `POST` | `/api/llm-judgments/batch` | `X-Muse-Token` | 판정 여러 건 저장 |
-| `GET` | `/api/llm-judgments/summary` | 없음 | 종목별 대표 판정의 신뢰도·상태·진입가 |
+| `GET` | `/api/llm-state/{ticker}` | 토큰 | 판정에 넣을 원시 상태 |
+| `GET` | `/api/llm-judgments/targets` | 토큰 | 판정할 종목 목록 |
+| `POST` | `/api/llm-judgments` | 토큰 | 판정 1건 저장 |
+| `POST` | `/api/llm-judgments/batch` | 토큰 | 판정 여러 건 저장 |
+| `GET` | `/api/llm-judgments/summary` | 없음 | 종목별 대표 판정의 신뢰도·상태·진입가·손절가·목표가 |
 | `GET` | `/api/llm-judgments/{ticker}` | 없음 | 종목의 대표 판정과 최신 판정(공개 필드) |
 
 **대표 판정**은 `source`가 `universe`, `timeframe`이 `1D`, `style`이 `swing`인 판정 중 `judged_at`이 가장 늦은 1건이다.
 
-토큰은 [muse-results](./muse-results-api.md#서버-설정)와 같은 `MUSE_INGEST_TOKEN`이다.
+공용 토큰(`SIG_BORA_INGEST_TOKEN`)이나 [서비스 토큰](./external-service-api.md)을 `X-Sig-Bora-Token` 또는 `Authorization: Bearer`로 보낸다. 서비스 토큰은 조회에 읽기 권한, 전송에 쓰기 권한이 필요하다. 서버에 공용 토큰이 없으면 서비스 토큰을 보내도 503이다.
+
+새 대표 판정을 저장하면 종목별 최종 값에서 점수만 유지한다. 다른 서비스가 수정한 값도 새 판정의 값으로 바뀐다. 탈락한 판정의 가격도 저장한다. 판정에 쓸 수 있는 가격이 없으면 만료되지 않은 기존 가격을 유지한다. 중복 전송이나 대표가 되지 않은 판정은 최종 값을 바꾸지 않는다.
 
 ## GET /api/llm-state/{ticker}
 
-`build_state`의 결과를 그대로 준다. 배치가 저장한 파일만 읽고 외부를 호출하지 않는다. 읽지 못한 항목은 `missing`에 사유와 함께 남으므로, 처음 보는 종목 코드도 200이다.
+`build_state`의 결과를 그대로 준다. 배치가 저장한 DB 문서와 파일을 읽고 외부를 호출하지 않는다. 읽지 못한 항목은 `missing`에 사유와 함께 남으므로, 처음 보는 종목 코드도 200이다.
 
 쿼리 `timeframe`은 `1D`(기본값) 또는 `10m`이다. 다른 값은 422 `{"error":"invalid_timeframe"}`이다.
 
 | 환경변수 | 기본값 | 설명 |
 |---|---|---|
-| `SIGNAL_API_DATA_DIR` | `data` | `judge_screen.json` 등이 있는 디렉터리 |
+| `SIGNAL_API_DATA_DIR` | `data` | `sigbora.sqlite3`와 호환 JSON이 있는 디렉터리 |
 | `SIGNAL_API_CACHE_ROOT` | `SIGNAL_API_DATA_DIR` 옆의 `.cache` | 일봉과 1분봉 캐시. signal-api 실행 계정에 읽기 권한이 필요하다 |
 
 ## GET /api/llm-judgments/targets
 
-판정 유니버스 전체와 화면에 나오는 종목(최신 AI 추천, 전략 신호)을 합쳐 중복 없이 준다. 스크리너는 유니버스 전체를 보이고, 홈과 후보 화면의 종목은 모두 이 목록에서 나온다. 저장된 파일만 읽는다.
+판정 유니버스 전체와 화면에 나오는 종목(최신 AI 추천, 현재 보유 종목, 전략 신호)을 합쳐 중복 없이 준다. 스크리너는 유니버스 전체를 보이고, 홈과 후보 화면의 종목은 모두 이 목록에서 나온다. 저장된 파일만 읽는다.
 
 쿼리 `mode`는 `full`(기본값, 전체) 또는 `delta`(다시 판정할 종목만)다. 다른 값은 422 `{"error":"invalid_mode"}`이다.
 
@@ -64,7 +66,7 @@
 
 `input_hash`는 종목 코드, 최근 확정 봉 60개, 수급, 지지·저항, 52주 고저의 SHA-256이다. 조회 시각, 진행 중인 봉, 현재가, 순위, 거래대금은 넣지 않는다. 지수나 환율 같은 시장 공통 자료도 빠지므로 시장만 움직였을 때 전 종목이 대상이 되지 않는다.
 
-`judge_screen.json`이 없거나 손상됐으면 503 `{"error":"stock_universe_unavailable"}`이다. 일부 종목만 주지 않는다. 인증 오류는 아래 표와 같다.
+판정 문서가 DB에 없거나 손상됐으면 503 `{"error":"stock_universe_unavailable"}`이다. 일부 종목만 주지 않는다. 인증 오류는 아래 표와 같다.
 
 ## POST /api/llm-judgments
 
@@ -92,13 +94,14 @@
 
 본문 전체는 `state`를 포함해 256KB 이하여야 한다. `state`에는 [허용한 필드](./llm-judgments.md#금지-필드-검사)만 넣을 수 있다.
 
-성공 시 `201`. 탈락도 201이므로 `passed`를 확인한다.
+성공 시 `201`. 탈락도 201이므로 `passed`를 확인한다. `prices`는 탈락해도 세 가격의 순서가 맞으면 준다.
 
 ```json
 {
   "status": "stored", "id": "req-1", "code": "005930", "duplicate": false,
   "received_at": "2026-12-30T10:05:03+09:00", "history_count": 1,
-  "passed": false, "reject_reasons": ["rr_insufficient"], "prices": null
+  "passed": false, "reject_reasons": ["rr_insufficient"],
+  "prices": {"entry": 10000, "stop": 9600, "target": 10100, "chaseLimit": 10100}
 }
 ```
 
@@ -107,10 +110,11 @@
 | 상태 | 본문 | 원인 |
 |---|---|---|
 | 401 | `{"error":"unauthorized"}` | 토큰 없음 또는 불일치 |
+| 403 | `{"error":"scope_forbidden"}` | 서비스 권한 부족 |
 | 409 | `{"error":"judgment_conflict"}` | 같은 `id`로 다른 본문을 보냄 |
 | 413 | `{"error":"payload_too_large"}` | 본문이 256KB 초과 |
 | 422 | `{"detail":[...]}` | 스키마 위반 |
-| 422 | `{"error":"forbidden_public_text"}` | 문장에 보유 정보나 투표 수가 있음. "현재 100주 갖고 있어", "현재 100주 매수한 상태", "24인 중 15인이 매수 의견", "찬성은 총 15명", "내 매수가는 71,200원이다", "판정단 매수 15 · 중립 5" 같은 문장도 해당한다 |
+| 422 | `{"error":"forbidden_public_text"}` | [공개 금지 문구](#공개-금지-문구)가 있음 |
 | 422 | `{"error":"invalid_state"}` | `state`가 빈 객체이거나, 허용하지 않은 필드나 JSON으로 저장할 수 없는 값이 있음 |
 | 422 | `{"error":"state_code_mismatch"}` | `state.stock.code`가 없거나 `code`와 다름 |
 | 422 | `{"error":"state_summary_required"}` | `state_summary`가 없음 |
@@ -119,13 +123,26 @@
 | 503 | `{"error":"muse_ingest_not_configured"}` | 서버에 토큰 없음 |
 | 503 | `{"error":"llm_judgments_malformed"}` | 저장 파일 손상. 덮어쓰지 않는다 |
 
+### 공개 금지 문구
+
+판정 근거, 추천 이유, 최종 값의 `reason`처럼 공개하는 모든 문장에 같은 검사를 쓴다. 시황 본문(`/api/muse-market`)은 검사하지 않는다.
+
+| 종류 | 거절하는 예 |
+|---|---|
+| 보유 정보 | "현재 100주 갖고 있어", "현재 100주 매수한 상태", "내 매수가는 71,200원이다" |
+| 투표 수 | "24인 중 15인이 매수 의견", "찬성은 총 15명", "판정단 매수 15 · 중립 5" |
+| 2차 목표가 | "2차 목표가 12,500원", "2차 목표가 +10%", "두 번째 목표가는 1만2천원", "target2 12500" |
+| 2차 목표에 이어 적은 금액 | "2차 목표 12,500원", "Target 2 12,500원", "1차 목표 12,000원, 2차 12,500원" |
+
+"1차·2차 목표가 같아 한 번에 매도"처럼 2차 목표가가 같거나 없다고만 적고 글 전체에 다른 숫자나 가격 단위가 없으면 받는다. "2차 목표까지 10거래일", "2차 목표에서 50% 매도"처럼 "목표가"라고 쓰지 않고 금액도 잇지 않은 문장은 받는다.
+
 문장 검사는 `state`를 제외한 모든 문자열에 적용한다. "외국인 보유율" 같은 시장 지표와 "외국인이 100만 주를 샀다"처럼 외국인·기관 등이 주체인 매매는 허용한다. 주체와 수량 사이에 다른 내용이 끼면 막을 수 있다.
 
 ## POST /api/llm-judgments/batch
 
 본문은 `{"judgments": [...]}`이고 항목은 1~100건이다. 각 항목은 단건 전송과 같은 형식이며 같은 검사를 거친다. 항목마다 따로 저장하므로 틀린 항목이 있어도 나머지는 저장된다. 필터 제외와 가격 `skip`도 저장한다. 본문 전체는 1MB, 항목 하나는 256KB 이하여야 한다.
 
-처리했으면 항목이 모두 실패해도 200이다. `status`와 항목별 결과를 확인한다.
+처리했으면 항목이 모두 실패해도 200이다. 거래일 달력 범위보다 오래된 판정이나 SQLite 정수 범위를 넘는 목표가는 해당 항목만 거절한다. `status`와 항목별 결과를 확인한다.
 
 ```json
 {
@@ -155,50 +172,59 @@
 
 ```json
 {
-  "judgments": [{"code": "005930", "status": "valid", "confidence": 72, "entry": 70000,
+  "judgments": [{"code": "005930", "status": "valid", "confidence": 72, "price_confidence": 64,
+                 "entry": 70000, "stop": 67000, "target": 76000, "price_source": "final",
                  "judged_at": "2026-12-30T10:05:00+09:00", "expires_at": "2026-12-30T15:30:00+09:00"}],
   "unavailable": []
 }
 ```
 
-`confidence`는 필터 응답의 `win_prob`이며 읽을 수 없으면 `null`이다. `entry`는 `valid`일 때만 값이 있다. 이력 파일이 손상된 종목은 `judgments`에서 빠지고 `unavailable`에 들어간다.
+요약과 상세의 `representative`는 종목별 최종 값을 쓴다. 대표 판정이 없어도 추천이나 외부 서비스의 수정으로 최종 값이 생길 수 있다. `confidence`는 최종 신뢰도다. `price_confidence`는 가격 판정의 승률이며 판정이 계산한 가격이 아니면 `null`이다. `entry`, `stop`, `target`은 탈락하거나 만료돼도 주므로 `status`와 함께 판단한다. 세 가격은 항상 같은 곳의 값이며 어디서 왔는지는 `price_source`에 있다. 이력 파일이 손상된 종목은 `judgments`에서 빠지고 `unavailable`에 들어간다.
+
+| `price_source` | 가격을 계산한 곳. 위에서부터 먼저 있는 것을 쓴다 |
+|---|---|
+| `final` | 종목별 최종 값(LLM 판정, 새 추천, 외부 서비스의 수정) |
+| `recommendation` | 저장된 최신 AI 추천 |
+| `strategy` | 전략 신호의 매매 계획 |
+| `screener` | 스크리너의 매매 계획 |
+| `null` | 세 가격을 모두 계산한 곳이 없음 |
 
 | `status` | 의미 |
 |---|---|
-| `pending` | 대표 판정이 없음 |
-| `delayed` | 판정한 뒤 2거래일 이상 지남. 만료보다 먼저 본다 |
-| `expired` | [만료](#만료)됨. 다시 판정할 때까지 가격을 공개하지 않는다 |
-| `excluded` | 필터가 제외했거나 필터 승률이 기준 미만 |
+| `pending` | 대표 판정과 최종 값이 모두 없음 |
+| `delayed` | 최종 값이 만료됐고 대표 판정 뒤 2거래일 이상 지남 |
+| `expired` | 최종 값이 [만료](#만료)됨 |
+| `excluded` | 필터가 제외했거나 필터 승률이 기준 미만. 최종 값만 탈락한 경우도 포함 |
 | `skip` | 가격 응답이 `skip`이거나, 가격 승률 또는 손익비가 기준 미만 |
 | `invalid` | 응답 형식이나 가격 규칙이 틀렸거나 `state`가 없음 |
-| `valid` | 검증을 통과했고 아직 유효함 |
+| `valid` | 최종 값이 통과했고 만료되지 않음. 가격이 없을 수도 있음 |
 
 ### 만료
 
-아래 중 하나라도 해당하면 만료다. 전략 등 다른 출처의 판정에도 같은 규칙으로 가격을 뺀다.
+아래 중 하나라도 해당하면 만료다. 전략 등 다른 출처의 판정에도 같은 규칙을 쓴다. 만료돼도 가격은 계속 보여 준다.
 
 - `expires_at`이 지났다.
 - 판정일의 다음 거래일 08:10 KST에 도달했다. `expires_at`이 더 늦거나 없어도 마찬가지다.
 - 현재가가 판정 때보다 2% 이상 움직였다. `price_move_2pct`와 같은 가격을 비교한다. 판정 이후 시세를 확인할 수 없으면 가격 변동으로 만료시키지 않는다.
 - 판정에 사용한 `state`에 없던 뉴스나 공시를 감지했다. 제목과 발행 시각을 함께 비교한다.
 
-요약·상세·판정 대상 조회에서 감지한 조기 만료 시각을 해당 판정 이력에 저장한다. 시세가 돌아오거나 문서가 목록에서 빠져도 새 판정을 받기 전까지 만료가 유지된다. 요약의 `expires_at`은 전송된 값이고, 상세의 `expires_at`은 실제 적용되는 기한이다.
+요약·상세·판정 대상, 종목과 AI 추천 조회에서 감지한 조기 만료 시각을 해당 판정 이력에 저장한다. 시세가 돌아오거나 문서가 목록에서 빠져도 새 판정을 받기 전까지 만료가 유지된다. 최종 값의 판정 시각이 해당 판정과 같으면 최종 값도 조기 만료된다. 요약은 판정 시각과 실제 만료 시각이 대표 판정과 같으면 전송된 `expires_at`을 주고 그 외에는 최종 값의 기한을 준다. 상세는 실제 적용되는 기한을 준다.
 
-홈, 후보, AI 추천, 스크리너가 이 응답으로 AI 매매 신뢰도, 상태, 진입가를 표시한다. 응답에 사유가 없으므로 제외와 `skip` 사유는 종목 상세에서만 보여 준다.
+홈, 후보, AI 추천이 이 응답으로 신뢰도, 상태, 가격 승률, 세 가격을 표시한다. 스크리너는 같은 요약을 `GET /api/judge-screen?view=list` 의 `llm` 으로 받는다. 응답에 사유가 없으므로 제외와 `skip` 사유는 종목 상세에서만 보여 준다.
 
 ## GET /api/llm-judgments/{ticker}
 
 `status`(`ok` 또는 `empty`), `code`, `name`, `representative`, `judgments`를 준다.
 
-`representative`는 대표 판정이 있을 때만 있다. 같은 판정을 `judgments`에는 넣지 않는다.
+대표 판정 없이 최종 값이나 출처의 가격만 있어도 `status`는 `ok`이고 `representative`가 있다. 같은 판정을 `judgments`에는 넣지 않는다.
 
 | 필드 | 설명 |
 |---|---|
 | `status` | [summary](#get-apillm-judgmentssummary)와 같은 상태 |
-| `confidence`, `price_confidence` | 필터와 가격 응답의 `win_prob`. 읽을 수 없으면 `null` |
-| `reason` | 통과했으면 근거. 서버 규칙으로 탈락했으면 "손익비 1.5 미만" 같은 탈락 사유, LLM이 거부했으면 LLM의 사유. `valid`가 아니면 가격이 든 문장을 빼고, 거부 사유가 사라지면 `excludeCode`에 해당하는 문구를 표시한다 |
-| `prices` | `valid`일 때만 보정한 가격. 나머지는 `null` |
-| `judged_at`, `expires_at` | 판정 시각과 실제 기한. 전송한 기한, 다음 거래일 08:10 KST, 조기 만료 시각 중 가장 이른 시각을 적용한다 |
+| `confidence`, `price_confidence` | 최종 신뢰도와 가격 응답의 승률. 가격이 대표 판정과 다르면 가격 승률은 `null` |
+| `reason` | 외부 서비스가 근거를 바꾸면 수정한 값. 대표 판정에서 서버 규칙으로 탈락했으면 "손익비 1.5 미만" 같은 탈락 사유, LLM이 거부했으면 LLM의 사유. |
+| `prices`, `price_source` | 요약과 같은 가격과 출처. 가격이 대표 판정과 다르면 `chaseLimit`은 진입가다. 가격이 없으면 둘 다 `null` |
+| `judged_at`, `expires_at` | 최종 값의 판정 시각과 실제 기한. 대표 판정은 전송한 기한, 다음 거래일 08:10 KST, 조기 만료 시각 중 가장 이른 시각을 적용한다 |
 
 `judgments`에는 출처·전략·시간봉·매매 유형마다 `judged_at`이 가장 늦은 1건이 있다. `final`이 먼저이고 나머지는 최신순이다.
 
@@ -207,8 +233,8 @@
 | `source`, `strategy`, `timeframe`, `style` | 판정을 구분하는 값 |
 | `passed`, `reject_reasons` | 서버의 검증 결과와 [탈락 사유](./llm-judgments.md#검증-규칙) |
 | `action`, `excludeCode`, `win_prob` | [최종 결과](./llm-judgments.md#검증-결과). 손익비 미달이면 LLM이 진입을 골랐어도 `skip`, `rr_insufficient`다 |
-| `prices` | 호가 단위로 보정한 가격. 탈락했거나 [만료](#만료)됐으면 `null` |
-| `reason`, `state_summary` | 보낸 값. `reason`이 없으면 최종 결과의 근거. `prices`가 `null`이면 가격이 든 문장을 뺀다 |
+| `prices` | 호가 단위로 보정한 가격. 탈락했거나 [만료](#만료)돼도 주고, 쓸 수 있는 가격이 없으면 `null` |
+| `reason`, `state_summary` | 보낸 값. `reason`이 없으면 최종 결과의 근거. 2차 목표가 등 금지 문구가 있는 항목은 기존 이력이라도 전체를 `null`로 준다 |
 | `judged_at` | 보낸 값 |
 
 승률과 진입 판단을 저장하지 않던 이전 이력은 원문에서 `win_prob`, `action`, `excludeCode`, `reason`을 복원해 보여 준다. 원장은 고치지 않으며, 통과 여부와 탈락 사유, 가격은 수신 시점의 결과를 유지한다.
@@ -217,7 +243,7 @@
 
 ## 저장
 
-`<MUSE_DATA_DIR>/llm_judgments/<종목코드>.json`이 비공개 원장이다. 받은 원문, 입력 상태, 그 시점의 검증 결과를 한 건으로 저장한다. `MUSE_DATA_DIR`이 없으면 `SIGNAL_API_DATA_DIR`을 쓴다. 판정마다 상태 전체가 쌓이므로 파일 크기를 주기적으로 확인한다.
+기본 모드에서 비공개 원장은 SQLite에 저장하고 `<MUSE_DATA_DIR>/llm_judgments/<종목코드>.json`에도 함께 기록한다. 받은 원문, 입력 상태, 그 시점의 검증 결과를 한 건으로 저장한다. `MUSE_DATA_DIR`이 없으면 `SIGNAL_API_DATA_DIR`을 쓴다. 판정마다 상태 전체가 쌓이므로 파일 크기를 주기적으로 확인한다.
 
 `llm_judgments/latest/<종목코드>.json`은 `summary`와 `targets`가 이력 대신 읽는 대표 판정 색인이다. 이력을 저장할 때 함께 갱신한다. 색인이 없거나 이력과 맞지 않으면 이력에서 다시 만드므로 지워도 된다.
 
@@ -241,8 +267,8 @@ cd signal-api
 
 - `/api/signals`, `/api/signals/{ticker}`
 - `/api/judge-screen`
-- `/api/muse-results`
+- `/api/muse-results`는 이 가공 뒤 [유효한 최종 가격](./muse-results-api.md#get-apimuse-results)을 채운다
 - `/api/plan-performance`, `/api/plan-judgments`
 - `/api/performance`
 
-`GET /api/plan-candidates`는 계획 판정의 입력이라 가격을 그대로 주며, `X-Muse-Token`이 있어야 조회할 수 있다.
+`GET /api/plan-candidates`는 계획 판정의 입력이라 가격을 그대로 주며, 읽기 권한이 있는 토큰이 필요하다.

@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from datetime import date, timedelta
 
@@ -15,8 +16,10 @@ from core.paper_trading import (
     candidates,
     initial_state,
 )
+from core.store import Store
 from scripts.paper_trade import run
 
+PREV = "2026-05-29"
 DAY = "2026-06-01"
 NEXT = "2026-06-02"
 BAR = {"open": 10000, "high": 10100, "low": 9900, "close": 10000}
@@ -320,3 +323,25 @@ def test_abort_preserves_file(tmp_path, case):
     with pytest.raises((ValueError, FileNotFoundError)):
         run(day, tmp_path, tmp_path)
     assert path.read_bytes() == original
+
+
+def test_손상_DB에_뮤즈_추천_파일이_없어도_정산한다(tmp_path, monkeypatch, caplog):
+    """선택 입력이라 조회 실패도 추천 없음으로 두고, 마감 배치의 정산을 끝낸다."""
+    monkeypatch.delenv("MUSE_DATA_DIR", raising=False)
+    store = Store(tmp_path)
+    before = initial_state(PREV)
+    advance(before, PREV, {}, [], [], None)  # 직전 거래일까지 정산한 계좌
+    store.write("paper_trading", before, indent=None)
+    (tmp_path / "signals.json").write_text(
+        json.dumps({"target_date": DAY, "signals": [signal()]})
+    )
+    write_screen(tmp_path, DAY)
+    store.db_path.write_bytes(b"broken")
+    assert not (tmp_path / "muse_results.json").exists()
+
+    with caplog.at_level(logging.ERROR):
+        assert run(DAY, tmp_path, tmp_path)
+    assert "muse_results 조회 실패" in caplog.text
+    state = json.loads((tmp_path / "paper_trading.json").read_bytes())
+    assert [o["ticker"] for o in state["accounts"][ONE]["pending_orders"]] == ["000001"]
+    assert not state["accounts"][MUSE]["pending_orders"]

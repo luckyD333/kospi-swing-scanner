@@ -46,7 +46,7 @@ export default function StockReport({ stock: s, labels, judgment }: {
       </p>}
       {s.plan?.trade_allowed && <p>매매 허용</p>}
       {judgment && <section aria-label="LLM 판정">
-        <p><strong>LLM 판정 · {decisionLabels[judgment.decision]}</strong> — {judgment.reason}</p>
+        <p><strong>LLM 판정 · {decisionLabels[judgment.decision]}</strong>{judgment.reason && ` — ${judgment.reason}`}</p>
         <p className={styles.meta}>
           shadow 기록으로 주문과 매매 허용 여부에 반영하지 않습니다 · {s.base_date} 마감 계획 기준 ·{' '}
           {formatKST(judgment.judged_at)} · {judgment.model} · {judgment.prompt_version}
@@ -75,23 +75,25 @@ export default function StockReport({ stock: s, labels, judgment }: {
       <h3>확인 불가 조건 {s.unknown.length}개</h3>
       <ConditionTags ids={s.unknown} labels={labels} />
       <p>누락 입력 · {s.missing_inputs.map(key => inputLabels[key] ?? key).join(', ') || '없음'}</p>
-      <h3>규칙 판정 24명</h3>
-      {[{ title: '거장', members: masters }, { title: '전문가', members: experts }, { title: '판정단', members: judges }].map(({ title, members }) => (
-        <section key={title} aria-label={title}>
-          <h4>{title} {members.length}명</h4>
-          <div className={styles.grid}>
-            {members.map(j => <article key={j.no}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowWrap: 'anywhere' }}>
-                <SpeakerAvatar name={j.name} />
-                <div>
-                  <strong>{j.no}. {j.name} · {j.verdict}</strong> · 조건 충족도 {j.confidence ?? '-'}
+      <details className={styles.judges}>
+        <summary>규칙 판정 24명</summary>
+        {[{ title: '거장', members: masters }, { title: '전문가', members: experts }, { title: '판정단', members: judges }].map(({ title, members }) => (
+          members.length > 0 && <section key={title} aria-label={title}>
+            <h4>{title} {members.length}명</h4>
+            <div className={styles.grid}>
+              {members.map(j => <article key={j.no}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowWrap: 'anywhere' }}>
+                  <SpeakerAvatar name={j.name} />
+                  <div>
+                    <strong>{j.no}. {j.name} · {j.verdict}</strong> · 조건 충족도 {j.confidence ?? '-'}
+                  </div>
                 </div>
-              </div>
-              <p>{readableText(j.reason)}</p>
-            </article>)}
-          </div>
-        </section>
-      ))}
+                <p>{readableText(j.reason)}</p>
+              </article>)}
+            </div>
+          </section>
+        ))}
+      </details>
     </div>
   );
 }

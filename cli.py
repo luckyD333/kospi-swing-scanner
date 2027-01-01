@@ -392,7 +392,7 @@ def _handle_signals_ui_format(args, result) -> int:
     from output.signals_builder import build_signals_payload
 
     try:
-        snapshot_payload = Store(Path("data")).read("market_snapshot")
+        snapshot_payload = Store(Path("data"), batch=True).read("market_snapshot")
     except StoreNotFoundError:
         logger.error("[ERROR] data/market_snapshot.json 없음. Job A (collect.py)를 먼저 실행하세요.")
         return 1
@@ -452,7 +452,7 @@ def _handle_signals_ui_format(args, result) -> int:
     # by_alias=True 필수 — _display alias가 JSON에 나타남
     signals_payload = payload.model_dump(by_alias=True)
 
-    store = Store(data_dir)
+    store = Store(data_dir, batch=True)
     out_path = store.write("signals", signals_payload, indent=2)
 
     archive_date = payload.target_date or result.target_date

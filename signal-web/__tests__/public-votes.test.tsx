@@ -1,20 +1,19 @@
 // @vitest-environment jsdom
-import { flushSync } from 'react-dom';
+import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import Results from '@/app/screen/Results';
 import { PickReport } from '@/components/JudgeList';
-import type { ScreenData } from '@/types/judge-screen';
 import type { MusePick } from '@/types/muse-results';
-import example from './fixtures/judge-screen.json';
+import { resultsProps, screenData, screenList } from './fixtures/screen-list';
 
 const tally = /찬성\s*\d|\d+표|(?:매수|중립|매도|유보)\s*\d+\s*·|집계 기반/;
 
 it.each([false, true])('과거 집계 포함 여부(%s)와 무관하게 추천 카드와 회의에서 의견만 표시한다', legacy => {
   const pick: MusePick = {
     rank: 1, code: '000010', name: '가나', price: 10000, pct_change: 1,
-    score: 72, stage: '매집', core_matches: [], filter_passed: true, win_prob: 60,
+    score: 72, stage: '매집', core_matches: [], filter_passed: true,
     reason: '추세 전환', counter: '거래량 부족',
     ...(legacy && {
       expert1_votes: 5, expert2_votes: { short: 3, mid: 0, long: null },
@@ -38,12 +37,14 @@ it.each([false, true])('과거 집계 포함 여부(%s)와 무관하게 추천 �
     .toEqual(['박거장 · 매수', '최위원 · 매수']);
 });
 
-it('기술 분석 상세 링크와 행 펼침을 구분하고 펼친 뒤에도 투표 집계를 숨긴다', () => {
+it('기술 분석 상세 링크와 행 펼침을 구분하고 펼친 뒤에도 투표 집계를 숨긴다', async () => {
   const host = document.createElement('div');
   const root = createRoot(host);
-  const stock = (example as ScreenData).stocks[0];
+  const stock = screenData.stocks[0];
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', async () => Response.json({ judgment: stock }));
   try {
-    flushSync(() => root.render(<Results stocks={[stock]} ids={[]} labels={new Map()} unknownCount={0} />));
+    act(() => root.render(<Results data={screenList()} {...resultsProps} />));
     const table = host.querySelector('table')!;
     const headers = [...table.tHead!.rows[0].cells].map(cell => cell.textContent);
     const row = table.tBodies[0].rows[0];
@@ -57,17 +58,18 @@ it('기술 분석 상세 링크와 행 펼침을 구분하고 펼친 뒤에도 �
     expect(link.getAttribute('href')).toBe('/signals/' + stock.code);
     expect(link.getAttribute('aria-label')).toBe(stock.name + ' 상세 보기');
     link.addEventListener('click', event => event.preventDefault());
-    flushSync(() => link.click());
+    act(() => link.click());
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    flushSync(() => toggle.click());
+    await act(async () => toggle.click());
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const detail = table.tBodies[0].rows[1].cells[0];
     expect(detail.colSpan).toBe(headers.length);
     expect(detail.querySelector('[aria-label="전문가"]')?.textContent).toContain(stock.judges[0].name);
     expect(table.textContent).not.toMatch(tally);
-    flushSync(() => toggle.click());
+    act(() => toggle.click());
     expect(table.tBodies[0].rows.length).toBe(1);
   } finally {
-    root.unmount();
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
   }
 });

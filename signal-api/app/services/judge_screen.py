@@ -10,6 +10,21 @@ from typing import Any
 
 PRESETS = ("score", "masters", "votes24")
 SORT_KEYS = ("score", "price", "pct_change", "ai")
+_LIST_FIELDS = (
+    "code", "name", "market", "price", "pct_change", "score", "verdict", "stage_name", "stage_sub",
+    "matched", "base_date", "input_hash",
+)
+
+
+def list_row(stock: dict[str, Any], llm: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """스크리너 목록 행에 필요한 항목만. llm 이 null 이면 그 종목의 요약만 읽지 못한 것이다."""
+    masters, plan = stock.get("masters") or {}, stock.get("plan")
+    return {
+        **{key: stock.get(key) for key in _LIST_FIELDS},
+        "masters": {"representative": masters.get("representative")},
+        "plan": plan and {"trade_allowed": plan.get("trade_allowed")},
+        "llm": llm.get(str(stock.get("code", "")).upper()),
+    }
 
 
 def evaluate(stock: dict[str, Any], ids: list[str], mode: str, preset: str | None) -> bool | None:
@@ -29,11 +44,10 @@ def evaluate(stock: dict[str, Any], ids: list[str], mode: str, preset: str | Non
     unknown = stock.get("unknown") or []
     if not ids:
         return True
-    hit = lambda i: i in matched
-    if all(hit(i) for i in ids) if mode == "and" else any(hit(i) for i in ids):
+    check = all if mode == "and" else any
+    if check(i in matched for i in ids):
         return True
-    possible = lambda i: hit(i) or i in unknown
-    if all(possible(i) for i in ids) if mode == "and" else any(possible(i) for i in ids):
+    if check(i in matched or i in unknown for i in ids):
         return None
     return False
 

@@ -62,7 +62,7 @@ def test_output_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         "code", "name", "market", "price", "pct_change", "volume_rank", "market_cap_rank", "score", "verdict",
         "stage", "stage_name", "stage_sub", "matched", "unknown", "votes24", "masters", "plan", "plan_reason", "checklist",
         "supports", "resistances", "breakout_line", "exclusions", "judges", "base_date", "intraday_excluded",
-        "bars_source", "missing_inputs", "core_parts", "input_hash",
+        "bars_source", "missing_inputs", "core_parts", "input_hash", "metrics",
     }
     assert stock["breakout_line"] is None or stock["breakout_line"] > 0
     assert (stock["name"], stock["market"], stock["price"], stock["pct_change"]) == ("가나", "KOSPI", 10_000, -0.35)

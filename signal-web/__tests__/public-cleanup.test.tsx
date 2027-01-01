@@ -13,6 +13,7 @@ import type { JudgeScreenResponse, ScreenData } from '@/types/judge-screen';
 import type { MusePick } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import example from './fixtures/judge-screen.json';
+import { resultsProps, screenList } from './fixtures/screen-list';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -21,7 +22,7 @@ const data = example as ScreenData;
 // 투표 수를 뺀 공개 응답
 const pick: MusePick = {
   rank: 1, code: '005930', name: '삼성전자', price: 100000, pct_change: 1.2, score: 82.5, stage: '매수',
-  core_matches: [], filter_passed: true, win_prob: 57.1, reason: '돌파', counter: '',
+  core_matches: [], filter_passed: true, reason: '돌파', counter: '',
 };
 
 function judge(fields: Partial<MusePick>) {
@@ -58,7 +59,7 @@ it('투표 수가 섞여 와도 표시하지 않고, 보여 줄 내용이 없으
 });
 
 it('기술 분석 표에 투표 수를 표시하지 않는다', () => {
-  const html = renderToStaticMarkup(<Results stocks={data.stocks} ids={[]} labels={new Map()} unknownCount={0} />);
+  const html = renderToStaticMarkup(<Results data={screenList()} {...resultsProps} />);
   expect(html).toContain('거장 판정');
   expect(html).toContain(data.stocks[0].masters.representative);
   expect(html).not.toMatch(/매수 \d+ · 중립|매도 \d+ · 유보/);
@@ -76,7 +77,7 @@ const screen = {
   ...data, status: 'ok', stocks: [{ ...stock, score: 90, exclusions: [], matched: ['R1'], plan: null }],
 } as unknown as JudgeScreenResponse;
 
-it('목표가에 도달한 종목은 수식 가격이 없어도 후보에 넣지 않는다', () => {
+it('목표가에 도달한 종목은 가격이 없어도 후보에 넣지 않는다', () => {
   expect(isHidden(adaptSignal(signal('TARGET_REACHED'), ''))).toBe(true);
   const reached = signalTickers(response(signal('TARGET_REACHED')))!;
   expect(reached).toEqual({ confirmed: [], reached: [stock.code] });
@@ -100,11 +101,11 @@ it('목표가에 도달한 전략만 제외하고 AI 분석 출처는 홈에 유
   }
 });
 
-it.each(['expired', 'delayed'] as const)('%s 판정은 재판정 대기로 안내하고 가격과 유효 기한을 숨긴다', status => {
+it.each(['expired', 'delayed'] as const)('%s 판정은 재판정 대기로 안내하고 지난 유효 기한을 숨긴다', status => {
   const html = renderToStaticMarkup(<LlmPlan judgment={{
-    status, confidence: 70, price_confidence: 55, reason: '수급 개선', prices: null,
+    status, confidence: 70, price_confidence: 55, reason: '수급 개선', prices: null, price_source: null,
     judged_at: generated_at, expires_at: '2026-12-31T15:30:00+09:00',
   }} />);
   expect(html).toContain('재판정 대기');
-  expect(html).not.toMatch(/진입가|유효 기한/);
+  expect(html).not.toMatch(/유효 기한/);
 });

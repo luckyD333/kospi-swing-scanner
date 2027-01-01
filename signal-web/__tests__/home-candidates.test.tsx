@@ -64,25 +64,40 @@ it('구 배치와 3개 부족 종목은 단계 후보가 없을 때만 일반 �
   expect(html).not.toContain('신호에 근접한');
 });
 
-it('확정 0건 안내와 조합명, 남은 조건, 탐색 링크를 표시한다', () => {
+it('확정 0건 안내와 표 머리글, 조합명, 남은 조건을 표시한다', () => {
   const html = renderToStaticMarkup(<HomeCandidates data={select([stock('가', { score: 75 })])} />);
   expect(html).toContain('아래에서 신호에 근접한 종목을 확인하세요.');
-  expect(html).toMatch(/>신호 임박<.*점수.*>75<.*단계.*>매집<.*판정.*>분할매수</);
-  expect(html).toContain('핵심조합: 저점 급락 반전');
-  expect(html).toContain('남은 조건: 거래량 1.5배↑');
-  expect(html).toContain('href="/screen"');
+  expect([...html.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map(m => m[1]))
+    .toEqual(['종목', '현재가', '등락률', '신뢰도', '점수', '단계', '판정', '남은 조건', '핵심조합']);
+  for (const text of ['75', '매집', '분할매수', '저점 급락 반전', '거래량 1.5배↑']) expect(html).toContain(text);
 });
 
-it('단계별 제목과 목록으로 나누고 점수순으로 놓아 상세로 연결한다', () => {
+it('단계마다 표 하나로 나누고 점수순으로 놓아 상세로 연결한다', () => {
   const html = renderToStaticMarkup(<HomeCandidates data={select([
     stock('준비', { score: 99, core_parts: { R1: parts(false, false, true) } }),
     stock('임박낮음', { score: 10 }), stock('임박높음', { score: 50 }),
     stock('충족', { score: 1, matched: ['R1'] }),
   ])} />);
-  const lists = html.split('<h2 ').slice(1).map(part => [part.match(/>([^<]+)<\/h2><ul class="card-grid">/)![1], part.match(/<li>/g)!.length]);
-  expect(lists).toEqual([['핵심조합 충족 · 전체 1종목 중 1종목 표시', 1], ['신호 임박 · 전체 2종목 중 2종목 표시', 2], ['준비 후보 · 전체 1종목 중 1종목 표시', 1]]);
-  expect(html.split('class="ticker-card"').slice(1).map(card => decodeURIComponent(card.match(/href="\/signals\/([^"]+)"/)![1])))
+  expect([...html.matchAll(/<table[^>]*aria-label="([^"]+)"/g)].map(m => m[1])).toEqual(['핵심조합 충족', '신호 임박', '준비 후보']);
+  expect([...html.matchAll(/href="\/signals\/([^"]+)"/g)].map(m => decodeURIComponent(m[1])))
     .toEqual(['충족', '임박높음', '임박낮음', '준비']);
+  expect(html.match(/신호 임박/g)).toHaveLength(2); // 제목과 표 이름에만 나온다
+  expect(html).toContain('2종목 중 점수순 2종목');
+});
+
+it('좁은 화면에서 배치를 바꿔도 표로 읽히도록 역할을 적는다', () => {
+  const html = renderToStaticMarkup(<HomeCandidates data={select([stock('가')])} />);
+  for (const [tag, role] of [['table', 'table'], ['thead', 'rowgroup'], ['tbody', 'rowgroup'],
+    ['tr', 'row'], ['th', 'columnheader'], ['td', 'cell']]) {
+    const tags = html.match(new RegExp('<' + tag + '[ >][^>]*>?', 'g'))!;
+    expect(tags.filter(t => !t.includes(`role="${role}"`))).toEqual([]);
+  }
+});
+
+it('현황 요약에서 0건인 단계를 뺀다', () => {
+  const html = renderToStaticMarkup(<HomeSummary data={select([stock('가')])} />);
+  expect(html).toContain('임박 1');
+  expect(html).not.toMatch(/준비 0|일반 관심 0|핵심조합 충족 0/);
 });
 
 it('대표 카드가 표시되는 종목만 확정하고 후보에서 제외한다', () => {
@@ -103,9 +118,11 @@ it('핵심조합 충족은 확정과 분리하고 임박 위에 점수순 5개�
   expect(result.met.map(c => c.stock.score)).toEqual([5, 4, 3, 2, 1]);
   expect(result.counts).toMatchObject({ confirmed: 1, met: 6, imminent: 1 });
   expect(renderToStaticMarkup(<HomeSummary data={result} />)).toContain('확정 1 · 핵심조합 충족 6');
-  const html = renderToStaticMarkup(<HomeCandidates data={{ ...result, generatedAt: '2020-01-01T16:10:00' }} />);
-  expect(html).toContain('종가 기준일');
-  expect(html).toContain('16:10');
+  const stale = { ...result, generatedAt: '2020-01-01T16:10:00' };
+  const summary = renderToStaticMarkup(<HomeSummary data={stale} />);
+  expect(summary).toContain('종가 기준일');
+  expect(summary).toContain('16:10');
+  const html = renderToStaticMarkup(<HomeCandidates data={stale} />);
   expect(html).toContain('오래된 데이터 · 최근 갱신 누락');
   expect(html.indexOf('핵심조합 충족')).toBeLessThan(html.indexOf('신호 임박'));
 });
@@ -159,5 +176,5 @@ it('충족과 일반 관심을 함께 표시하고 잘린 건수를 안내한다
   const result = select([stock('충족', { matched: ['R1'] }),
     ...Array.from({ length: 8 }, (_, i) => stock(String(i), { core_parts: undefined }))]);
   expect(result.counts).toMatchObject({ met: 1, interest: 8 });
-  expect(renderToStaticMarkup(<HomeCandidates data={result} />)).toContain('전체 8종목 중 5종목 표시');
+  expect(renderToStaticMarkup(<HomeCandidates data={result} />)).toContain('8종목 중 점수순 5종목');
 });

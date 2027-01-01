@@ -182,12 +182,12 @@ export default function CatalogClient({ signalsFailed, muse, screen, llm, cards,
         <div role="status" className={styles.notice}>
           <p>현재 전략 신호가 없습니다</p>
           <p>전략 조건을 충족한 종목이 없습니다.</p>
-          <Link href="/candidates">후보 탭으로 이동</Link>
+          <Link href="/candidates">신호 대기 종목 보기</Link>
         </div>
       ) : visible.length === 0 && (!unavailable || hasExtras) && (
         <div role="status" className={styles.notice}>
           <p>{hiddenCount ? '현재 표시할 수 있는 신호가 없습니다' : '조건에 맞는 신호가 없습니다'}</p>
-          {all ? <Link href="/candidates">후보 탭으로 이동</Link> : (
+          {all ? <Link href="/candidates">신호 대기 종목 보기</Link> : (
             <button onClick={() => {
               setSource('ALL');
               setAssetGroup('ALL');

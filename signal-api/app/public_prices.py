@@ -10,6 +10,8 @@ import unicodedata
 from collections.abc import Collection
 from typing import Any
 
+from .public_text import has_second_target_price
+
 _PLAN = frozenset({"entry", "stop", "target"})
 # derived 의 손절폭·목표 수익률은 현재가와 함께 쓰면 가격을 되돌릴 수 있다
 _TRADE_PLAN = frozenset({"entry", "stop", "target_1", "target_2", "max_chase", "derived"})
@@ -125,14 +127,12 @@ def public_screen(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def optional_text(value: str | None) -> str | None:
-    return (strip_price_text(value) or None) if value else value
-
-
 def _clean_strings(value: Any) -> Any:
     """stage, core_matches, 화자명 등에도 자유 형식의 문장이 올 수 있다."""
     if isinstance(value, str):
-        return strip_price_text(value)
+        text = strip_price_text(value)
+        # 비율이나 줄을 나눠 적은 2차 목표 가격은 문장 단위로 빼지 못하므로 전체를 비운다.
+        return "" if has_second_target_price(text) else text
     if isinstance(value, list):
         return [_clean_strings(item) for item in value]
     if isinstance(value, dict):
