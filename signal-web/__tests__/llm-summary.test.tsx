@@ -10,7 +10,7 @@ import Results from '@/app/screen/Results';
 import CatalogClient from '@/components/CatalogClient';
 import HomeCandidates from '@/components/HomeCandidates';
 import JudgeList from '@/components/JudgeList';
-import LlmVerdict from '@/components/LlmVerdict';
+import LlmVerdict, { LlmCell } from '@/components/LlmVerdict';
 import { fetchLlmSummaries } from '@/lib/api';
 import { homeCandidates } from '@/lib/home-candidates';
 import { homeMuse } from '@/lib/home-grid';
@@ -79,10 +79,12 @@ it.each([
   ['valid', '통과'], ['expired', '판정 만료'], ['delayed', '갱신 지연'],
 ] as const)('%s 는 "%s"로 표시하고 통과일 때만 진입가를 보여 준다', (status, label) => {
   // 서버가 잘못 보내더라도 유효하지 않은 진입가는 표시하지 않는다
-  host.innerHTML = renderToStaticMarkup(<LlmVerdict summary={summary('000001', status, 72.5, 10100)} />);
-  expect(host.textContent).toContain('72.5%');
-  expect(host.textContent).toContain(label);
-  expect(host.textContent!.includes('10,100원')).toBe(status === 'valid');
+  for (const Verdict of [LlmVerdict, LlmCell]) {
+    host.innerHTML = renderToStaticMarkup(<Verdict summary={summary('000001', status, 72.5, 10100)} />);
+    expect(host.textContent).toContain('72.5%');
+    expect(host.textContent).toContain(label);
+    expect(host.textContent!.includes('10,100원')).toBe(status === 'valid');
+  }
 });
 
 it('가격 없이 통과한 종목은 통과와 신뢰도를 표시하고 진입가는 비운다', () => {

@@ -35,13 +35,13 @@ describe('가상 매매 성과', () => {
     const html = render(<Performance data={data} />);
     expect(html.match(/<polyline/g)).toHaveLength(9);
     expect(html).toContain('코스피 누적 수익률');
-    expect(html).toContain('50,001,000원');
+    expect(html).toContain('실제 수익이 아닙니다');
     expect(html).not.toContain('테스트주');
   });
 
   it('상세에 보유·주문·비용 반영 거래 수익률을 표시한다', () => {
     const html = render(<Details account={account} />);
-    for (const value of ['1,100원', '대기주', '8.00%', '800원', '목표 도달']) {
+    for (const value of ['평가액 50,001,000원', '1,100원', '대기주', '8.00%', '800원', '목표 도달']) {
       expect(html).toContain(value);
     }
   });
@@ -80,7 +80,7 @@ describe('성과 화면 조작', () => {
 
   function click(label: string) {
     const button = Array.from(container.querySelectorAll('button'))
-      .find(b => b.textContent?.replace(/^● /, '') === label);
+      .find(b => b.textContent === label);
     expect(button, label).toBeDefined();
     flushSync(() => button!.click());
   }
@@ -88,6 +88,29 @@ describe('성과 화면 조작', () => {
   // label은 이전에 저장된 계좌 파일의 값이고 화면에는 id로 정한 새 이름이 나온다.
   const second = { ...account, id: 'strategy_core_r1', label: '핵심 R1', return_pct: 5 };
   const curves = () => Array.from(container.querySelectorAll('svg'), s => s.getAttribute('aria-label'));
+
+  it('자산 곡선을 계좌 요약보다 먼저 두고 평가액은 계좌 상세에 표시한다', () => {
+    mount([account, second]);
+    const titles = Array.from(container.querySelectorAll('h2'), h => h.textContent);
+    expect(titles).toEqual(['자산 곡선', '계좌 요약']);
+    const headers = Array.from(container.querySelectorAll('table[aria-label="계좌 요약"] th'), h => h.textContent);
+    expect(headers).toEqual(['계좌', '누적 수익률', '최대 낙폭(MDD)', '승률', '거래 수', '보유 수']);
+    expect(container.textContent).not.toContain('50,001,000원');
+    click('과매도 반등');
+    expect(container.textContent).toContain('50,001,000원');
+  });
+
+  it('대표 계좌 이름만 강조하고 거래와 보유가 없는 계좌를 흐리게 표시한다', () => {
+    mount([{ ...account, trade_count: 0, positions: [] }, second]);
+    const names = () => Array.from(container.querySelectorAll<HTMLElement>('tbody button'));
+    expect(names().map(b => b.style.color)).toEqual(['', 'var(--accent)']);
+    expect(names().map(b => b.hasAttribute('data-idle'))).toEqual([true, false]);
+    expect(Array.from(container.querySelectorAll('button'), b => b.textContent)).not.toContain('전체 계좌');
+    click('과매도 반등');
+    expect(names().map(b => b.style.color)).toEqual(['var(--accent)', '']);
+    click('전체 계좌');
+    expect(container.querySelector('h3')).toBeNull();
+  });
 
   it('선택한 계좌와 코스피만 남기고 전체 복귀 또는 재선택 시 상세를 닫는다', () => {
     mount([account, second], [{ date: '2026-01-06', normalized: 101 }]);
@@ -106,9 +129,9 @@ describe('성과 화면 조작', () => {
     mount([account, second, { ...account, id: 'muse_recommendation', label: '뮤즈 추천', return_pct: -1 }]);
     const labels = () => Array.from(container.querySelectorAll('tbody button'), b => b.textContent);
     click('수익률 높은 순');
-    expect(labels()).toEqual(['● 저점 급락 반전', '● 과매도 반등', '● AI 추천']);
+    expect(labels()).toEqual(['저점 급락 반전', '과매도 반등', 'AI 추천']);
     click('계좌 순');
-    expect(labels()).toEqual(['● 과매도 반등', '● 저점 급락 반전', '● AI 추천']);
+    expect(labels()).toEqual(['과매도 반등', '저점 급락 반전', 'AI 추천']);
   });
 
   it('1개월 경계일부터 초기 자본과 코스피 기준 100 대비 수익률을 그린다', () => {
@@ -127,9 +150,22 @@ describe('성과 화면 조작', () => {
     expect(container.querySelector('polyline')?.getAttribute('points')?.split(' ')).toHaveLength(3);
   });
 
+  it('수익률이 가장 높은 계좌만 강조하고 0% 기준선을 표시한다', () => {
+    mount([account, second], [{ date: '2026-01-06', normalized: 101 }]);
+    const strokes = Array.from(container.querySelectorAll('polyline, circle'), n =>
+      n.getAttribute('stroke') ?? n.getAttribute('fill'));
+    expect(strokes.filter(s => s === 'var(--accent)')).toHaveLength(1);
+    const labels = Array.from(container.querySelectorAll('[data-axis]'), n => n.textContent);
+    expect(labels).toContain('0.00%');
+    // 0%에 붙는 최저 이름표는 생략하고, 강조 선은 수익률이 가장 높은 계좌다.
+    expect(labels).toEqual(['1.00%', '0.00%']);
+    expect(container.querySelector('[stroke="var(--accent)"]')?.closest('svg')?.getAttribute('aria-label'))
+      .toBe('저점 급락 반전 누적 수익률');
+  });
+
   it('승률이 null이고 벤치마크가 비어도 계좌 곡선을 유지한다', () => {
     mount([{ ...account, win_rate_pct: null }]);
-    expect(container.querySelector('tbody td:nth-child(5)')?.textContent).toBe('—');
+    expect(container.querySelector('tbody td:nth-child(4)')?.textContent).toBe('—');
     expect(container.textContent).toContain('코스피 자료 없음');
     expect(curves()).toEqual(['과매도 반등 누적 수익률']);
   });
@@ -149,8 +185,8 @@ describe('성과 화면 조작', () => {
       expect(node?.style.color).toBe(color);
     };
     const sign = factor === -1 ? '-' : '';
-    check('계좌 요약', 3, color ? sign + '20.00%' : '0.00%');
-    check('계좌 요약', 4, color ? sign + '5.00%' : '0.00%');
+    check('계좌 요약', 2, color ? sign + '20.00%' : '0.00%');
+    check('계좌 요약', 3, color ? sign + '5.00%' : '0.00%');
     check('보유 종목', 5, color ? sign + '1,000원' : '0원');
     check('청산 거래', 4, color ? sign + '8.00%' : '0.00%');
     check('청산 거래', 5, color ? sign + '800원' : '0원');

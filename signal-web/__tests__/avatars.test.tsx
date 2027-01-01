@@ -24,6 +24,16 @@ it('로드 실패 및 미등록 화자는 이니셜을 표시한다', () => {
   root.unmount();
 });
 
+it('목록에서는 24px 로 줄이고 분야 아이콘의 색을 뺀다', () => {
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  flushSync(() => root.render(<SpeakerAvatar name="트레이더" size={24} />));
+  const img = el.querySelector('img')!;
+  expect([img.width, img.height]).toEqual([24, 24]);
+  expect(img.style.filter).toBe('grayscale(1)');
+  root.unmount();
+});
+
 it('추가 거장을 인식하고 원형 아바타를 48px로 표시한다', () => {
   expect(isMasterSpeaker('폴 튜더 존스')).toBe(true);
   expect(isMasterSpeaker('린다 라쉬케')).toBe(true);

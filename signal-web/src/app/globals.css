@@ -11,7 +11,7 @@
   --body:           #cccccc;
   --body-strong:    #e6e6e6;
   --muted:          #999999;
-  --muted-soft:     #787878;
+  --muted-soft:     #85858b;
   --link:           #c3d9f3;
   --accent:         #2997ff;
 
@@ -28,6 +28,9 @@
   /* 메타/공지 & 태그 (품질 등급 아님) */
   --warning:        #d4a017;  /* 문서 강조·변동성 경고·갱신 시각 */
   --tag:            #4c98b9;  /* 상품유형·전략 태그 */
+
+  /* 메뉴와 본문이 함께 쓰는 좌우 시작선 */
+  --page-x:        clamp(20px, 4vw, 56px);
 
   /* radius — 인라인 실사용 값을 codify (sharp 카드 + 소량 라운딩 personality) */
   --radius-sm:     4px;     /* 배지·배너·버튼 */
@@ -57,7 +60,7 @@
   --ts-caption:    400 12px/1.4 var(--f-display-stack);
   --ts-caption-sm: 400 11px/1.4 var(--f-display-stack);
   --ts-button:     400 14px/1   var(--f-display-stack);
-  --ts-nav-link:   400 12px/1   var(--f-display-stack);
+  --ts-nav-link:   400 14px/1   var(--f-display-stack);
   --ts-wordmark:   600 14px/1   var(--f-display-stack);
   --ts-body-md:    400 17px/1.47 var(--f-body-stack);
   --ts-body-sm:    400 14px/1.6 var(--f-body-stack);
@@ -95,15 +98,13 @@ strong, b { font-weight: 600; }
 /* 화면 아래에 고정된 Footer(30px)가 마지막 내용을 가리지 않게 한다 */
 .page-with-footer { min-height: 100vh; padding-bottom: 60px; }
 
-/* 홈과 후보가 함께 쓰는 카드 그리드 */
+/* 홈이 쓰는 카드 그리드 */
 .card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(max(260px, 19%), 1fr));
 }
 .card-grid:not(:empty) { border-top: 1px solid var(--hairline); border-left: 1px solid var(--hairline); }
 .card-grid > * { border-right: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
-/* 목록 항목으로 감싸도 카드가 칸을 가득 채우게 한다 */
-.card-grid > li { display: grid; }
 .ticker-card {
   position: relative;
   display: flex;
@@ -134,7 +135,7 @@ strong, b { font-weight: 600; }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  padding: 0 clamp(4px, 3vw, 40px);
+  padding: 0 calc(var(--page-x) - 16px); /* 16px 은 메뉴 링크의 안쪽 여백 */
   border-bottom: 1px solid var(--hairline);
 }
 .menu-bar nav { display: flex; max-width: 100%; }

@@ -118,7 +118,7 @@ it('빈 추천과 점수 미달을 조회 실패와 구분한다', async () => {
 it('후보 메뉴를 활성화하고 요약과 확정 종목을 제외한 목록을 표시한다', async () => {
   mockData();
   const html = renderToStaticMarkup(await CandidatesPage());
-  expect(html).toMatch(/href="\/candidates" aria-current="page"[^>]*>후보</);
+  expect(html).toMatch(/href="\/candidates" aria-current="page"[^>]*>신호 대기</);
   expect(html).toContain('전체 확정 1');
   expect(html).toContain('신호 임박');
   expect(html).toContain('고득점');

@@ -92,17 +92,31 @@ describe('공유 쿼리 화면', () => {
     })} />);
   }
 
+  it('선택이 없으면 조건 목록을 접고 결합 방식과 초기화를 숨긴다', () => {
+    const html = screen('');
+    expect(html).toMatch(/<details(?![^>]* open)[^>]*><summary>조건 고르기 \d+개/);
+    expect(html).not.toMatch(/모두 충족|하나 이상 충족|초기화/);
+  });
+
+  it('조건을 고르면 목록을 펼치고 두 개부터 결합 방식을 고를 수 있다', () => {
+    const one = screen('a=R1');
+    expect(one).toMatch(/<details[^>]* open/);
+    expect(one).toContain('초기화');
+    expect(one).not.toContain('모두 충족');
+    expect(screen('a=K17,R1')).toContain('모두 충족');
+  });
+
   it('첫 ID 탭과 OR, 점수 프리셋을 함께 복원한다', () => {
     const html = screen('a=K17,R1&mode=or&preset=score');
-    expect(html).toContain('aria-pressed="true">개별 조건');
-    expect(html).toContain('aria-pressed="true">하나 이상 충족');
-    expect(html).toContain('aria-pressed="true">점수 60점 이상');
+    expect(html).toMatch(/aria-pressed="true"[^>]*>개별 조건/);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>하나 이상 충족/);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>점수 60점 이상/);
     expect(html).toContain('라종목 (000004) · 일봉 없음');
   });
 
   it('핵심 조합을 선택하면 받은 종목과 근거, 청산 기준을 표시한다', () => {
     const html = screen('a=R1');
-    expect(html).toContain('aria-pressed="true">저점 급락 반전 <b>');
+    expect(html).toMatch(/aria-pressed="true"[^>]*>저점 급락 반전 <b>/);
     expect(html).toContain(data.algorithms[0].evidence!);
     expect(html).toContain(data.algorithms[0].exit!);
     expect(html.split('<tbody>')[1]).toContain('나종목');
@@ -130,12 +144,26 @@ it.each([[], ['거래 정지']].map(exclusions => ({ exclusions })))('공시 누
   expect(html).toContain('충족 조건 2개</h3>');
 });
 
-it('표에는 선택한 조건을 먼저 3개까지 이름으로 보여 주고 나머지는 개수로 줄인다', () => {
+it('접힌 행은 거장 판정과 허용 여부만 보이고 응답에 가격과 투표 수가 섞여도 펼친 상세까지 숨긴다', () => {
+  const plan = { ...stock.plan!, entry: 9620, stop: 9130, target: 11650, rr: 4.14, trade_allowed: true };
+  const value = { ...stock, votes24: { buy: 6, neutral: 10, sell: 7, hold: 1 }, plan };
+  const line = (expanded: boolean) => renderToStaticMarkup(<table><tbody><StockRow {...shared} ids={[]}
+    stock={{ ...value, ...listStock(value) }} expanded={expanded} toggle={() => {}} /></tbody></table>);
+  const closed = line(false);
+  expect(closed).toContain(stock.masters.representative);
+  expect(closed).toContain('매매 허용');
+  expect(closed.match(/<td/g)).toHaveLength(8);
+  const open = line(true) + renderToStaticMarkup(<StockReport stock={value} labels={new Map()} />);
+  expect(open).toContain('colSpan="9"');
+  expect(open).not.toMatch(/6\/24|중립 10|9,620원|9,130원|11,650원|손익비 4/);
+});
+
+it('첫 조건 하나와 나머지 개수만 보여 준다', () => {
   const labels = new Map(['K01', 'K02', 'K03', 'K04', 'K05'].map(id => [id, '이름' + id.slice(2)]));
   const html = renderToStaticMarkup(<table><tbody><StockRow {...shared} ids={['K05']} expanded={false} toggle={() => {}}
     labels={labels} stock={{ ...row, matched: [...labels.keys()], stage_sub: '1-A 하락' }} /></tbody></table>);
-  expect(html.match(/이름\d/g)).toEqual(['이름5', '이름1', '이름2']);
-  expect(html).toContain('외 2개');
+  expect(html.match(/이름\d/g)).toEqual(['이름5']);
+  expect(html).toContain('외 4개');
   expect(html).toContain('1-A 하락');
   expect(html).not.toMatch(/K0\d/);
 });
