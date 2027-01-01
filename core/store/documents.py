@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -169,27 +169,31 @@ class Store:
         return connect(self.db_path)
 
     def _db_row(self, kind: str, key: str, *, strict: bool = False) -> sqlite3.Row | None:
-        """DB가 아직 없으면 만들지 않고 None. 읽기만으로 DB 파일을 만들지 않는다.
+        rows = self._db_rows(
+            "SELECT * FROM documents WHERE kind = ? AND doc_key = ?", (kind, key), f"{kind}/{key}", strict=strict,
+        )
+        return rows[0] if rows else None
+
+    def _db_rows(self, sql: str, params: tuple[str, ...], label: str, *, strict: bool = False) -> list[sqlite3.Row]:
+        """DB가 아직 없으면 만들지 않고 빈 목록. 읽기만으로 DB 파일을 만들지 않는다.
 
         ``strict=True`` 면 배치에서도 조회 실패를 자료 없음으로 바꾸지 않고 StoreError 를 낸다.
         """
         if self.mode == "file" or not self.db_path.exists():
-            return None
+            return []
         try:
             with closing(connect_existing(self.db_path) if self.api else self._connect()) as conn:
-                return conn.execute(
-                    "SELECT * FROM documents WHERE kind = ? AND doc_key = ?", (kind, key),
-                ).fetchone()
+                return conn.execute(sql, params).fetchall()
         except (OSError, sqlite3.Error) as exc:
             if self.api:
                 # 빈 DB 에는 documents 테이블이 없다. 자료가 아직 없는 것과 같게 본다.
                 if isinstance(exc, sqlite3.OperationalError) and "no such table" in str(exc):
-                    return None
-                raise StoreMalformedError(f"SQLite 조회 실패: {kind}/{key} ({exc})") from exc
+                    return []
+                raise StoreMalformedError(f"SQLite 조회 실패: {label} ({exc})") from exc
             if not self.batch or strict:
-                raise StoreError(f"SQLite 조회 실패: {kind}/{key} ({exc})") from exc
-            logger.error("SQLite 조회 실패, 배치에서 파일 사용: %s/%s (%s)", kind, key, exc)
-            return None
+                raise StoreError(f"SQLite 조회 실패: {label} ({exc})") from exc
+            logger.error("SQLite 조회 실패, 배치에서 파일 사용: %s (%s)", label, exc)
+            return []
 
     def _upsert(self, conn: sqlite3.Connection, kind: str, key: str, payload: Any,
                 compat: Path, version: tuple[int, int, int, int] | None) -> None:
@@ -396,18 +400,30 @@ class Store:
         self, kind: str, key: str = "current", *, compat_path: str | Path | None = None,
     ) -> tuple[int, ...] | None:
         """캐시 키용 버전. 파일·DB 어느 쪽이 바뀌어도 달라지고, 둘 다 없으면 None."""
-        compat = self.compat_path(kind, key, compat_path)
-        row = self._db_row(kind, key)
-        db_v: tuple[int, ...] = (0, 0)
-        if row is not None:
-            stamp = datetime.fromisoformat(row["updated_at"]).timestamp()
-            db_v = (int(stamp * 1_000_000_000), len(row["payload_json"]))
+        return self._versions(kind, {key: self.compat_path(kind, key, compat_path)}).get(key)
+
+    def versions(self, kind: str, keys: Iterable[str]) -> dict[str, tuple[int, ...]]:
+        """여러 문서의 version 을 조회 한 번으로 구한다. 파일에도 DB 에도 없는 key 는 뺀다."""
+        return self._versions(kind, {key: self.compat_path(kind, key) for key in keys})
+
+    def _versions(self, kind: str, compat: dict[str, Path]) -> dict[str, tuple[int, ...]]:
+        rows = self._db_rows(
+            "SELECT doc_key, updated_at, length(payload_json) AS size FROM documents "
+            "WHERE kind = ? AND doc_key IN (SELECT value FROM json_each(?))",
+            (kind, json.dumps(list(compat))), f"{kind} 버전",
+        )
+        db_versions = {
+            row["doc_key"]: (int(datetime.fromisoformat(row["updated_at"]).timestamp() * 1_000_000_000), row["size"])
+            for row in rows
+        }
         if self._db_only(kind):
-            return None if row is None else db_v
-        file_v = file_version(compat)
-        if file_v is None and row is None:
-            return None
-        return (*db_v, *(file_v or (0, 0, 0, 0)))
+            return db_versions
+        versions = {}
+        for key, path in compat.items():
+            db_v, file_v = db_versions.get(key), file_version(path)
+            if db_v is not None or file_v is not None:
+                versions[key] = (*(db_v or (0, 0)), *(file_v or (0, 0, 0, 0)))
+        return versions
 
     def list_keys(self, kind: str) -> list[str]:
         """날짜·종목코드 key 목록(최신순). 호환 파일과 DB의 합집합이다."""

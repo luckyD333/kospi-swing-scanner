@@ -34,7 +34,8 @@ export interface LlmRepresentative {
   expires_at: string | null;
 }
 
-// LLM 필터·가격 판정의 공개 필드. 통과 여부는 서버가 검증해 정하고, 탈락이면 prices 는 null 이다.
+// LLM 필터·가격 판정에서 화면에 쓰는 필드. 통과 여부는 서버가 검증해 정한다.
+// 응답의 승률과 가격은 종목의 최종 값과 다를 수 있어 쓰지 않는다. 최종 값은 representative 에 있다.
 export interface LlmJudgment {
   source: 'final' | 'strategy' | 'screener' | 'universe';
   strategy: string | null;
@@ -42,8 +43,6 @@ export interface LlmJudgment {
   style: 'swing' | 'day';
   passed: boolean;
   reject_reasons: string[];
-  prices: LlmPrices | null;
-  win_prob: number | null;
   action: LlmAction | null;
   excludeCode: string | null;
   reason: string | null;

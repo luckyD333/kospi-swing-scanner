@@ -24,7 +24,7 @@ KOSPI·KOSDAQ 주식과 ETF의 전략 스캔, 판정, 외부 서비스 연동 �
 - `output/` — 포맷터 (table/json/csv/markdown/**signals_ui**) + signals_builder + snapshot_builder + holding_recommender
 - `backtest_engine/` — Strategy D v2 백테스트 엔진 (core/detectors/strategy/engine/screener)
 - `signal-api/` — FastAPI 서비스 (신호 조회, `/api/stocks` 종목 조회·수정과 뉴스, `/api/bars` 봉 조회). 신호와 시장 스냅샷 문서를 `data/sigbora.sqlite3` 에서 읽어 조인(`services/join.py`)
-- `signal-web/` — Next.js 카탈로그/디테일 UI (`TopNav`, `DetailClient`, RR/점수/ATR/RSI 표시)
+- `signal-web/` — Next.js 카탈로그/디테일 UI (`TopNav`, `DetailClient`, RR/점수/ATR/RSI 표시). 스크리너는 서버가 거르고 정렬한 목록(`/api/judge-screen?view=list`)만 받고 펼친 종목의 상세는 `/api/stocks/{code}` 로 받는다
 - `scripts/` — collect.py (수집 + ETF + 매크로), backtest_run.py, wf_validate_*.py (WF 검증, wf_validate_s6.py 포함), wf_common.py (WF 공용 로더·S6/S7 팩토리), wf_strategy_compare.py (전략 1·6·7 OOS 비교), aggregate_holding_recommendations.py (상황별 holding 집계). 뒤 두 스크립트는 `--lookback-buffer-days` 로 과거 데이터 버퍼를 조절한다 — 기본 150 은 S6 기준이고 S7 은 320 이상 필요(부족하면 그 전략이 집계에서 조용히 빠짐)
 - `tests/` — 통합 테스트 (네이버 mock, CLI E2E, decision/market_axes/breadth/regret)
 - `docs/` — 전략 스펙, 데이터 소스, 배포(`deploy.md`), cron 가이드

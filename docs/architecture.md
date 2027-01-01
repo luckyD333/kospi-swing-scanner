@@ -218,18 +218,21 @@ signal-api 수신 검증은 저장된 판정 화면·마감본을 읽고, 일부
 계열 응답에 적용된다. health·market·muse-market GET에는 이 가공이 없다.
 muse-market은 수신할 때 형식을 검사하며 금지 문구를 검사하지 않는다.
 information은 공개용 변환을 거친다. muse-results는 가공 뒤 유효한 최종 가격을
-채운다. 종목 조회의 `final`에는 탈락한 종목의 가격이 남을 수 있으므로
-`prices_valid`가 true일 때만 쓴다.
+채운다. 종목 조회의 `final`은 토큰이 없으면 유효한 가격만 주고, 토큰이
+있으면 수정에 쓰도록 탈락한 종목의 가격도 준다(`prices_valid`로 구분).
 홈·스크리너·후보의 필터·정렬은 서버 API가 수행하고 프론트는 선택 상태와
-표시를 맡는다(요청 실패 시 기존 프론트 계산으로 표시를 유지한다).
+표시를 맡는다. 홈과 후보는 요청이 실패하면 기존 프론트 계산으로 표시를 유지한다.
 기본값에서는 기존 목록·순서와 같다.
+스크리너는 서버가 거르고 정렬한 목록(`view=list`)만 받고, 행을 펼치면 그 종목의
+상세를 `GET /api/stocks/{code}`로 받는다. 목록 요청이 실패하면 직전 목록을 유지하고
+다시 시도하라는 안내를 표시한다.
 
 | 엔드포인트 | 화면 |
 |---|---|
-| GET /api/stocks | 주식·ETF 목록과 판정 요약, 최종 값 |
-| GET /api/stocks/{code} | 종목 정보와 전체 판정, 최종 값 |
+| GET /api/stocks | 주식·ETF 목록과 판정 요약, 최종 값. AI 통과·최소 신뢰도 필터와 신뢰도 정렬 |
+| GET /api/stocks/{code} | 종목 정보와 전체 판정, 최종 값. 스크리너의 펼친 행 |
 | GET /api/catalog | 홈 카드 출처·자산군·AI 통과·점수·차단·만료·목표 도달 필터와 6종 정렬 |
-| GET /api/judge-screen | 스크리너. 파라미터 없으면 기존 전체 응답, 있으면 조건식 AND/OR·프리셋·최소 점수·AI 통과 필터와 4종 정렬(조건별 ETag) |
+| GET /api/judge-screen | 스크리너. 파라미터 없으면 기존 전체 응답, 있으면 조건식 AND/OR·프리셋·최소 점수·AI 통과 필터와 4종 정렬(조건별 ETag). `view=list`는 목록 행의 항목과 AI 판정 요약만 준다 |
 | GET /api/candidates | 후보 단계·AI 통과 필터와 점수·신뢰도 정렬 |
 | GET /api/information | 외부 추가 정보 공개 최신본(종목 상세·시황, 출처·기준 시각 포함, 만료·비활성 제외) |
 | GET /api/signals, /api/signals/{ticker} | 전략 신호(홈 카드 원본 중 하나)·상세. 홈은 judge-screen·muse-results·llm summary도 함께 쓴다 |

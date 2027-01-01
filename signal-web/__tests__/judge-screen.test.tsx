@@ -4,53 +4,23 @@ import { describe, expect, it, vi } from 'vitest';
 import { useSearchParams } from 'next/navigation';
 import JudgeScreen from '@/app/screen/JudgeScreen';
 import { StockRow } from '@/app/screen/Results';
-import { compareStocks, conditionName, isBatchStale, matches, parseSelection, serializeSelection, readableText } from '@/lib/judge-screen';
+import { conditionName, isBatchStale, listQuery, parseSelection, serializeSelection, readableText } from '@/lib/judge-screen';
 import { judgmentFor } from '@/lib/plan-judgments';
-import type { Algorithm, ScreenData } from '@/types/judge-screen';
+import type { Algorithm } from '@/types/judge-screen';
 import type { PlanJudgment, PlanJudgmentsResponse } from '@/types/plan-judgments';
-import example from './fixtures/judge-screen.json';
+import { listStock, screenData as data, screenList } from './fixtures/screen-list';
 
 vi.mock('next/navigation', () => ({ useSearchParams: vi.fn(() => new URLSearchParams()) }));
 
-const data = example as ScreenData;
 const stock = data.stocks[0];
+const row = listStock(stock);
+const shared = { labels: new Map<string, string>(), generatedAt: data.generated_at };
 const algorithms: Algorithm[] = [
   ...data.algorithms,
   { ...data.algorithms[0], id: 'K17', kind: 'condition' },
 ];
-const initial = { ids: [], mode: 'and' as const };
 
 describe('스크리너 선택', () => {
-  it('확인 불가는 AND와 OR 모두에서 충족으로 세지 않는다', () => {
-    const ids = ['K17', 'K25'];
-    expect(matches(stock, { ids, mode: 'and' })).toBe(false);
-    expect(matches(stock, { ids, mode: 'or' })).toBe(true);
-    expect(matches(stock, { ids: ['K25'], mode: 'or' })).toBe(false);
-    expect(matches(stock, { ids: stock.matched, mode: 'and' })).toBe(true);
-    expect(matches(stock, { ids: [], mode: 'or' })).toBe(true);
-  });
-
-  it('타점 경곗값과 점수 누락을 구분한다', () => {
-    for (const score of [null, 59, 60]) {
-      expect(matches({ ...stock, score }, { ...initial, preset: 'score' })).toBe(score === 60);
-    }
-  });
-
-  it.each(['masters', 'votes24'] as const)('%s 매수 우세는 유보를 제외하고 동률을 거른다', preset => {
-    const votes = { ...stock[preset], buy: 3, neutral: 2, sell: 3, hold: 4 };
-    expect(matches({ ...stock, [preset]: votes }, { ...initial, preset })).toBe(false);
-    expect(matches({ ...stock, [preset]: { ...votes, buy: 4 } }, { ...initial, preset })).toBe(true);
-  });
-
-  it.each([
-    ['votes24', 11, 3, 9, 1, true],
-    ['votes24', 7, 9, 7, 1, false],
-    ['masters', 5, 1, 6, 0, false],
-  ] as const)('%s 매수 %i 중립 %i 매도 %i 유보 %i', (preset, buy, neutral, sell, hold, expected) => {
-    const votes = { ...stock[preset], buy, neutral, sell, hold };
-    expect(matches({ ...stock, [preset]: votes }, { ...initial, preset })).toBe(expected);
-  });
-
   it('공유 URL에서 유효한 선택을 중복 없이 복원한다', () => {
     const value = parseSelection('?a=R1,K17,K17,X&mode=or&preset=masters', algorithms);
     expect(serializeSelection(value)).toBe('a=R1,K17&mode=or&preset=masters');
@@ -58,25 +28,28 @@ describe('스크리너 선택', () => {
     expect(serializeSelection(parseSelection('?mode=x&preset=bad', algorithms))).toBe('');
   });
 
-  it('양방향 정렬에서 null은 마지막이다', () => {
-    const missing = { ...stock, score: null };
-    const rows = [missing, { ...stock, score: 30 }, { ...stock, score: 90 }];
-    expect([...rows].sort(compareStocks('score', true)).map(s => s.score)).toEqual([90, 30, null]);
-    expect([...rows].sort(compareStocks('score', false)).map(s => s.score)).toEqual([30, 90, null]);
+  it('기본값을 뺀 조건과 정렬만 목록 조회에 붙인다', () => {
+    const selection = parseSelection('?a=R1,,R1,X&mode=x&preset=bad');
+    expect(selection).toEqual({ ids: ['R1', 'X'], mode: 'and', preset: undefined });
+    expect(listQuery(parseSelection(''))).toBe('');
+    const query = listQuery(parseSelection('a=R1,K17&mode=or&preset=score'), { key: 'ai', desc: false }, true);
+    expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
+      a: 'R1,K17', mode: 'or', preset: 'score', sort: 'ai', direction: 'asc', ai_pass: 'true',
+    });
   });
 });
 
 describe('스크리너 화면', () => {
   it('배치 미실행과 API 오류를 구분한다', () => {
-    expect(renderToStaticMarkup(<JudgeScreen now={0} data={{
+    expect(renderToStaticMarkup(<JudgeScreen query="" now={0} data={{
       status: 'empty', universe: null, generated_at: null, stocks: [], algorithms: [], failed: [],
     }} />)).toContain('아직 배치');
-    expect(renderToStaticMarkup(<JudgeScreen now={0} data={null} />)).toContain('불러오지 못했습니다');
+    expect(renderToStaticMarkup(<JudgeScreen query="" now={0} data={null} />)).toContain('불러오지 못했습니다');
   });
 
   it('칩 배지와 신선도, 부분 수집 경고를 표시한다', () => {
-    const html = renderToStaticMarkup(<JudgeScreen now={Date.parse('2026-12-29T17:10:00+09:00')}
-      data={{ ...data, universe: { ...data.universe, partial: true },
+    const html = renderToStaticMarkup(<JudgeScreen query="" now={Date.parse('2026-12-29T17:10:00+09:00')}
+      data={{ ...screenList(), universe: { ...data.universe, partial: true },
         algorithms: [{ ...data.algorithms[0], matched_count: 3, unknown_count: 2 }] }} />);
     expect(html).toContain('<b>3</b>');
     expect(html).toContain('확인 불가 2');
@@ -85,11 +58,9 @@ describe('스크리너 화면', () => {
     expect(html).not.toContain('시장 분석가');
   });
 
-  it('펼친 행에는 개별 근거, 확인 불가와 누락 입력이 나온다', () => {
-    const html = renderToStaticMarkup(<table><tbody><StockRow ids={[]} labels={new Map()}
-      expanded toggle={() => {}} stock={{ ...stock, missing_inputs: ['news'],
-        checklist: [{ label: '수급', ok: null }], judges: [{ ...stock.judges[0], reason: '근거 문장' }] }}
-    /></tbody></table>);
+  it('펼친 상세에는 개별 근거, 확인 불가와 누락 입력이 나온다', () => {
+    const html = renderToStaticMarkup(<StockReport labels={new Map()} stock={{ ...stock, missing_inputs: ['news'],
+      checklist: [{ label: '수급', ok: null }], judges: [{ ...stock.judges[0], reason: '근거 문장' }] }} />);
     for (const value of ['시장 분석가', '근거 문장', '확인 불가</span> · 수급', '확인 불가 조건 5개', '뉴스', '조건 충족도 75']) {
       expect(html).toContain(value);
     }
@@ -112,29 +83,24 @@ describe('평일 배치 기준 (KST)', () => {
 });
 
 describe('공유 쿼리 화면', () => {
-  const rows = [
-    { ...stock, name: '가종목', matched: ['K17'], score: 70 },
-    { ...stock, name: '나종목', code: '000002', matched: ['R1'], score: 50 },
-    { ...stock, name: '다종목', code: '000003', matched: [], score: 90, unknown: [] },
-  ];
-  function screen(query: string) {
+  // 거르기와 정렬은 서버가 하므로 받은 행을 그대로 그린다.
+  function screen(query: string, stocks = [{ ...row, name: '나종목' }], unknown_count = 0) {
     vi.mocked(useSearchParams).mockReturnValueOnce(new URLSearchParams(query) as ReturnType<typeof useSearchParams>);
-    return renderToStaticMarkup(<JudgeScreen now={Date.parse(data.generated_at)} data={{
-      ...data, stocks: rows, algorithms: [...algorithms, { ...algorithms[1], id: 'K25' }],
+    return renderToStaticMarkup(<JudgeScreen query={query} now={Date.parse(data.generated_at)} data={screenList(stocks, {
+      algorithms: [...algorithms, { ...algorithms[1], id: 'K25' }], unknown_count,
       failed: [{ code: '000004', name: '라종목', reason: '일봉 없음' }],
-    }} />);
+    })} />);
   }
 
   it('첫 ID 탭과 OR, 점수 프리셋을 함께 복원한다', () => {
     const html = screen('a=K17,R1&mode=or&preset=score');
     expect(html).toContain('aria-pressed="true">개별 조건');
-    const table = html.split('<tbody>')[1];
-    expect(table).toContain('가종목');
-    expect(table).not.toMatch(/나종목|다종목/);
+    expect(html).toContain('aria-pressed="true">하나 이상 충족');
+    expect(html).toContain('aria-pressed="true">점수 60점 이상');
     expect(html).toContain('라종목 (000004) · 일봉 없음');
   });
 
-  it('핵심 조합만 선택하면 충족 종목과 근거, 청산 기준을 표시한다', () => {
+  it('핵심 조합을 선택하면 받은 종목과 근거, 청산 기준을 표시한다', () => {
     const html = screen('a=R1');
     expect(html).toContain('aria-pressed="true">저점 급락 반전 <b>');
     expect(html).toContain(data.algorithms[0].evidence!);
@@ -143,8 +109,8 @@ describe('공유 쿼리 화면', () => {
     expect(html).toContain('결과 1종목');
   });
 
-  it('0건일 때 다른 AND 조건을 통과한 확인 불가 종목만 센다', () => {
-    const html = screen('a=K17,K25');
+  it('0건이면 서버가 센 확인 불가 종목 수를 표시한다', () => {
+    const html = screen('a=K17,K25', [], 1);
     expect(html).toContain('결과 0종목');
     expect(html).toContain('확인 불가로 제외된 종목은 1개');
     expect(html).not.toContain('<table');
@@ -158,21 +124,19 @@ describe('공유 쿼리 화면', () => {
 });
 
 it.each([[], ['거래 정지']].map(exclusions => ({ exclusions })))('공시 누락과 제외 사유를 함께 표시한다 $exclusions', ({ exclusions }) => {
-  const html = renderToStaticMarkup(<table><tbody><StockRow ids={[]} expanded toggle={() => {}}
-    labels={new Map([['K17', '수급 조건']])}
-    stock={{ ...stock, exclusions, missing_inputs: ['disclosure'], stage_sub: '1-A 하락' }}
-  /></tbody></table>);
+  const html = renderToStaticMarkup(<StockReport labels={new Map([['K17', '수급 조건']])}
+    stock={{ ...stock, exclusions, missing_inputs: ['disclosure'] }} />);
   expect(html).toContain((exclusions[0] ?? '확인된 사유 없음') + ' · 악재 공시 확인 불가');
-  expect(html).toContain('1-A 하락');
   expect(html).toContain('충족 조건 2개</h3>');
 });
 
 it('표에는 선택한 조건을 먼저 3개까지 이름으로 보여 주고 나머지는 개수로 줄인다', () => {
   const labels = new Map(['K01', 'K02', 'K03', 'K04', 'K05'].map(id => [id, '이름' + id.slice(2)]));
-  const html = renderToStaticMarkup(<table><tbody><StockRow ids={['K05']} expanded={false} toggle={() => {}}
-    labels={labels} stock={{ ...stock, matched: [...labels.keys()] }} /></tbody></table>);
+  const html = renderToStaticMarkup(<table><tbody><StockRow {...shared} ids={['K05']} expanded={false} toggle={() => {}}
+    labels={labels} stock={{ ...row, matched: [...labels.keys()], stage_sub: '1-A 하락' }} /></tbody></table>);
   expect(html.match(/이름\d/g)).toEqual(['이름5', '이름1', '이름2']);
   expect(html).toContain('외 2개');
+  expect(html).toContain('1-A 하락');
   expect(html).not.toMatch(/K0\d/);
 });
 
@@ -193,21 +157,25 @@ describe('판정 문장 다듬기', () => {
 
 it('조건식과 거장·판정단의 갱신 시각을 각각 표시한다', () => {
   const now = Date.parse(data.generated_at);
-  const html = renderToStaticMarkup(<JudgeScreen data={data} now={now} museAt="2026-12-28T08:15:00Z" />);
+  const html = renderToStaticMarkup(<JudgeScreen query="" data={screenList()} now={now} museAt="2026-12-28T08:15:00Z" />);
   expect(html).toMatch(/조건식 .*16:45.*갱신 · 거장·판정단 .*17:15.*갱신/);
-  expect(renderToStaticMarkup(<JudgeScreen data={data} now={now} />)).toContain('거장·판정단 아직 없음');
+  expect(renderToStaticMarkup(<JudgeScreen query="" data={screenList()} now={now} />)).toContain('거장·판정단 아직 없음');
 });
 
 it('매매 허용 여부와 차단 사유를 표시하고 필드가 없는 이전 배치에는 아무 표시도 하지 않는다', () => {
-  const row = (plan: Partial<NonNullable<typeof stock.plan>>) => renderToStaticMarkup(<table><tbody>
-    <StockRow ids={[]} labels={new Map()} stock={{ ...stock, plan: { ...stock.plan!, ...plan } }} expanded toggle={() => {}} />
-  </tbody></table>);
+  // 표의 행과 펼친 상세를 이어서 그린다.
+  const row = (plan: Partial<NonNullable<typeof stock.plan>>) => {
+    const value = { ...stock, plan: { ...stock.plan!, ...plan } };
+    return renderToStaticMarkup(<><table><tbody>
+      <StockRow {...shared} ids={[]} stock={listStock(value)} expanded={false} toggle={() => {}} />
+    </tbody></table><StockReport stock={value} labels={new Map()} /></>);
+  };
   const blocked = row({ trade_allowed: false, block_reasons: ['제외 조건: 우선주', '손익비 1 미만'] });
-  expect(blocked).toContain('매매 차단');
+  expect(blocked.match(/매매 차단/g)).toHaveLength(2);
   expect(blocked).toContain('제외 조건: 우선주 · 손익비 1 미만');
   expect(blocked).not.toContain('매매 허용');
   const allowed = row({ trade_allowed: true, block_reasons: [], rr_label: '추정 목표(저항 없음, 2R 가정)' });
-  expect(allowed).toContain('매매 허용');
+  expect(allowed.match(/매매 허용/g)).toHaveLength(2);
   expect(allowed).not.toContain('손익비');
   expect(allowed).not.toContain('매매 차단');
   expect(row({})).not.toMatch(/매매 (허용|차단)/);
@@ -223,17 +191,19 @@ describe('LLM shadow 판정', () => {
   };
 
   it('판정과 근거를 주문 미반영 문구와 함께 표시하고 판정이 없으면 표시하지 않는다', () => {
-    const row = (value?: PlanJudgment) => renderToStaticMarkup(<table><tbody><StockRow ids={[]} labels={new Map()}
-      stock={stock} judgment={value} expanded toggle={() => {}} /></tbody></table>);
-    const html = row(judgment);
+    const render = (value?: PlanJudgment) => renderToStaticMarkup(<><table><tbody>
+      <StockRow {...shared} ids={[]} stock={row} judgments={value && response} expanded={false} toggle={() => {}} />
+    </tbody></table><StockReport stock={stock} labels={new Map()} judgment={value} /></>);
+    const html = render(judgment);
     expect(html).toContain('LLM 축소 · 주문 미반영');
     expect(html).toContain('LLM 판정 · 축소</strong> — 저항이 가까워 비중 축소');
     expect(html).toMatch(/shadow 기록으로 주문과 매매 허용 여부에 반영하지 않습니다.*16:50 KST.*test-model.*plan-v1/);
-    expect(row()).not.toContain('LLM');
+    expect(render()).not.toContain('LLM');
   });
 
   it('기준일이 같고 계획이 있는 종목에만 붙인다', () => {
     expect(judgmentFor(response, stock)).toBe(judgment);
+    expect(judgmentFor(response, row)).toBe(judgment);
     expect(judgmentFor(response, { ...stock, base_date: '2026-12-29' })).toBeUndefined();
     expect(judgmentFor(response, { ...stock, plan: null })).toBeUndefined();
     expect(judgmentFor(response, { ...stock, code: '000002' })).toBeUndefined();
@@ -244,20 +214,20 @@ describe('LLM shadow 판정', () => {
     expect(judgmentFor(response, { ...stock, input_hash: '1'.repeat(64) })).toBeUndefined();
     expect(judgmentFor(response, { ...stock, input_hash: null })).toBeUndefined();
     expect(judgmentFor(response, { ...stock, input_hash: undefined })).toBeUndefined();
-    const changed = { ...data, stocks: [{ ...stock, input_hash: '1'.repeat(64) }] };
-    expect(renderToStaticMarkup(<JudgeScreen data={changed} now={0} judgments={response} />)).not.toContain('LLM 축소');
+    const changed = screenList([{ ...row, input_hash: '1'.repeat(64) }]);
+    expect(renderToStaticMarkup(<JudgeScreen query="" data={changed} now={0} judgments={response} />)).not.toContain('LLM 축소');
   });
 
   it('스크리너 목록까지 전달한다', () => {
-    const html = renderToStaticMarkup(<JudgeScreen data={data} now={0} judgments={response} />);
+    const html = renderToStaticMarkup(<JudgeScreen query="" data={screenList()} now={0} judgments={response} />);
     expect(html).toContain('LLM 축소 · 주문 미반영');
   });
 });
 
-it('펼친 행에 계획 미생성 사유를 표시하고 이전 배치도 지원한다', () => {
+it('펼친 상세에 계획 미생성 사유를 표시하고 이전 배치도 지원한다', () => {
   for (const plan_reason of ['종가가 진입 하단 미만', undefined]) {
-    const html = renderToStaticMarkup(<table><tbody><StockRow ids={[]} labels={new Map()}
-      stock={{ ...stock, plan: null, plan_reason, stage: 5 }} expanded toggle={() => {}} /></tbody></table>);
+    const html = renderToStaticMarkup(<StockReport labels={new Map()}
+      stock={{ ...stock, plan: null, plan_reason, stage: 5 }} />);
     expect(html).toContain('매매 계획 없음 — ' + (plan_reason ?? '과열 단계로 신규 진입 금지'));
   }
 });
