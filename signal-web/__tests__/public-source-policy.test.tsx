@@ -4,7 +4,6 @@ import { expect, it, vi } from 'vitest';
 import CatalogClient from '@/components/CatalogClient';
 import type { CardProps } from '@/lib/adapt';
 import { homeMuse, homeScreen } from '@/lib/home-grid';
-import { matches } from '@/lib/judge-screen';
 import type { ScreenData } from '@/types/judge-screen';
 import example from './fixtures/judge-screen.json';
 
@@ -16,11 +15,6 @@ const stock = {
   votes24: { buy_dominant: true },
   masters: { buy_dominant: false, representative: '의견 갈림' },
 };
-
-it('집계 숫자 없이도 판정단과 거장의 매수 우세 필터를 구분한다', () => {
-  expect(matches(stock, { ids: [], mode: 'and', preset: 'votes24' })).toBe(true);
-  expect(matches(stock, { ids: [], mode: 'and', preset: 'masters' })).toBe(false);
-});
 
 it('목표 도달 전략만 제외하고 AI 추천과 스크리너 배지를 유지한다', () => {
   const card = {

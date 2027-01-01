@@ -34,7 +34,6 @@ export interface MusePick {
   stage: string | null;
   core_matches: string[];
   filter_passed: boolean | null;
-  win_prob: number | null;
   // 투표 수. 공개 응답에는 없고 화면에도 표시하지 않는다. null이면 그 그룹의 안건이 아니다.
   expert1_votes?: number | null;
   expert2_votes?: Record<MasterStyle, number | null> | null;

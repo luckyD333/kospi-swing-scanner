@@ -1,4 +1,4 @@
-import { formatKST, formatPrice, isStale } from '@/lib/judge';
+import { formatKST, isStale } from '@/lib/judge';
 import { expandTerms, timeframeLabel } from '@/lib/labels';
 import { actionLabels, llmRejectLabel, llmSourceLabel, styleLabels } from '@/lib/llm-judgments';
 import type { LlmJudgment } from '@/types/llm-judgment';
@@ -6,7 +6,7 @@ import DetailSection, { StatGrid } from './DetailSection';
 import styles from './Detail.module.css';
 
 function Judgment({ judgment, now }: { judgment: LlmJudgment; now: number }) {
-  const { passed, prices, timeframe, action, win_prob, reason, state_summary, judged_at } = judgment;
+  const { passed, timeframe, action, reason, state_summary, judged_at } = judgment;
   return (
     <article className={styles.match}>
       <header>
@@ -16,15 +16,8 @@ function Judgment({ judgment, now }: { judgment: LlmJudgment; now: number }) {
       </header>
       <StatGrid items={[
         { label: '결과', value: passed ? '통과' : '탈락', tone: passed ? 'var(--quality-good)' : 'var(--quality-bad)' },
-        { label: '추정 승률', value: win_prob == null ? '—' : `${win_prob}%` },
         { label: '진입 판단', value: action ? actionLabels[action] : '—' },
       ]} />
-      {passed && prices && <StatGrid items={[
-        { label: '진입가', value: formatPrice(prices.entry), tone: 'var(--link)' },
-        { label: '손절가', value: formatPrice(prices.stop), tone: 'var(--quality-bad)' },
-        { label: '목표가', value: formatPrice(prices.target), tone: 'var(--quality-good)' },
-        { label: '추격 한도', value: formatPrice(prices.chaseLimit) },
-      ]} />}
       <div className={styles.body}>
         {!passed && <p>제외 사유 · {llmRejectLabel(judgment)}</p>}
         {reason && <p>근거 · {expandTerms(reason)}</p>}

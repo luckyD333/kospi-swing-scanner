@@ -5,7 +5,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from app.api import llm_judgments
+from core.store import database, documents
 
+from .conftest import store_write
 from .llm_helpers import CODE, FILTER, NOW, PRICE, PRICE_SKIP, TOKEN, get, judgment, post_batch, set_now
 
 EXCLUDED = {**FILTER, "passed": False, "win_prob": 20}
@@ -155,3 +158,57 @@ async def test_invalid_codes(query: str) -> None:
 async def test_code_count_limit() -> None:
     assert len(await _summary(",".join(f"{i:06}" for i in range(500)))) == 500
     assert (await get("llm-judgments/summary?codes=" + ",".join(f"{i:06}" for i in range(501)))).status_code == 422
+
+
+def _market(root: Path, codes: list[str], price: int = 10000) -> None:
+    store_write(root, "judge_screen", {
+        "generated_at": NOW, "universe": {"count": len(codes)}, "algorithms": [],
+        "stocks": [{"code": code, "name": "가나", "price": price, "score": 80} for code in codes], "failed": [],
+    })
+    store_write(root, "market_snapshot", {
+        "generated_at": NOW, "tickers": {code: {"current_price": price, "change_pct": 0.5} for code in codes},
+    })
+
+
+@pytest.mark.parametrize("path", ["llm-judgments/summary?codes={codes}", "stocks", "judge-screen?sort=ai"])
+async def test_document_reads_do_not_grow_with_stock_count(
+    root: Path, monkeypatch: pytest.MonkeyPatch, path: str,
+) -> None:
+    monkeypatch.setattr("app.services.web_data.datetime", llm_judgments.datetime)  # 판정이 만료되기 전 시각
+    queries: list[str] = []
+
+    def traced(connect: Any) -> Any:
+        def open_traced(*args: Any) -> Any:
+            conn = connect(*args)
+            conn.set_trace_callback(lambda sql: queries.append(sql) if "FROM documents" in sql else None)
+            return conn
+        return open_traced
+
+    monkeypatch.setattr(documents, "connect", traced(database.connect))
+    monkeypatch.setattr(documents, "connect_existing", traced(database.connect_existing))
+
+    async def reads(codes: list[str]) -> int:
+        _market(root, codes)
+        await _store(*(judgment(code) for code in codes))
+        url = path.format(codes=",".join(codes))
+        await get(url)  # 바뀐 판정과 문서는 다음 조회에서 한 번 읽어 둔다
+        queries.clear()
+        assert (await get(url)).status_code == 200
+        return len(queries)
+
+    few = await reads([f"{i:06}" for i in range(1, 3)])
+    assert 0 < few == await reads([f"{i:06}" for i in range(1, 9)])
+
+
+async def test_next_request_uses_changed_documents(root: Path) -> None:
+    codes = [CODE, "000020"]
+    _market(root, codes)
+    state = {"quote": {"price": 10000}, "live_quote": {"price": 10000}}
+    await _store(*(judgment(code, state={"stock": {"code": code, **state}}) for code in codes))
+    assert [row["status"] for row in await _summary(",".join(codes))] == ["valid", "valid"]
+    _market(root, codes, price=10200)
+    assert [row["status"] for row in await _summary(",".join(codes))] == ["expired", "expired"]
+    _market(root, codes)
+    await _store(judgment(id="again", judged_at="2026-12-28T16:40:00+09:00",
+                          state={"stock": {"code": CODE, **state}}))
+    assert [row["status"] for row in await _summary(",".join(codes))] == ["valid", "expired"]

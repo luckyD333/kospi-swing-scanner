@@ -10,6 +10,21 @@ from typing import Any
 
 PRESETS = ("score", "masters", "votes24")
 SORT_KEYS = ("score", "price", "pct_change", "ai")
+_LIST_FIELDS = (
+    "code", "name", "market", "price", "pct_change", "score", "verdict", "stage_name", "stage_sub",
+    "matched", "base_date", "input_hash",
+)
+
+
+def list_row(stock: dict[str, Any], llm: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """스크리너 목록 행에 필요한 항목만. llm 이 null 이면 그 종목의 요약만 읽지 못한 것이다."""
+    masters, plan = stock.get("masters") or {}, stock.get("plan")
+    return {
+        **{key: stock.get(key) for key in _LIST_FIELDS},
+        "masters": {"representative": masters.get("representative")},
+        "plan": plan and {"trade_allowed": plan.get("trade_allowed")},
+        "llm": llm.get(str(stock.get("code", "")).upper()),
+    }
 
 
 def evaluate(stock: dict[str, Any], ids: list[str], mode: str, preset: str | None) -> bool | None:

@@ -111,6 +111,43 @@ def test_list_filters_by_type_and_codes(query: str, codes: list[str]) -> None:
     assert [item["code"] for item in client.get(f"/api/stocks?{query}").json()["items"]] == codes
 
 
+@pytest.mark.parametrize(("query", "codes"), [
+    ("min_confidence=60", ["000001", "000003", "000004", "000005"]),
+    ("min_confidence=60.5", ["000004", "000005"]),
+    ("min_confidence=0", ["000001", "000002", "000003", "000004", "000005"]),
+    ("ai_pass=true", ["000001", "000002", "000005", "000006"]),
+    ("ai_pass=false", ["000003", "000004", "000007"]),
+    ("sort=confidence", ["000004", "000005", "000001", "000003", "000002", "000006", "000007"]),
+    ("sort=confidence&direction=asc", ["000002", "000001", "000003", "000005", "000004", "000006", "000007"]),
+    ("ai_pass=true&min_confidence=60&sort=confidence&codes=000001,000002,000005", ["000005", "000001"]),
+])
+def test_list_filters_and_sorts_by_final_values(data: Path, query: str, codes: list[str]) -> None:
+    """000003 은 탈락, 000004 는 만료, 000006 은 신뢰도 없이 통과, 000007 은 최종 값이 없다."""
+    names = [f"{n:06}" for n in range(1, 8)]
+    store_write(data, "judge_screen", {
+        "generated_at": "2026-12-30T16:10:00+09:00", "failed": [],
+        "stocks": [{"code": code, "name": code, "market": "KOSPI", "price": 1000} for code in names],
+    })
+    now = datetime.now(KST)
+    with closing(connect(db_path(base_dir=data))) as conn:
+        for code, confidence in zip(names, (60, 40, 60, 90, 75, None), strict=False):
+            judged_at = now - timedelta(days=10 if code == "000004" else 0)
+            fill_values(conn, code, TickerValues(
+                passed=code != "000003", confidence=confidence, judged_at=judged_at,
+                expires_at=judged_at + timedelta(days=1),
+            ))
+    body = client.get(f"/api/stocks?type=stock&{query}").json()
+    assert [item["code"] for item in body["items"]] == codes and body["total"] == len(codes)
+
+
+@pytest.mark.parametrize("query", [
+    "min_confidence=-1", "min_confidence=101", "min_confidence=nan", "sort=price", "direction=up", "ai_pass=maybe",
+])
+def test_list_rejects_invalid_filters(query: str) -> None:
+    response = client.get(f"/api/stocks?{query}")
+    assert response.status_code == 422 and response.json()["error"]
+
+
 def test_detail_follows_public_rules() -> None:
     response = client.get(f"/api/stocks/{JUDGED}")
     body = response.json()
@@ -142,6 +179,56 @@ def test_no_data_yet_and_damaged_data(data: Path, tmp_path_factory: Any, monkeyp
     assert (response.status_code, response.json()) == (503, {"error": "storage_failed"})
     monkeypatch.setenv("SIGNAL_API_DATA_DIR", str(tmp_path_factory.mktemp("empty")))
     assert client.get("/api/stocks").json() == {"generated_at": None, "total": 0, "items": []}
+
+
+PRICE_KEYS = ("entry", "stop", "target")
+
+
+@pytest.mark.parametrize("read", ["목록", "상세"])
+def test_invalid_prices_are_shown_only_with_token(
+    data: Path, muse: dict[str, str], monkeypatch: pytest.MonkeyPatch, read: str,
+) -> None:
+    monkeypatch.setenv("MUSE_INGEST_TOKEN", "shared-token-for-test")
+    readers = [muse, {"X-Muse-Token": muse["Authorization"][7:]}, {"X-Muse-Token": "shared-token-for-test"},
+               {"Authorization": "Bearer shared-token-for-test"}]
+    public = [{}, {"Authorization": "Bearer wrong"}, {"X-Muse-Token": "wrong"}]
+
+    def shown(headers: dict[str, str]) -> dict[str, Any]:
+        path = f"/api/stocks/{JUDGED}" if read == "상세" else f"/api/stocks?codes={JUDGED}"
+        response = client.get(path, headers=headers)
+        assert (response.status_code, response.headers["cache-control"]) == (200, "no-store")
+        body = response.json()
+        return body["final"] if read == "상세" else body["items"][0]["final"]
+
+    def check(saved: dict[str, Any], visible: dict[str, Any]) -> None:
+        assert [shown(headers) for headers in readers] == [saved] * len(readers)
+        assert [shown(headers) for headers in public] == [visible] * len(public)
+
+    valid = patch(muse, 0, **FIRST).json()["final"]
+    check(valid, valid)
+    hidden = dict.fromkeys(PRICE_KEYS)
+    rejected = patch(muse, 1, passed=False).json()["final"]
+    assert [rejected[key] for key in PRICE_KEYS] == [70000, 67000, 76000]
+    check(rejected, {**rejected, **hidden})
+    assert patch(muse, 1, target=80000).json() == {"error": "version_conflict", "final": rejected}
+    partial = patch(muse, 2, passed=True, stop=None).json()["final"]
+    assert [partial[key] for key in PRICE_KEYS] == [70000, None, 76000]
+    check(partial, {**partial, **hidden})
+
+
+def test_expired_prices_are_hidden_even_with_token(data: Path, muse: dict[str, str]) -> None:
+    store_expired(data)
+    current = client.get(f"/api/stocks/{JUDGED}", headers=muse).json()["final"]
+    assert current["expired"] is True and [current[key] for key in PRICE_KEYS] == [None] * 3
+    assert current == final()
+
+
+def test_token_without_read_scope_gets_public_view(data: Path, muse: dict[str, str]) -> None:
+    patch(muse, 0, **{**FIRST, "passed": False})
+    store = ExternalStore(data)
+    store.update_service(store.list_services()[0]["service_id"], {"scopes": ["write"]})
+    assert client.get(f"/api/stocks/{JUDGED}", headers=muse).json()["final"] == final()
+    assert final()["entry"] is None
 
 
 # -- 최종 값 수정 ------------------------------------------------------------
@@ -443,4 +530,12 @@ def test_database_failure_is_503(data: Path, muse: dict[str, str]) -> None:
         conn.execute("DROP TABLE ticker_values")
         conn.execute("CREATE TABLE ticker_values (code TEXT)")
     response = patch(muse, 0, passed=True)
+    assert (response.status_code, response.json()) == (503, {"error": "storage_failed"})
+
+
+@pytest.mark.parametrize("headers", [{"Authorization": "Bearer nope"}, {"X-Muse-Token": "nope"}])
+@pytest.mark.parametrize("path", ["/api/stocks", f"/api/stocks/{JUDGED}"], ids=["목록", "상세"])
+def test_damaged_database_file_with_token_is_503(data: Path, path: str, headers: dict[str, str]) -> None:
+    db_path(base_dir=data).write_bytes(b"not a database" * 100)
+    response = client.get(path, headers=headers)
     assert (response.status_code, response.json()) == (503, {"error": "storage_failed"})
