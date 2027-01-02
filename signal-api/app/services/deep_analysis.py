@@ -13,8 +13,16 @@ from bs4 import BeautifulSoup
 
 from core.collector import create_judge_collector
 from core.judge_data.collect import RawCache
-from core.llm_state import daily_snapshot, published_at as _published_at
-from core.judge_data.convert import disclosure_importance, num, parse_bars, parse_trend
+from core.judge_data.convert import (
+    BAD_KEYWORDS,
+    GOOD_KEYWORDS,
+    NOT_BAD_KEYWORDS,
+    disclosure_importance,
+    num,
+    parse_trend,
+)
+from core.llm_state import daily_snapshot
+from core.llm_state import published_at as _published_at
 
 from ..models.muse import KST
 from ..public_text import forbidden
@@ -79,7 +87,23 @@ def _document(row: dict, news: bool, code: str, live: bool) -> dict:
                 "url": url, "original": original, "clauses": [s[:240] for s in (clauses or lines)[:4]]}
     if not news:
         document["importance"] = disclosure_importance(row.get("title"))
+        # 금액 파싱은 P2 제외. 슬롯만 두고 미제공으로 표시한다.
+        document["amount"] = None
+    else:
+        document["sentiment"] = news_sentiment(row.get("title"))
     return document
+
+
+def news_sentiment(title: object) -> str | None:
+    """기존 긍정·부정 키워드 기준. 둘 다 걸리거나 없으면 단정하지 않는다."""
+    if not isinstance(title, str):
+        return None
+    good = any(keyword in title for keyword in GOOD_KEYWORDS)
+    bad = any(keyword in title for keyword in BAD_KEYWORDS) \
+        and not any(keyword in title for keyword in NOT_BAD_KEYWORDS)
+    if good == bad:
+        return None
+    return "긍정" if good else "부정"
 
 
 def _rows(raw: list) -> list[dict]:
@@ -90,10 +114,16 @@ def _rows(raw: list) -> list[dict]:
 
 def _items(raw: list, section: str, code: str, live: bool) -> list:
     rows = _rows(raw)
+    # 관측은 전체 문서로 하고, 표시는 우선순위·발행 시각 순으로 정렬한 뒤 5건만 준다.
+    # 정렬 전에 자르면 뒤쪽 중요 문서가 사라진다.
     if section == "disclosure":
-        # 관측은 전체 문서로 하고, 표시는 중요도·발행 시각 순으로 5건만 준다.
         rows.sort(key=lambda r: (
             disclosure_importance(r.get("title")) is not None,
+            _published_at(r.get("datetime")) or datetime.min.replace(tzinfo=KST),
+        ), reverse=True)
+    elif section == "news":
+        rows.sort(key=lambda r: (
+            news_sentiment(r.get("title")) is not None,
             _published_at(r.get("datetime")) or datetime.min.replace(tzinfo=KST),
         ), reverse=True)
     rows = rows[:5]
@@ -137,11 +167,35 @@ def snapshot(code: str, root: Path) -> dict:
     cache = Path(os.getenv("SIGNAL_API_CACHE_ROOT") or root.parent / ".cache")
     candles = daily_snapshot(cache, code, datetime.now(KST))
     if candles:
+        # 거래량 결측(None) 봉도 종가선에 쓴다. 실제 0과 구분해 그대로 준다.
         bars = [{"date": b["date"].replace("-", ""), "close": b["close"], "volume": b["volume"]}
-                for b in candles["bars"] if b["close"] and b["volume"] is not None]
+                for b in candles["bars"] if b["close"]]
         if bars:
             result["chart"] = {"fetched_at": candles["collected_at"], "data": bars}
     return result
+
+
+def chart_bars(raw: object) -> list[dict]:
+    """차트 전용 실측 변환. 규칙 엔진용 parse_bars(결측 거래량을 0으로)와 의미가 다르다.
+
+    종가가 유효한 봉만 남기고(OHLC 결측 허용), 거래량 결측은 None, 실제 0은 0으로 준다.
+    """
+    by_date: dict[str, dict] = {}
+    for row in raw if isinstance(raw, list) else []:
+        if not isinstance(row, dict):
+            continue
+        date = str(row.get("localDate") or "")
+        close = num(row.get("closePrice"))
+        if not re.fullmatch(r"\d{8}", date) or close is None or close <= 0:
+            continue
+        volume = num(row.get("accumulatedTradingVolume"))
+        by_date[date] = {
+            "date": date,
+            "close": int(close) if float(close).is_integer() else close,
+            "volume": (int(volume) if float(volume).is_integer() else volume)
+            if volume is not None and volume >= 0 else None,
+        }
+    return [by_date[date] for date in sorted(by_date)]
 
 
 def collect(code: str, section: str) -> dict | None:
@@ -155,10 +209,12 @@ def collect(code: str, section: str) -> dict | None:
         data = {"price": price, "change": num(raw.get("fluctuationsRatio")),
                 "volume": num(raw.get("accumulatedTradingVolume")), "time": raw.get("localTradedAt")}
     elif section == "chart":
-        bars = parse_bars(client.fetch_chart("item", code, f"{now - timedelta(days=120):%Y%m%d}", f"{now:%Y%m%d}"))
+        # 60일 화면 + MA60 선행 59봉. 확보 가능한 실측 봉만 최대 119개 준다.
+        bars = chart_bars(client.fetch_chart(
+            "item", code, f"{now - timedelta(days=210):%Y%m%d}", f"{now:%Y%m%d}"))
         if not bars:
             return None
-        data = [{"date": b.date, "close": b.c, "volume": b.v} for b in bars[-60:]]
+        data = bars[-119:]
     elif section == "flow":
         data = _flow(client.fetch_item("trend", code) or [])
         if not data:

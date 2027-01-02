@@ -39,7 +39,7 @@ async def test_returns_stored_contents(data_dir: Path) -> None:
     assert body["stocks"][0].pop("unknown") == ["S1", "S6", "S7"]
     assert all(a["unknown_count"] == 1 and not a["computable"] for a in body["algorithms"][-3:])
     del body["algorithms"][-3:]
-    assert body == {**BODY, "algorithms": [{"id": "R1", "matched_count": 1, "isCore": True}], "status": "ok"}
+    assert body == {**BODY, "algorithms": [{"id": "R1", "matched_count": 1, "isCore": True, "axis": "trend"}], "status": "ok"}
     assert response.headers["cache-control"] == "no-cache"
 
 

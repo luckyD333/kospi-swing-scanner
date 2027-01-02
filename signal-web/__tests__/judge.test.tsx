@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import JudgePage from '@/app/judge/page';
-import JudgeList, { PickReport } from '@/components/JudgeList';
+import JudgeList, { PickReason, TechnicalLine } from '@/components/JudgeList';
+import { MeetingSection } from '@/components/JudgeVotes';
 import { formatChange, formatKST, formatPrice, isStale } from '@/lib/judge';
 import type { DiscussionTurn, MusePick, MuseResultsResponse } from '@/types/muse-results';
 
@@ -294,9 +295,13 @@ describe('AI 분석', () => {
 
   it('선정 이유와 의견의 두 열은 목록에만 쓰고 종목 상세는 세로 순서를 유지한다', () => {
     expect(renderVotes({})).toMatch(/<dl[^>]*columns/);
-    const [detail] = splitMeetings(renderToStaticMarkup(<PickReport pick={pick} />));
+    // 상세는 선정 근거·기술 줄·회의를 세로로 쌓는다. 회의 전체를 중복 렌더링하지 않는다.
+    const detail = renderToStaticMarkup(<>
+      <PickReason pick={pick} /><TechnicalLine pick={pick} />
+      <MeetingSection pick={pick} />
+    </>);
     expect(detail).not.toMatch(/columns/);
-    expect(detail).toMatch(/선정 이유[\s\S]*반대 근거[\s\S]*거장 판정[\s\S]*전문가 회의[\s\S]*기술 분석[\s\S]*점수 82\.5[\s\S]*필터 통과[\s\S]*추세\+수급[\s\S]*판정단 · 규칙 판정/);
+    expect(detail).toMatch(/선정 이유[\s\S]*반대 근거[\s\S]*AI 선정 점수 82\.5[\s\S]*필터 통과[\s\S]*추세\+수급[\s\S]*거장 판정[\s\S]*전문가 회의[\s\S]*판정단 · 규칙 판정/);
   });
 
   it('거장 회의와 규칙 집계를 분리한다', () => {

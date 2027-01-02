@@ -5,6 +5,8 @@ export interface Algorithm {
   kind: 'core' | 'strategy' | 'condition';
   // 필수 조건 여부. 서버가 정하며 구형 배치 응답에는 없을 수 있다.
   isCore?: boolean;
+  // 5축 분류. 서버가 정하며 구형 배치 응답에는 없을 수 있다.
+  axis?: 'trend' | 'flow' | 'momentum' | 'value' | 'risk';
   name: string;
   desc: string;
   tag: string;

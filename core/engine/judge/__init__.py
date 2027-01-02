@@ -8,6 +8,7 @@ from .definitions import (
     STRATEGIES,
     CoreComboDef,
     ScreenDef,
+    condition_axis,
 )
 from .engine import Computed, compute
 from .judges import Judge, VoteSummary, aggregate_votes, build_judges
@@ -43,5 +44,6 @@ __all__ = [
     "aggregate_votes",
     "build_judges",
     "compute",
+    "condition_axis",
     "screen_stock",
 ]

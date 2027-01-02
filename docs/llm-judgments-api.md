@@ -277,6 +277,12 @@
 `GET /api/stocks/{code}/analysis/disclosure`는 전체 문서를 관측·저장한 뒤 표시 문서(중요도·시각 순
 5건)와 `observation`을 함께 주며 공유 캐시를 쓰지 않는다.
 
+`GET /api/stocks/{code}?view=detail`은 서버 규칙 선별 찬반 근거 `bulls`·`bears`(각 방향 최대 3개)도
+준다. 실제 조건 정의 80개·수급·저장 공시/뉴스·대표 판정 보류 사실만 입력으로 쓰며, 확인 불가
+자료와 AI 생성 문장은 근거로 쓰지 않는다. 근거가 부족하면 배열이 짧아지고 문장을 만들지 않는다.
+차트 조회(`analysis/chart`와 저장본 `snapshot`)는 실측 종가와 거래량을 최대 119봉(60일 화면 +
+MA60 선행 59봉)까지 주며, 거래량 결측은 `null`(미제공)로 실제 `0`과 구분한다.
+
 ## 저장
 
 기본 모드에서 비공개 원장은 SQLite에 저장하고 `<MUSE_DATA_DIR>/llm_judgments/<종목코드>.json`에도 함께 기록한다. 받은 원문, 입력 상태, 그 시점의 검증 결과를 한 건으로 저장한다. `MUSE_DATA_DIR`이 없으면 `SIGNAL_API_DATA_DIR`을 쓴다. 판정마다 상태 전체가 쌓이므로 파일 크기를 주기적으로 확인한다.

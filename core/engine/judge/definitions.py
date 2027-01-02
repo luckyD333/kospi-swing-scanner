@@ -153,3 +153,24 @@ ALL_SCREEN_DEFS: tuple[ScreenDef, ...] = (*CORE_COMBOS, *STRATEGIES, *CONDITIONS
 # 상세의 필수 조건(isCore). 핵심 조합 4종과 스캔 핵심 3종(S1·S6·S7)이며 선정 규칙(QUALIFIED_IDS)과 별개다.
 CORE_CONDITION_IDS: frozenset[str] = frozenset({"R1", "R5", "R3", "R4", "S1", "S6", "S7"})
 SCREEN_NAMES: dict[str, str] = {d.id: d.name for d in ALL_SCREEN_DEFS}
+
+
+# 상세 5축 분류. 조건 80개(정의 77 + 스캔 S1·S6·S7)를 중복 없이 나눈다.
+# 추세 49(R·S·P·K01~K02·K06~K22) · 수급 10(K03~K05·K23~K29) · 모멘텀 7(K30~K36)
+# · 밸류·재무 13(K37~K49) · 리스크 1(K50, 위험 배제 조건 충족 여부).
+def condition_axis(condition_id: str) -> str:
+    """조건 ID의 5축 분류. 알 수 없는 ID는 추세로 두지 않고 그대로 드러낸다."""
+    if condition_id.startswith(("R", "S", "P")):
+        return "trend"
+    if condition_id.startswith("K") and condition_id[1:].isdigit():
+        number = int(condition_id[1:])
+        if number in (3, 4, 5) or 23 <= number <= 29:
+            return "flow"
+        if 30 <= number <= 36:
+            return "momentum"
+        if 37 <= number <= 49:
+            return "value"
+        if number == 50:
+            return "risk"
+        return "trend"
+    return "trend"

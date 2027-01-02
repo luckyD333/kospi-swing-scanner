@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import Results from '@/app/screen/Results';
-import { PickReport } from '@/components/JudgeList';
+import JudgeVotes from '@/components/JudgeVotes';
 import type { MusePick } from '@/types/muse-results';
 import { resultsProps, screenData, screenList } from './fixtures/screen-list';
 
@@ -26,7 +26,7 @@ it.each([false, true])('과거 집계 포함 여부(%s)와 무관하게 추천 �
     group_conclusions: { expert: '수급 개선' },
   };
   const card = document.createElement('div');
-  card.innerHTML = renderToStaticMarkup(<PickReport pick={pick} />);
+  card.innerHTML = renderToStaticMarkup(<JudgeVotes pick={pick} />);
   const master = card.querySelector('dialog[aria-label="가나 거장 회의 내용"]')!;
   const expert = card.querySelector('dialog[aria-label="가나 전문가 회의 내용"]')!;
   expect(master.textContent).toContain('저항 돌파');

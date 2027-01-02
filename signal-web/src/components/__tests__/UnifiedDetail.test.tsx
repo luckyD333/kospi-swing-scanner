@@ -44,6 +44,7 @@ function screen(code: string): ScreenData {
   const algo = (id: string, name: string) => ({
     id, kind: 'condition' as const, name, desc: `${name} 설명`, tag: '', group: '추세',
     computable: true, evidence: null, exit: null, matched_count: 1, unknown_count: 0, isCore: id === 'a1',
+    axis: 'trend' as const,
   });
   return {
     status: 'ok', schema_version: '1', generated_at: '2027-01-02T14:00:00+09:00',
@@ -102,7 +103,7 @@ const etf: UnifiedDetailProps = {
   quoteSnapshot: quoteSnapshot(15230),
   ai: { panel: null, pick: null, pickReason: 'AI 최종 10에 선정되지 않음', llmJudgments: [], llmReason: 'LLM 전략별 판정 없음', now: NOW },
   technical: { stock: null, screen: null, stockReason: '현재 기술 분석 결과에 없음', matches: [], showStrategy: false, strategyReason: '현재 확인된 전략 신호 없음', now: NOW },
-  sections: {}, saved,
+  sections: {}, saved, bullBearReason: '찬반 근거 조회 실패',
 };
 
 // 일반 종목: 전략 신호 + 기술 분석 있음, panel 조회 실패, 최종10 아님
@@ -137,6 +138,7 @@ const general: UnifiedDetailProps = {
     showStrategy: true, now: NOW,
   },
   sections: {}, saved,
+  bulls: ['필수 조건 충족 · 거래량 돌파'], bears: ['필수 조건 미충족 · 수급 확인'],
 };
 
 // AI 최종 10: 전부 있음, 전략 신호 없음
@@ -145,6 +147,7 @@ const final10: UnifiedDetailProps = {
   ai: { panel: panel(), pick: pick('089590'), pickGeneratedAt: '2027-01-02T14:30:00+09:00', representative, finalValue, llmJudgments: general.ai.llmJudgments, now: NOW },
   technical: { stock: stock('089590'), screen: screen('089590'), matches: [], showStrategy: false, strategyReason: '현재 확인된 전략 신호 없음', now: NOW },
   sections: {}, saved,
+  bulls: ['필수 조건 충족 · 거래량 돌파'], bears: [],
 };
 
 const render = (props: UnifiedDetailProps) => renderToStaticMarkup(createElement(UnifiedDetail, props));
@@ -157,19 +160,27 @@ const fixtures = [['ETF 462900', etf], ['일반 078600', general], ['최종10 08
 describe('종목 상세 통합 영역', () => {
   it.each(fixtures)('%s: 영역·카드·항목이 고정 순서로 모두 있다', (_label, props) => {
     const html = render(props);
-    expect(attr(html, 'data-section')).toEqual(['summary', 'ai', 'technical', 'deep']);
-    expect(headings(html, 'h2')).toEqual(['요약', 'AI 분석', '기술 분석', '심층 분석']);
-    expect(attr(html, 'data-card')).toEqual(['verdict-line', 'tech-score', 'price-range', 'flow-5d']);
+    expect(attr(html, 'data-section')).toEqual(
+      ['summary', 'chart', 'bull-bear', 'judgment', 'conditions', 'documents']);
+    expect(headings(html, 'h2')).toEqual(
+      ['요약', '차트·계산기', '찬반 근거', '통합 판정', '조건', '공시·뉴스']);
+    expect(attr(html, 'data-card')).toEqual(['tech-score', 'price-range', 'flow-5d', 'axis-rates']);
     expect(attr(html, 'data-item')).toEqual([
-      'panel', 'ai-plan', 'ai-pick', 'llm-judgments',
-      'tech-stats', 'condition-heatmap', 'condition-list', 'strategy-reason',
-      'chart', 'flow', 'disclosure', 'news',
+      'price-chart', 'plan-calculator', 'flow',
+      'bulls', 'bears',
+      'judgment-conclusion', 'judgment-opinions', 'ai-plan', 'ai-pick', 'llm-judgments',
+      'tech-stats', 'strategy-reason',
+      'condition-explorer',
+      'disclosure', 'news',
     ]);
-    for (const chart of ['score-gauge', 'price-range', 'flow-bars', 'condition-heatmap']) {
+    for (const chart of ['score-gauge', 'price-range', 'flow-bars']) {
       expect(attr(html, 'data-chart')).toContain(chart);
     }
+    expect(attr(html, 'data-chart')).not.toContain('condition-heatmap');
     expect(attr(html, 'data-chart')).not.toContain('verdict-distribution');
     expect(attr(html, 'data-chart').filter(chart => chart === 'score-gauge')).toHaveLength(1);
+    expect(attr(html, 'data-chart').filter(chart => chart === 'price-range')).toHaveLength(1);
+    expect(attr(html, 'data-chart').filter(chart => chart === 'price-chart')).toHaveLength(1);
   });
 
   it('세 fixture의 항목 집합과 순서가 동일하다', () => {
@@ -188,7 +199,8 @@ describe('종목 상세 통합 영역', () => {
     expect(html).toContain('AI 최종 10에 선정되지 않음');
     expect(html).toContain('현재 기술 분석 결과에 없음');
     expect(html).toContain('현재 확인된 전략 신호 없음');
-    expect(html).toContain('거장·전문가 판정');
+    expect(html).toContain('거장 의견');
+    expect(html).toContain('전문가 의견');
     expect(html).not.toContain('verdict-distribution');
   });
 
@@ -214,20 +226,31 @@ describe('종목 상세 통합 영역', () => {
     expect(html).toContain('+500');
     expect(html).toContain('-250');
     expect(html).toContain('+100');
-    // 종합 판정 한 줄은 panel summary 첫 문장
-    expect(html).toContain('상승 추세가 유효합니다.');
+    // 결론 요약이 통합 판정 맨 앞에 온다. 상단 4칸에는 종합 판정 카드가 없다.
+    expect(html).toContain('결론 요약');
+    expect(html).toContain('상승 추세가 유효합니다. 다만 과열 구간이라 추격은 피해야 합니다.');
+    expect(html.indexOf('결론 요약')).toBeLessThan(html.indexOf('거장 의견'));
+    expect(html.indexOf('거장 의견')).toBeLessThan(html.indexOf('전문가 의견'));
+    // 5축 충족률 카드
+    expect(html).toContain('5축 조건 충족률');
+    expect(html).toContain('추세');
+    // 계산기는 빈 입력으로 시작한다.
+    expect(html).toMatch(/투자금[^<]*<input[^>]*value=""/);
+    // Bulls/Bears 슬롯
+    expect(html).toContain('필수 조건 충족 · 거래량 돌파');
+    expect(html).toContain('확인 가능한 추가 근거 없음');
   });
 
-  it('기술 분석에 전략 선정 근거가 같은 조건 UI로 통합된다', () => {
+  it('전략 선정 근거는 통합 판정 규칙 탭 근거에, 조건은 조건 섹션에 있다', () => {
     const html = render(general);
-    const technical = html.slice(html.indexOf('data-section="technical"'), html.indexOf('data-section="deep"'));
-    expect(technical).toContain('전략 선정 근거');
-    expect(technical).toContain('돌파 전략');
-    expect(technical).toContain('충족');
-    expect(technical).toContain('주의');
-    // 조건 히트맵 범례에는 개수를 표시하지 않는다.
-    expect(technical).not.toMatch(/충족 2|확인 불가 1|미충족 1/);
-    expect(technical).toContain('필수 조건');
+    const judgment = html.slice(html.indexOf('data-section="judgment"'), html.indexOf('data-section="conditions"'));
+    expect(judgment).toContain('전략 선정 근거');
+    expect(judgment).toContain('돌파 전략');
+    const conditions = html.slice(html.indexOf('data-section="conditions"'), html.indexOf('data-section="documents"'));
+    expect(conditions).toContain('필수 조건');
+    expect(conditions).toContain('거래량 돌파');
+    expect(conditions).not.toMatch(/충족 2|확인 불가 1|미충족 1/);
+    expect(html).not.toContain('condition-heatmap');
   });
 
   it.each(fixtures)('%s: 상세 텍스트는 전부 접혀 있다', (_label, props) => {

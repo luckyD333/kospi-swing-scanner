@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import styles from './Detail.module.css';
 
 export const anchors = {
-  summary: '요약', 'source-ai': 'AI 분석', 'source-screen': '기술 분석', 'deep-analysis': '심층 분석',
+  summary: '요약', chart: '차트·계산기', 'bull-bear': '찬반 근거',
+  judgment: '통합 판정', conditions: '조건', documents: '공시·뉴스',
 };
 
 export default function DetailSection({ id, section, children }: {

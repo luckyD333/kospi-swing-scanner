@@ -555,11 +555,52 @@ def _candles(
 
 
 def daily_snapshot(cache_root: Path, code: str, now: datetime) -> dict[str, Any] | None:
-    """공개 차트용 최근 60개 일봉만 읽는다."""
+    """공개 차트용 실측 일봉. 60일 화면에서 MA60 첫 지점을 계산할 선행 봉까지 최대 119개를 준다.
+
+    판정 원본용 _candles 와 달리 거래량·OHLC 결측 봉을 버리지 않는다. 종가가 유효하면
+    종가선에 쓰고, 거래량 결측은 None(미제공)으로 실제 0과 구분한다. 합성값은 만들지 않는다.
+    미래 봉·신선도 검증은 _candles 와 같은 기준을 쓴다.
+    """
+    path = cache_root / TIMEFRAMES["1D"] / f"{code}.parquet"
     try:
-        return _candles(cache_root, code, "1D", now, 60)[0]
+        saved_at = datetime.fromtimestamp(file_mtime(path), KST)
+        frame = read_parquet_file(path, columns=["close", "volume"])
+    except Exception:  # noqa: BLE001 - 없음·손상 형태에 따라 pyarrow 예외 종류가 다르다
+        return None
+    if not isinstance(frame.index, pd.DatetimeIndex) or "close" not in frame:
+        return None
+    frame = frame.sort_index()
+    frame = frame[frame["close"].notna() & (frame["close"] > 0)]
+    span = pd.Timedelta(hours=MARKET_CLOSE.hour, minutes=MARKET_CLOSE.minute)
+    local_now = pd.Timestamp(now.replace(tzinfo=None))
+    known = frame.index + span <= local_now
+    if saved_at <= now:
+        known |= frame.index <= local_now
+    frame = frame[known].tail(119)
+    if frame.empty:
+        return None
+    try:
+        _check_day(frame.index[-1].date(), now)
     except _Unavailable:
         return None
+    seen_at = min(saved_at, now)
+    bars = []
+    for index, row in frame.iterrows():
+        start = index.to_pydatetime().replace(tzinfo=KST)
+        volume = _number(row.get("volume")) if "volume" in frame else None
+        bars.append({
+            "date": start.date().isoformat(),
+            "close": _number(row["close"]),
+            "volume": volume if volume is not None and volume >= 0 else None,
+            "confirmed": seen_at >= start + span,
+        })
+    last = frame.index[-1].to_pydatetime().replace(tzinfo=KST)
+    return {
+        "timeframe": "1D",
+        "as_of": min(seen_at, last + span).isoformat(timespec="seconds"),
+        "collected_at": saved_at.isoformat(timespec="seconds"),
+        "bars": bars,
+    }
 
 
 def _raw_item(stored: Mapping[str, Any], item: str, now: datetime) -> tuple[Any, str]:
