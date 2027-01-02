@@ -20,7 +20,7 @@ import AboutOverlay from './LazyAboutOverlay';
 import styles from './Detail.module.css';
 
 export interface DetailSource {
-  id: 'strategy-reason' | 'source-ai' | 'source-screen' | 'source-llm';
+  id: 'strategy-reason' | 'judgment' | 'conditions' | 'source-llm';
   label: string;
 }
 
@@ -31,6 +31,9 @@ interface Props {
   saved?: Sections;
   ai?: UnifiedDetailProps['ai'];
   technical?: UnifiedDetailProps['technical'];
+  bulls?: string[];
+  bears?: string[];
+  bullBearReason?: string;
   // 종목을 선정한 출처. 배지를 누르면 해당 구역으로 이동한다.
   sources?: DetailSource[];
   notices?: string[];
@@ -53,6 +56,7 @@ const sourceLabels = {
 
 export default function DetailClient({
   detail, quoteSnapshot, saved, sources = [], notices = [],
+  bulls, bears, bullBearReason,
   ai: aiProp,
   technical: technicalProp,
   marketIndices, targetDateDisplay, marketBreadth, marketAxes, fearGreed, vKospi, marketPhase, scanFreshnessWarning,
@@ -238,7 +242,8 @@ export default function DetailClient({
       </nav>
       <main>
         <UnifiedDetail ai={{ ...aiState, now }} technical={{ ...technical, now }}
-          sections={sections} saved={saved} quoteSnapshot={quoteSnapshot} validity={validity} />
+          sections={sections} saved={saved} quoteSnapshot={quoteSnapshot} validity={validity}
+          bulls={bulls} bears={bears} bullBearReason={bullBearReason} />
       </main>
       <Footer />
       <AboutOverlay open={aboutOpen} onClose={onCloseAbout} />

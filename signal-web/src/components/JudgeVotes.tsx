@@ -84,7 +84,7 @@ function discussionRole(turn: DiscussionTurn) {
 const onAgenda = (votes: object | number | null | undefined, hasContent: boolean) =>
   votes === undefined ? hasContent : votes !== null;
 
-function meetingGroups({ code, group_conclusions: conclusions, expert1_votes: experts, expert2_votes: masters, judges24: votes, votes_detail: detail }: MusePick, discussion: DiscussionTurn[] = []) {
+export function meetingGroups({ code, group_conclusions: conclusions, expert1_votes: experts, expert2_votes: masters, judges24: votes, votes_detail: detail }: MusePick, discussion: DiscussionTurn[] = []) {
   const masterMembers = (detail?.masters ?? []).filter(m => masters === undefined || masters?.[m.style] != null);
   const masterStyles = (Object.keys(periods) as (keyof typeof periods)[]).filter(style =>
     masters === undefined ? masterMembers.some(m => m.style === style) : masters?.[style] != null);
@@ -277,5 +277,42 @@ export function JudgeDiscussion({ turns, picks }: { turns: DiscussionTurn[]; pic
     <ChatDialog button="추천 논의" title="AI 분석 논의">
       <Turns turns={visible} picks={picks} />
     </ChatDialog>
+  );
+}
+
+// 종목 상세 통합 판정용 회의 표시. 그룹 결론을 먼저 보여 주고 거장·전문가를 구분한다.
+// 분류는 meetingGroups 한 번으로 수행한다.
+export function MeetingSection({ pick, discussion }: {
+  pick: MusePick; discussion?: DiscussionTurn[];
+}) {
+  const { groups, judges } = meetingGroups(pick, discussion);
+  const finals = discussion?.filter(turn => isFinal(turn)
+    && turn.code?.toUpperCase() === pick.code.toUpperCase()) ?? [];
+  if (!groups.length && !judges && !finals.length) return null;
+  return (
+    <div style={{ ...ts('button', 'var(--body-strong)'), lineHeight: 1.7, minWidth: 0 }}>
+      {groups.map(group => (
+        <section key={group.role} aria-label={group.role + ' 회의'}
+          style={{ borderTop: line, padding: '10px 0' }}>
+          <p>{group.title}{!group.members.length && ' · 명단 미제공'}</p>
+          {group.conclusion && <div className={styles.conclusion}>
+            <strong>{`${group.role} 결론`}</strong>
+            <p>{group.conclusion}</p>
+          </div>}
+          <Supporters members={group.members.filter(m => m.stance === 'buy' || m.stance === 'for')} />
+          <ChatDialog button="회의 내용" title={pick.name + ' ' + group.role + ' 회의 내용'}>
+            <GroupSection {...group} pick={pick} />
+          </ChatDialog>
+        </section>
+      ))}
+      {judges && <section style={{ borderTop: line, padding: '10px 0' }}>
+        <p>판정단 · 규칙 판정</p>
+        <Supporters members={judges.filter(m => m.stance === 'buy')} />
+      </section>}
+      {finals.length > 0 && <section aria-label="의장 최종 결론">
+        <p><strong>의장 최종 결론</strong></p>
+        <Turns turns={finals} picks={[pick]} />
+      </section>}
+    </div>
   );
 }

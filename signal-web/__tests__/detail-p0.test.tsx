@@ -188,7 +188,7 @@ it('분포·카운트 없이 메타데이터와 재무 미반영 배지를 표�
   expect(html).toContain('판정 당시 결과');
   expect(html).not.toMatch(/>결과 <b/);
   // 신뢰도·가격 승률은 상단 요약 카드에 없다.
-  const summary = html.slice(html.indexOf('data-section="summary"'), html.indexOf('data-section="ai"'));
+  const summary = html.slice(html.indexOf('data-section="summary"'), html.indexOf('data-section="chart"'));
   expect(summary).not.toMatch(/신뢰도|승률/);
 });
 

@@ -1,4 +1,4 @@
-import { type Condition, type DetailValidity, type FlowSummary, conditionLabels, pricePosition, signed, unavailable } from '@/lib/detail-view';
+import { type DetailValidity, type FlowSummary, pricePosition, signed, unavailable } from '@/lib/detail-view';
 import { formatPrice } from '@/lib/judge';
 import type { LlmPrices } from '@/types/llm-judgment';
 import styles from './Detail.module.css';
@@ -64,24 +64,5 @@ export function FlowBars({ flow, reason }: { flow: FlowSummary; reason: string }
     })}
     <span className={styles.meta}>{days.length ? `최근 ${days.length}일 합계 (주)` : unavailable(reason)}</span>
     {days.length > 0 && totals.some(t => t.value == null) && <span>{unavailable('일부 날짜 수급 누락')}</span>}
-  </div>;
-}
-
-export function ConditionHeatmap({ conditions, reason }: { conditions: Condition[]; reason: string }) {
-  return <div data-chart="condition-heatmap">
-    {conditions.length ? <>
-      <div className={styles.cells}>
-        {conditions.map(({ algorithm: { id }, name, status }) => {
-          const label = `${name} · ${conditionLabels[status]}`;
-          return <a key={id} data-status={status} href={'#condition-' + id} title={label} aria-label={label}>{id}</a>;
-        })}
-      </div>
-      <div className={styles.legend}>
-        {(['ok', 'unknown', 'miss'] as const).map((status, i) =>
-          <span key={status} data-status={status}>{i > 0 && ' · '}<i />
-            {conditionLabels[status]}
-          </span>)}
-      </div>
-    </> : <p className={styles.meta}>{unavailable(reason)}</p>}
   </div>;
 }

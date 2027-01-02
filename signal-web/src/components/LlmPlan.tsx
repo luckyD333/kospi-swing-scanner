@@ -3,7 +3,6 @@ import { expandTerms } from '@/lib/labels';
 import { type DetailValidity, unavailable } from '@/lib/detail-view';
 import { formatConfidence, llmNotice, priceOriginLabels, priceSourceLabel } from '@/lib/llm-judgments';
 import type { FinalValue, ReferencePlan, RepresentativeJudgment } from '@/types/llm-judgment';
-import { PriceRangeChart } from './DetailCharts';
 import { DetailItem, StatGrid } from './DetailSection';
 import JudgmentMeta from './JudgmentMeta';
 import styles from './Detail.module.css';
@@ -39,7 +38,8 @@ export default function LlmPlan({ representative, finalValue, referencePlan, val
         { label: '유효 상태', value: validity.label, tone: validity.tone },
         { label: '가격 승률', value: formatConfidence(representative?.priceConfidence) },
       ]} />
-      <PriceRangeChart prices={prices} currentPrice={currentPrice} validity={validity} reason={reason} />
+      {/* 가격 구간 그래프는 4칸 요약에 한 번만 둔다. 여기서는 계획 가격 수치만 보여 준다. */}
+      {currentPrice != null && <p className={styles.meta}>현재가 {formatPrice(currentPrice)}</p>}
       {prices && <details>
         <summary>{validity.planEnabled ? '계획 가격' : '참고 가격'}과 판정 당시 손익비</summary>
         <StatGrid items={[

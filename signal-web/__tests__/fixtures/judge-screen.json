@@ -12,7 +12,7 @@
   },
   "algorithms": [
     {
-      "id": "R1", "kind": "core", "isCore": true, "name": "R1 저점권 급락 반전 핵심",
+      "id": "R1", "kind": "core", "isCore": true, "axis": "trend", "name": "R1 저점권 급락 반전 핵심",
       "desc": "저점권(60일 최저가 +10% 이내) + …", "tag": "핵심", "group": "핵심 조합",
       "computable": true, "evidence": "백테스트: …", "exit": "청산 기준: 손절 -4% / 목표 +8% / 만기 10거래일",
       "matched_count": 0, "unknown_count": 0

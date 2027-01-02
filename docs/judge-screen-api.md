@@ -93,6 +93,7 @@ scripts/build_judge.py ──→ data/sigbora.sqlite3 의 판정 문서 ──�
 | `computable` | bool | `false`면 공개 데이터가 없어 모든 종목에서 확인 불가 |
 | `evidence`, `exit` | string \| null | 백테스트 근거와 청산 기준. `core`에만 있다 |
 | `isCore` | bool | 상세 필수 조건 여부. 핵심 조합 4종과 스캔 핵심 S1·S6·S7만 `true`이며, 구형 배치 응답도 서버가 같은 규칙으로 보강한다 |
+| `axis` | string | 상세 5축 분류(`trend`·`flow`·`momentum`·`value`·`risk`). 조건 80개(정의 77 + 스캔 S1·S6·S7)를 중복 없이 나누며 구형 배치 응답도 서버가 보강한다 |
 | `matched_count` | int | 충족한 종목 수 |
 | `unknown_count` | int | 확인 불가인 종목 수 |
 

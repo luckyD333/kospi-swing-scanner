@@ -21,14 +21,24 @@ from ..models.muse import KST
 from ..models.stocks import PanelAnalysis, StockNewsBatch, ValuesPatch
 from ..public_text import forbidden
 from ..services import deep_analysis, stocks
-from ..services.external_auth import data_dir, error, require_token, token_error, validation_error
+from ..services.external_auth import (
+    data_dir,
+    error,
+    require_token,
+    token_error,
+    validation_error,
+)
 from .muse_results import _read_limited_body, _with_body
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.store import StoreError, StoreMalformedError, connect
 from core.store.database import fetch_existing
 from core.store.ticker_info import read_news, save_news
-from core.store.ticker_values import InvalidValuesError, VersionConflictError, patch_values
+from core.store.ticker_values import (
+    InvalidValuesError,
+    VersionConflictError,
+    patch_values,
+)
 
 logger = logging.getLogger(__name__)
 _MAX_BODY_BYTES = 1024 * 1024  # nginx 의 기본 본문 상한과 같다
@@ -98,8 +108,9 @@ def patch_stock(code: Code, payload: ValuesPatch) -> JSONResponse:
     """조회한 버전이 그대로일 때만 보낸 요소를 고친다. null 은 비운다."""
     if forbidden(payload.reason):
         return error(422, "forbidden_public_text")
-    # 상세 조회가 LLM 판정의 조기 만료를 먼저 저장한다. 그때 버전이 바뀌면 아래에서 409 가 된다.
-    if stocks.stock_detail(code.upper()) is None:
+    # 존재 확인이 LLM 판정의 조기 만료를 먼저 저장한다. 그때 버전이 바뀌면 아래에서 409 가 된다.
+    # 상세 조립·찬반 선별은 실행하지 않는다.
+    if not stocks.stock_exists(code.upper()):
         return error(404, "stock_not_found")
     changes = payload.model_dump(exclude={"version"}, exclude_unset=True)
     try:
@@ -114,7 +125,7 @@ def patch_stock(code: Code, payload: ValuesPatch) -> JSONResponse:
 
 @router.get("/stocks/{code}/news", dependencies=[Depends(require_token("read"))])
 def get_news(code: Code, limit: Annotated[int, Query(ge=1, le=100)] = 100) -> JSONResponse:
-    if stocks.stock_detail(code.upper()) is None:
+    if not stocks.stock_exists(code.upper()):
         return error(404, "stock_not_found")
     return _ok({"code": code.upper(), "items": read_news(stocks.values_db(), code, limit)})
 
@@ -122,7 +133,7 @@ def get_news(code: Code, limit: Annotated[int, Query(ge=1, le=100)] = 100) -> JS
 @router.post("/stocks/{code}/news", status_code=201)
 def post_news(code: Code, payload: StockNewsBatch) -> JSONResponse:
     """한 건이라도 형식이 틀리면 아무것도 저장하지 않는다. 같은 링크는 나중에 보낸 내용으로 바꾼다."""
-    if stocks.stock_detail(code.upper()) is None:
+    if not stocks.stock_exists(code.upper()):
         return error(404, "stock_not_found")
     with closing(connect(stocks.values_db())) as conn:
         save_news(conn, code, [item.model_dump() for item in payload.items])

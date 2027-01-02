@@ -105,25 +105,25 @@ afterEach(() => { vi.unstubAllGlobals(); });
 it('중복 선정 종목은 출처별 이유를 각각 표시하고 응답에 섞인 수식 가격은 표시하지 않는다', async () => {
   const { host, text, sources } = await render({ signal: true, ai: true, score: 75 });
   expect(sources).toEqual(['전략 신호', 'AI 분석', '기술 분석']);
-  expect(host.querySelector('#deep-analysis')!.textContent).toMatch(/저장본.*33,000원/);
-  // 전략 선정 근거는 기술 분석 영역 안에 통합돼 있다.
-  expect(host.querySelector('#source-screen #strategy-reason')!.textContent).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
-  expect(host.querySelector('#source-ai')!.textContent).toMatch(/3위.*거래량을 동반한 돌파/);
-  expect(host.querySelector('#source-screen')!.textContent).toMatch(/75.*기술 점수 60점 이상/);
+  expect(host.querySelector('#chart')!.textContent).toMatch(/저장본.*33,000원/);
+  // 전략 선정 근거는 통합 판정 규칙 탭 근거 안에 있다.
+  expect(host.querySelector('#judgment #strategy-reason')!.textContent).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
+  expect(host.querySelector('#judgment')!.textContent).toMatch(/3위.*거래량을 동반한 돌파/);
+  expect(host.querySelector('#judgment')!.textContent).toMatch(/75.*기술 점수 60점 이상/);
   expect(text).not.toMatch(/1,111|1,050|1,250|2,222|2,100|2,500|9,700|10,600|매매 파라미터/);
 });
 
 it('전략 상세에도 선정 점수 미만의 기술 분석 분석을 표시한다', async () => {
   const { sources, text, host } = await render({ signal: true, score: 40 });
-  const report = host.querySelector('#source-screen')!;
-  const masters = report.querySelector('[aria-label="거장"]')!;
-  expect(masters.querySelectorAll('article')).toHaveLength(12);
+  const report = host.querySelector('#judgment')!;
+  const masters = report.querySelector('[aria-label="거장 의견 (규칙)"]')!;
+  expect(masters.querySelectorAll('details')).toHaveLength(12);
   expect(masters.textContent).toMatch(/위원8.*위원19/);
-  expect(report.querySelectorAll('[aria-label="판정단"] article')).toHaveLength(12);
+  expect(report.querySelectorAll('[aria-label="판정단 의견 (규칙)"] details')).toHaveLength(12);
   expect(report.textContent).not.toContain('회의 내용');
   expect(sources).toEqual(['전략 신호', '기술 분석']);
   expect(text).toContain('기술 점수 60점 미만');
-  expect(text).toContain('규칙 판정');
+  expect(text).toContain('판정단 의견 (규칙)');
   expect(text).not.toContain('24명');
 });
 
@@ -197,15 +197,15 @@ it('상세의 전문가 회의에 공통 의장 결론을 섞지 않는다', asy
     { speaker: '가', role: '전문가', code, stance: 'for', text: '수급 개선' },
     { speaker: '의장', role: '의장', code, stance: 'final', text: '돌파를 근거로 선정' },
   ] });
-  const dialog = host.querySelector('#source-ai dialog')!;
+  const dialog = host.querySelector('#judgment dialog')!;
   expect(dialog.textContent).toMatch(/전문가 회의 내용.*수급 개선/);
-  expect(host.querySelector('#source-ai [aria-label="의장 최종 결론"]')?.textContent).toContain('돌파를 근거로 선정');
+  expect(host.querySelector('#judgment [aria-label="의장 최종 결론"]')?.textContent).toContain('돌파를 근거로 선정');
   expect(dialog.textContent).not.toContain('돌파를 근거로 선정');
 });
 
 it('상세의 기술 분석 구역에 LLM 판정을 표시하고, 판정이 없거나 조회에 실패하면 생략한다', async () => {
   const { host } = await render({ score: 75, judged: true });
-  expect(host.querySelector('#source-screen')!.textContent).toMatch(/LLM 판정 · 거부 — 저항이 가까움.*주문과 매매 허용 여부에 반영하지 않습니다/);
+  expect(host.querySelector('#judgment')!.textContent).toMatch(/LLM 판정 · 거부 — 저항이 가까움.*주문과 매매 허용 여부에 반영하지 않습니다/);
   expect((await render({ score: 75 })).text).not.toContain('LLM 판정');
   expect((await render({ score: 75, judged: true, fail: ['plan-judgments'] })).text).not.toContain('LLM 판정');
   const other = await render({ score: 75, judged: true, judgedHash: '1'.repeat(64) });
@@ -234,8 +234,8 @@ it('만료 전략과 유효 전략이 함께 있으면 유효한 전략만 보�
 it('AI 분석만 있어도 낮은 점수의 기술 분석 분석을 붙이고 없는 논의는 생략한다', async () => {
   const { host, sources } = await render({ ai: true, score: 40 });
   expect(sources).toEqual(['AI 분석', '기술 분석']);
-  expect(host.querySelector('#source-screen')!.textContent).toMatch(/40.*체크리스트/);
-  expect(host.querySelector('#source-ai dialog')).toBeNull();
+  expect(host.querySelector('#judgment')!.textContent).toMatch(/40.*체크리스트/);
+  expect(host.querySelector('#judgment dialog')).toBeNull();
 });
 
 it('기술 판정이 없는 ETF도 상세 응답이 있으면 같은 항목으로 연다', async () => {

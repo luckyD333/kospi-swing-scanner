@@ -19,7 +19,7 @@ function ranked<T extends { rank: number }>(picks: T[]) {
   return [...picks].sort((a, b) => a.rank - b.rank);
 }
 
-function PickReason({ pick, columns }: { pick: MusePick; columns?: boolean }) {
+export function PickReason({ pick, columns }: { pick: MusePick; columns?: boolean }) {
   const reasons = [['선정 이유', pick.reason || '—'], ['반대 근거', pick.counter]].filter(([, text]) => text);
   return (
     <dl className={columns ? `${styles.reasons} ${styles.columns}` : styles.reasons}>
@@ -33,7 +33,7 @@ function PickReason({ pick, columns }: { pick: MusePick; columns?: boolean }) {
   );
 }
 
-function TechnicalLine({ pick }: { pick: MusePick }) {
+export function TechnicalLine({ pick }: { pick: MusePick }) {
   const { filter_passed: passed } = pick;
   return (
     <div className={styles.technical}>
@@ -41,21 +41,6 @@ function TechnicalLine({ pick }: { pick: MusePick }) {
       <span style={muted}>AI 선정 과정 점수 · 서버 산식 미제공</span>
       {passed != null && <span style={muted}>필터 {passed ? '통과' : '미통과'}</span>}
       {pick.core_matches?.map((match, i) => <span key={i} style={muted}>{coreMatchLabel(match)}</span>)}
-    </div>
-  );
-}
-
-// 종목 상세가 쓰는 선정 근거. 목록과 달리 위아래로 쌓는다
-export function PickReport({ pick, discussion }: { pick: MusePick; discussion?: DiscussionTurn[] }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <PickReason pick={pick} />
-      <JudgeVotes pick={pick} discussion={discussion}>
-        <section style={{ borderTop: '1px solid var(--hairline)', padding: '10px 0', display: 'grid', gap: 8 }}>
-          <h3 style={ts('button')}>기술 분석 (조건식 분석)</h3>
-          <TechnicalLine pick={pick} />
-        </section>
-      </JudgeVotes>
     </div>
   );
 }

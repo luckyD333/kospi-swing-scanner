@@ -73,8 +73,8 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
 
   const sources: DetailSource[] = [];
   if (showStrategy && context) sources.push({ id: 'strategy-reason', label: '전략 신호' });
-  if (pick || panel?.summary) sources.push({ id: 'source-ai', label: 'AI 분석' });
-  if (stock) sources.push({ id: 'source-screen', label: '기술 분석' });
+  if (pick || panel?.summary) sources.push({ id: 'judgment', label: 'AI 분석' });
+  if (stock) sources.push({ id: 'conditions', label: '기술 분석' });
   // 탈락한 판정만 있으면 선정 출처가 아니므로 배지를 달지 않고 구역만 보여 준다.
   if (llmJudgments.some(j => j.passed) || representative?.passed) {
     sources.push({ id: 'source-llm', label: 'LLM 판정' });
@@ -139,6 +139,10 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
         matches: detail.matches, showStrategy, strategyReason,
         generatedAtDisplay: detail.generatedAtDisplay, signalDate: detail.signalDate,
       }}
+      bulls={stockDetail?.bulls}
+      bears={stockDetail?.bears}
+      bullBearReason={stockDetail === undefined ? '찬반 근거 조회 실패'
+        : stockDetail === null ? '서버 선별 근거 없음' : undefined}
       marketIndices={context?.market_indices ?? {}}
       targetDateDisplay={context?.target_date_display}
       saved={saved}

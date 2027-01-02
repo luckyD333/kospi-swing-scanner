@@ -42,7 +42,9 @@ from core.engine.judge import (
     aggregate_votes,
     build_judges,
     compute,
+    condition_axis,
 )
+from core.engine.plan_judgments import build_candidate
 from core.judge_data.collect import (
     MARKET_CLOSE,
     CollectError,
@@ -61,7 +63,6 @@ from core.judge_data.universe import (
     UniverseEntry,
     fetch_universe,
 )
-from core.engine.plan_judgments import build_candidate
 from core.store import Store, StoreMalformedError, StoreNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -177,7 +178,7 @@ def build_algorithms(stocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         {
             "id": d.id, "kind": _KINDS[d.id], "name": d.name, "desc": d.desc, "tag": d.tag, "group": d.group,
-            "isCore": d.id in CORE_CONDITION_IDS,
+            "isCore": d.id in CORE_CONDITION_IDS, "axis": condition_axis(d.id),
             "computable": d.computable,
             "evidence": d.evidence if isinstance(d, CoreComboDef) else None,
             "exit": d.exit if isinstance(d, CoreComboDef) else None,

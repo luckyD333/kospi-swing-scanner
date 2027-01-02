@@ -1,4 +1,3 @@
-import type { Panel } from './api';
 import { conditionName } from './judge-screen';
 import { timestamp } from './judge';
 import type { Algorithm, ScreenStock } from '@/types/judge-screen';
@@ -6,28 +5,8 @@ import type {
   DisclosureObservation, FinalValue, JudgmentMeta, QuoteSnapshot,
   RepresentativeJudgment, ResultStatus,
 } from '@/types/llm-judgment';
-import type { MusePick } from '@/types/muse-results';
 
 export const unavailable = (reason: string) => '확인 불가 · ' + reason;
-
-function panelReason(panel?: Panel | null) {
-  if (panel === undefined) return '분석 조회 실패';
-  return panel === null ? '분석 대기 중' : '판정 의견 없음';
-}
-
-function firstSentence(text: string) {
-  return text.trim().split(/(?<=[.!?。])\s+|\n/)[0];
-}
-
-export function verdictLine(panel: Panel | null | undefined, pick: MusePick | null,
-  stock: ScreenStock | null, representative?: RepresentativeJudgment | null) {
-  const summary = firstSentence(panel?.summary ?? '');
-  if (summary) return summary;
-  if (pick) return firstSentence(pick.reason || '') || `AI 최종 선정 ${pick.rank}위`;
-  if (stock?.verdict) return stock.verdict;
-  if (representative) return resultLabels[representative.resultStatus];
-  return unavailable(panelReason(panel));
-}
 
 export const resultLabels: Record<ResultStatus, string> = {
   valid: '유효', excluded: '매매 제외', skip: '진입 보류',
@@ -196,3 +175,24 @@ export function conditionsFor(stock: ScreenStock | null, algorithms: Algorithm[]
 }
 
 export type Condition = ReturnType<typeof conditionsFor>[number];
+
+// ── 5축 조건 충족률 ────────────────────────────────────────────────────────
+// 충족률 = 충족 / (충족 + 미충족) × 100. unknown·계산 불가 조건은 분모에서 빼고,
+// 분모가 0이면 확인 불가(null)다. 분자·분모 개수는 화면에 표시하지 않는다.
+
+export const axisLabels = {
+  trend: '추세', flow: '수급', momentum: '모멘텀', value: '밸류·재무', risk: '리스크',
+} as const;
+export type ConditionAxis = keyof typeof axisLabels;
+
+export function axisRates(conditions: Condition[]) {
+  return (Object.keys(axisLabels) as ConditionAxis[]).map(axis => {
+    const inAxis = conditions.filter(c => c.algorithm.axis === axis);
+    const ok = inAxis.filter(c => c.status === 'ok').length;
+    const miss = inAxis.filter(c => c.status === 'miss').length;
+    return {
+      axis, label: axisLabels[axis],
+      rate: ok + miss === 0 ? null : Math.round(100 * ok / (ok + miss)),
+    };
+  });
+}

@@ -176,6 +176,9 @@ export interface StockDetailResponse {
   name: string | null;
   judgment: unknown;
   quoteSnapshot: QuoteSnapshot;
+  // 서버 규칙 선별 찬반 근거. 각 방향 최대 3개, 부족하면 그보다 적다.
+  bulls?: string[];
+  bears?: string[];
   [key: string]: unknown;
 }
 

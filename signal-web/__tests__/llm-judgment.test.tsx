@@ -211,8 +211,9 @@ it('대표 판정은 AI 분석에 계획 전체를 표시하고 전략별 판정
   for (const label of ['AI 매매 계획신뢰도72%', '진입가', '손절가', '목표가']) {
     expect(text.split(label), label).toHaveLength(2);
   }
-  // 영역 순서는 요약 → AI 분석 → 기술 분석 → 심층 분석으로 고정이다.
-  expect([...host.querySelectorAll('section[id]')].map(s => s.id)).toEqual(['summary', 'source-ai', 'source-screen', 'deep-analysis']);
+  // 영역 순서는 최종 IA로 고정이다.
+  expect([...host.querySelectorAll('section[id]')].map(s => s.id))
+    .toEqual(['summary', 'chart', 'bull-bear', 'judgment', 'conditions', 'documents']);
 });
 
 it('가격 없이 통과한 종목은 유효 상태와 신뢰도를 표시하고 가격 칸은 숨긴다', async () => {
