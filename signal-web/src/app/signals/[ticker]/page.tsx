@@ -8,10 +8,6 @@ import { directionOf } from '@/lib/home-grid';
 import { formatChange, formatKST } from '@/lib/judge';
 import { judgmentFor } from '@/lib/plan-judgments';
 import DetailClient, { type DetailSource } from '@/components/DetailClient';
-import LlmPlan from '@/components/LlmPlan';
-import LlmSection from '@/components/LlmSection';
-import DetailSection from '@/components/DetailSection';
-import { PanelSection, AiSection, ScreenSection } from '@/components/SourceSections';
 
 export default async function Page({ params }: { params: Promise<{ ticker: string }> }) {
   const { ticker } = await params;
@@ -68,7 +64,7 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
   const showStrategy = matches.length > 0;
 
   const sources: DetailSource[] = [];
-  if (showStrategy && context) sources.push({ id: 'source-strategy', label: '전략 신호' });
+  if (showStrategy && context) sources.push({ id: 'strategy-reason', label: '전략 신호' });
   if (pick || panel?.summary) sources.push({ id: 'source-ai', label: 'AI 분석' });
   if (stock) sources.push({ id: 'source-screen', label: '기술 분석' });
   // 탈락한 판정만 있으면 선정 출처가 아니므로 배지를 달지 않고 구역만 보여 준다.
@@ -119,6 +115,11 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
     : undefined;
   const priceSource = quote ? `${quote.label} · ${formatKST(quote.at)}` : signalSource;
   const now = Date.now();
+  const strategyReason = signal === undefined ? '전략 신호 조회 실패'
+    : !context ? '전략 신호 목록 조회 실패'
+    : context.scan_freshness_warning ? '전략 신호 스캔 지연'
+    : signal?.matches?.length ? '전략 신호 만료 또는 진입 시점 경과'
+    : '현재 확인된 전략 신호 없음';
 
   return (
     <DetailClient key={ticker}
@@ -126,30 +127,35 @@ export default async function Page({ params }: { params: Promise<{ ticker: strin
       sources={sources}
       notices={notices}
       priceSource={priceSource}
-      showStrategy={showStrategy}
+      ai={{
+        panel, now, pick: pick ?? null,
+        pickGeneratedAt: pick && muse?.latest?.generated_at,
+        discussion: pick && muse?.latest?.discussion?.filter(turn => turn.code && same(turn.code)),
+        pickReason: !muse ? 'AI 분석 목록 조회 실패' : 'AI 최종 10에 선정되지 않음',
+        representative: llm?.representative,
+        planReason: !llm ? 'AI 매매 계획 조회 실패' : undefined,
+        llmJudgments, llmReason: !llm ? 'LLM 전략별 판정 조회 실패' : 'LLM 전략별 판정 없음',
+      }}
+      technical={{
+        now, stock: stock ?? null,
+        screen: screen && stock ? { generated_at: screen.generated_at, algorithms: screen.algorithms } : null,
+        stockReason: stock ? undefined : !judge ? '기술 분석 조회 실패' : failed?.reason || '현재 기술 분석 결과에 없음',
+        candidate: candidate && {
+          label: candidate.label, tone: candidate.tone, combination: candidate.combination, remaining: candidate.remaining,
+        },
+        judgment: stock && judgmentFor(judgments, stock),
+        matches: detail.matches, showStrategy, strategyReason,
+        generatedAtDisplay: detail.generatedAtDisplay, signalDate: detail.signalDate,
+      }}
       marketIndices={context?.market_indices ?? {}}
       targetDateDisplay={context?.target_date_display}
       saved={saved}
-      evidence={panel?.evidence}
       marketBreadth={context?.market_breadth}
       marketAxes={context?.market_axes}
       fearGreed={context?.fear_greed ?? null}
       vKospi={context?.v_kospi ?? null}
       scanFreshnessWarning={context?.scan_freshness_warning}
       marketPhase={context?.market_phase ?? null}
-    >
-      <div id="source-ai" style={{ scrollMarginTop: 98 }}>
-        <PanelSection panel={panel} />
-        {llm && <LlmPlan judgment={llm.representative} />}
-        {pick && <AiSection pick={pick} discussion={muse!.latest!.discussion}
-          generatedAt={muse!.latest!.generated_at} now={now} />}
-        {llmJudgments.length > 0 && <LlmSection judgments={llmJudgments} now={now} />}
-      </div>
-      {stock ? <ScreenSection stock={stock} candidate={candidate} data={screen!} now={now}
-        judgment={judgmentFor(judgments, stock)} /> :
-        <DetailSection id="source-screen" title="기술 분석">
-          <p>{failed?.reason || '현재 확인된 기술 분석 결과가 없습니다.'}</p>
-        </DetailSection>}
-    </DetailClient>
+    />
   );
 }

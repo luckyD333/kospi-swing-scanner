@@ -175,7 +175,8 @@ it('대표 판정은 AI 분석에 계획 전체를 표시하고 전략별 판정
   for (const label of ['AI 매매 계획신뢰도72%', '진입가', '손절가', '목표가']) {
     expect(text.split(label), label).toHaveLength(2);
   }
-  expect([...host.querySelectorAll('section[id]')].map(s => s.id)).toEqual(['deep-analysis', 'ai-plan', 'source-pick', 'source-llm', 'source-screen', 'source-strategy']);
+  // 영역 순서는 요약 → AI 분석 → 기술 분석 → 심층 분석으로 고정이다.
+  expect([...host.querySelectorAll('section[id]')].map(s => s.id)).toEqual(['summary', 'source-ai', 'source-screen', 'deep-analysis']);
 });
 
 it('가격 없이 통과한 종목은 통과와 신뢰도를 표시하고 가격 칸은 숨긴다', async () => {
@@ -213,19 +214,22 @@ it('판정 없이 출처의 가격만 있으면 대기 중 상태와 가격 출�
 it('대표 판정만 있는 종목도 상세를 열고, 대표 판정이 없으면 대기 중으로 표시한다', async () => {
   const only = await render({ representative });
   expect(only.host.querySelector('h1')!.textContent).toBe('가나');
-  expect(only.section).toBeNull();
+  // 전략별 판정이 없어도 항목은 확인 불가로 남는다.
+  expect(only.section!.textContent).toContain('확인 불가 · LLM 전략별 판정 없음');
+  expect(only.articles).toHaveLength(0);
   const pending = await render({ ai: true });
   expect(pending.plan).toMatch(/신뢰도—.*판정 대기 중/);
   const failed = await render({ ai: true, llmStatus: 503 });
-  expect(failed.plan, '조회 실패를 대기 중으로 단정하지 않는다').toBeUndefined();
+  expect(failed.plan, '조회 실패를 대기 중으로 단정하지 않는다').toContain('확인 불가 · AI 매매 계획 조회 실패');
+  expect(failed.plan).not.toContain('판정 대기 중');
 });
 
-it('판정이 없으면 구역을 생략하고, 조회 실패는 알린다', async () => {
+it('판정이 없으면 항목에 확인 불가로 표시하고, 조회 실패는 알린다', async () => {
   const empty = await render({ ai: true });
-  expect(empty.section).toBeNull();
-  expect(empty.text).not.toContain('LLM 판정');
+  expect(empty.section!.textContent).toContain('확인 불가 · LLM 전략별 판정 없음');
+  expect(empty.sources).not.toContain('LLM 판정');
   const failed = await render({ ai: true, llmStatus: 503 });
-  expect(failed.section).toBeNull();
+  expect(failed.section!.textContent).toContain('확인 불가 · LLM 전략별 판정 조회 실패');
   expect(failed.text).toContain('LLM 판정을 불러오지 못했습니다');
 });
 

@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react';
 import { formatKST, formatPrice } from '@/lib/judge';
 import type { Panel } from '@/lib/api';
-import DetailSection from './DetailSection';
+import { type Flow, type FlowSummary, signed, unavailable } from '@/lib/detail-view';
+import { FlowBars } from './DetailCharts';
+import { DetailItem } from './DetailSection';
 import styles from './Detail.module.css';
 
 type Bar = { date: string; close: number; volume: number };
-type Flow = { date: string; foreign: number | null; institution: number | null; individual: number | null };
 type Document = { title: string; date: string; source: string; url: string | null; original: boolean; clauses: string[] };
 type Data = {
   quote: { price: number; change: number | null; volume: number | null; time: string | null };
@@ -83,44 +84,60 @@ function Chart({ bars }: { bars: Bar[] }) {
 }
 
 function Documents({ items }: { items: Document[] }) {
-  if (!items.length) return <p>조회된 문서가 없습니다.</p>;
-  return items.map((item, i) => <details key={i} open={i === 0}>
+  return items.map((item, i) => <details key={i}>
     <summary>{item.title}</summary>
     <p className={styles.meta}>{item.source} {item.date} · {item.original ? '원문 발췌' : '원문 미확인'}
       {item.url && <> · <a href={item.url} target="_blank" rel="noopener noreferrer">원문 보기</a></>}</p>
-    {item.clauses.map((text, j) => <p key={j}>{text}</p>)}
+    {item.clauses.length ? item.clauses.map((text, j) => <p key={j}>{text}</p>)
+      : <p className={styles.meta}>{unavailable('본문 미제공')}</p>}
   </details>);
 }
 
-export default function DeepAnalysis({ sections, saved, evidence }: {
+function FlowTable({ rows }: { rows: Flow[] }) {
+  return <div className={styles.tableWrap}>
+    <table>
+      <thead><tr>{['일자', '외국인', '기관', '개인'].map(label => <th key={label}>{label}</th>)}</tr></thead>
+      <tbody>{rows.map(r => <tr key={r.date}><th scope="row">{day(r.date).slice(5)}</th>
+        {[r.foreign, r.institution, r.individual].map((v, i) =>
+          <td key={i} style={{ color: !v ? undefined : v > 0 ? 'var(--gain)' : 'var(--loss)' }}>
+            {v == null ? '—' : signed(v)}
+          </td>)}
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+export default function DeepAnalysis({ sections, saved, evidence, flow, flowReason }: {
   sections: Sections; saved?: Sections; evidence?: Panel['evidence'];
+  flow: FlowSummary; flowReason: string;
 }) {
-  const s = {
-    chart: sections.chart ?? saved?.chart, flow: sections.flow ?? saved?.flow,
-    disclosure: sections.disclosure ?? saved?.disclosure, news: sections.news ?? saved?.news,
-  };
-  return <DetailSection title="심층 분석" id="deep-analysis">
-    <div className={styles.deep}>
-      {([['chart', '일봉 차트'], ['flow', '투자자별 순매수 (주)'], ['disclosure', '공시 세부조항'], ['news', '뉴스 원문']] as const).map(([key, label]) =>
-        <article key={key}>
-          <h3>{label}</h3>
-          <p className={styles.meta}>{s[key] ? formatKST(s[key].fetched_at) + (sections[key] ? ' 조회' : ' 저장본')
-            : sections[key] === null ? '조회 실패' : '조회 중'}</p>
-          {key === 'chart' && s.chart && <Chart bars={s.chart.data} />}
-          {key === 'flow' && s.flow && <table>
-            <thead><tr>{['일자', '외국인', '기관', '개인'].map(label => <th key={label}>{label}</th>)}</tr></thead>
-            <tbody>{s.flow.data.map(r => <tr key={r.date}><th scope="row">{day(r.date).slice(5)}</th>
-              {[r.foreign, r.institution, r.individual].map((v, i) => <td key={i} style={{ color: !v ? undefined : v > 0 ? 'var(--gain)' : 'var(--loss)' }}>{v?.toLocaleString('ko-KR', { signDisplay: 'exceptZero' }) ?? '—'}</td>)}
-            </tr>)}</tbody>
-          </table>}
-          {evidence?.filter(item => item.kind === key).map((item, i) => <details key={i} open={i === 0}>
-            <summary>{item.title}</summary>
-            <p className={styles.meta}>Muse 분석 근거 · {item.source} · {formatKST(item.published_at)} · <a href={item.url} target="_blank" rel="noopener noreferrer">원문 보기</a></p>
-            <p>{item.section} · {item.clause}</p>
-            <p>영향 · {item.impact}</p>
-          </details>)}
-          {(key === 'news' || key === 'disclosure') && s[key] && <Documents items={s[key].data} />}
-        </article>)}
-    </div>
-  </DetailSection>;
+  const items = [
+    { key: 'chart', label: '일봉 차트', source: sections.chart ?? saved?.chart },
+    { key: 'flow', label: '투자자별 순매수 (주)', source: sections.flow ?? saved?.flow },
+    { key: 'disclosure', label: '공시 세부조항', source: sections.disclosure ?? saved?.disclosure },
+    { key: 'news', label: '뉴스 원문', source: sections.news ?? saved?.news },
+  ] as const;
+  return <div className={styles.deep}>
+    {items.map(({ key, label, source }) => {
+      const meta = source && formatKST(source.fetched_at) + (sections[key] ? ' 조회' : ' 저장본')
+        + (sections[key] === null ? ' · 최신 조회 실패' : '');
+      const reason = source ? (key === 'chart' ? '일봉 데이터 없음' : '문서 없음')
+        : sections[key] === null ? '조회 실패' : '조회 중';
+      return <DetailItem item={key} title={label} key={key} meta={meta}>
+        {key === 'flow' ? <>
+          <FlowBars flow={flow} reason={flowReason} />
+          {source?.data.length ? <FlowTable rows={source.data} />
+            : <p className={styles.meta}>{unavailable(reason)}</p>}
+        </> : !source?.data.length ? <p className={styles.meta}>{unavailable(reason)}</p>
+          : key === 'chart' ? <Chart bars={source.data} />
+          : <Documents items={source.data} />}
+        {evidence?.filter(item => item.kind === key).map((item, i) => <details key={i}>
+          <summary>{item.title}</summary>
+          <p className={styles.meta}>Muse 분석 근거 · {item.source} · {formatKST(item.published_at)} · <a href={item.url} target="_blank" rel="noopener noreferrer">원문 보기</a></p>
+          <p>{item.section} · {item.clause}</p>
+          <p>영향 · {item.impact}</p>
+        </details>)}
+      </DetailItem>;
+    })}
+  </div>;
 }
