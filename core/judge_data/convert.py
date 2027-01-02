@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from datetime import datetime, timedelta
 from itertools import pairwise
 from typing import Any
@@ -26,6 +27,34 @@ NOT_BAD_KEYWORDS = ("종속회사", "철회", "해지", "취소", "만기전취�
 GOOD_KEYWORDS = (
     "수주", "계약 체결", "흑자전환", "사상 최대", "최대 실적", "승인", "신제품", "공급계약", "목표주가 상향",
 )
+
+# 고중요 공시 유형. 기존 악재 판정(BAD_KEYWORDS)과 독립이며, 정정·취소·철회도 내용 변경이라 제외하지 않는다.
+# 제목을 정규화한 뒤 부분 문자열로 본다. 분류 이름은 화면·관측 응답에 그대로 쓴다.
+HIGH_IMPORTANCE_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "차입": ("단기차입금증가", "장기차입금증가", "차입결정"),
+    "자본조달": ("유상증자", "무상증자", "증자결정", "전환사채", "신주인수권부사채", "교환사채"),
+    "채무": ("채무보증", "담보제공", "채무인수"),
+    "실적": ("잠정실적", "영업실적", "매출액또는손익구조변동", "매출액또는손익구조30%이상변경"),
+    "관리·거래": ("관리종목", "투자주의환기", "거래정지", "상장폐지"),
+    "중대위험": ("횡령", "배임", "감자결정", "중대재해", "소송"),
+    "자기주식": ("자기주식취득결정", "자기주식처분결정", "주식소각결정"),
+}
+
+
+def _normalized_title(title: str) -> str:
+    """공백·괄호·구분자를 지운 제목. 정정 공시끼리 합치는 식별자가 아니라 분류에만 쓴다."""
+    return re.sub(r"[\s\[\](){}<>·ㆍ,./\\|_-]+", "", unicodedata.normalize("NFKC", title))
+
+
+def disclosure_importance(title: Any) -> str | None:
+    """고중요 공시면 분류 이름, 아니면 None. 본문 금액은 보지 않는다(P2 제외)."""
+    if not isinstance(title, str):
+        return None
+    normalized = _normalized_title(title)
+    for category, keywords in HIGH_IMPORTANCE_KEYWORDS.items():
+        if any(_normalized_title(keyword) in normalized for keyword in keywords):
+            return category
+    return None
 
 
 def num(value: Any) -> float | None:

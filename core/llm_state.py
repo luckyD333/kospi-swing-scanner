@@ -18,12 +18,12 @@ import pandas as pd
 
 from core.dates import trading_days_since, trading_sessions
 from core.judge_data.collect import INDEX_CACHE, MARKET_CLOSE, RawCache
-from core.judge_data.convert import KST, num, parse_trend
+from core.judge_data.convert import KST, num, parse_finance, parse_trend
 from core.judge_screen_file import load_judge_screen
 from core.store import Store, StoreMalformedError, StoreNotFoundError
 from core.store.files import file_mtime, read_parquet_file
 
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = "1.2"
 INDEX_BARS = 5
 CANDLES = 60
 # 판정 시간봉 → 읽을 캐시. 10분봉은 저장된 1분봉을 묶어 만든다
@@ -43,7 +43,15 @@ ALLOWED_KEYS = frozenset({
     "levels", "supports", "resistances", "breakout_line", "range_52w",
     "ranks", "volume_rank", "market_cap_rank", "trading_value", "text",
     "news", "disclosures", "title", "body", "source", "published_at",
+    "fundamentals", "per", "pbr", "eps", "roe", "debt_ratio", "quick_ratio",
+    "op_margin", "reserve_ratio", "dividend_yield", "latest_year",
 })
+
+# 재무는 stock.fundamentals 아래 원시값만 허용한다. 성장률 같은 파생 판단은 넣지 않는다.
+FUNDAMENTAL_NUMBERS = (
+    "per", "pbr", "eps", "roe", "debt_ratio", "quick_ratio", "op_margin", "reserve_ratio", "dividend_yield",
+)
+_FUNDAMENTAL_KEYS = frozenset((*FUNDAMENTAL_NUMBERS, "latest_year", "as_of"))
 
 # 현재 어떤 배치도 저장하지 않는 항목
 _NEVER_STORED = {
@@ -68,18 +76,52 @@ class _Unavailable(Exception):
 
 
 def find_forbidden_fields(value: Any, path: str = "") -> list[str]:
-    """허용 목록에 없는 키의 경로. 매핑과 목록을 모든 깊이까지 본다. 빈 목록이면 문제없다."""
+    """허용 목록에 없는 키의 경로. 매핑과 목록을 모든 깊이까지 본다. 빈 목록이면 문제없다.
+
+    재무 키는 stock.fundamentals 위치와 구조까지 검사한다. 다른 위치에 재무 키를 넣어
+    허용 목록을 우회할 수 없다.
+    """
     found: list[str] = []
     if isinstance(value, Mapping):
         for key, child in value.items():
             child_path = f"{path}.{key}" if path else str(key)
             if key not in ALLOWED_KEYS:
                 found.append(child_path)
+            elif key == "fundamentals" and child_path != "stock.fundamentals":
+                found.append(child_path)
+            elif child_path == "stock.fundamentals":
+                found += _fundamental_errors(child, child_path)
+                continue
             found += find_forbidden_fields(child, child_path)
     elif isinstance(value, (list, tuple)):
         for i, child in enumerate(value):
             found += find_forbidden_fields(child, f"{path}[{i}]")
     return found
+
+
+def _fundamental_errors(value: Any, path: str) -> list[str]:
+    if not isinstance(value, Mapping):
+        return [path]
+    found = []
+    for key, child in value.items():
+        if key not in _FUNDAMENTAL_KEYS:
+            found.append(f"{path}.{key}")
+        elif key in FUNDAMENTAL_NUMBERS:
+            if child is not None and (type(child) not in (int, float) or child != child
+                                      or child in (float("inf"), float("-inf"))):
+                found.append(f"{path}.{key}")
+        elif child is not None and not isinstance(child, str):
+            found.append(f"{path}.{key}")
+    return found
+
+
+def fundamentals_injected(state: Mapping[str, Any] | None) -> bool:
+    """state 에 실제 재무 수치가 들어 있었는지. 전부 null 이면 반영된 것이 아니다."""
+    stock = state.get("stock") if isinstance(state, Mapping) else None
+    fundamentals = stock.get("fundamentals") if isinstance(stock, Mapping) else None
+    return isinstance(fundamentals, Mapping) and any(
+        type(fundamentals.get(key)) in (int, float) for key in FUNDAMENTAL_NUMBERS
+    )
 
 
 def ensure_raw_state(state: Mapping[str, Any]) -> None:
@@ -250,11 +292,18 @@ def _breadth(snapshot: Mapping[str, Any], now: datetime) -> dict[str, Any]:
 
 
 def _live_quote(snapshot: Mapping[str, Any], code: str, now: datetime) -> dict[str, Any]:
-    """collect_live.py 가 갱신한 종목에는 quoted_at 이 있다. 나머지는 전체 수집 시각의 가격이다."""
+    """가격 관측 시각(quoted_at)이 있으면 그 시각을 쓴다.
+
+    신규 형식(quote_source 있음)인데 관측 시각이 없으면 쓰지 않는다. 구형 스냅샷은 기존
+    LLM 입력·조기 만료 의미를 유지해 전체 수집 시각을 쓰며, 상세 quote_snapshot 에서는
+    별도로 제외한다(생성 시각만으로 최신성을 판단하지 않는다).
+    """
     raw = _dict(_dict(snapshot.get("tickers")).get(code))
     price = _required(raw.get("current_price"), "현재가")
     if price <= 0:  # snapshot_builder 는 가격이 없으면 0 을 넣는다
         raise _Unavailable("현재가 값 없음")
+    if "quote_source" in raw and not raw.get("quoted_at"):
+        raise _Unavailable("현재가 관측 시각 없음")
     return {
         "price": price,
         "change_pct": _number(raw.get("change_pct")),
@@ -299,6 +348,19 @@ def _screen_stock(screen: Mapping[str, Any] | None, code: str, now: datetime) ->
 
 
 def _quote(screened: Mapping[str, Any], as_of: str) -> dict[str, Any]:
+    """스크리너 가격. 신규 배치는 가격 관측 시각과 등락 검증 여부를 함께 준다.
+
+    관측 시각이 명시적으로 비어 있으면(미확정 봉 종가) 배치 시각으로 대신하지 않는다.
+    구형 배치는 기존 LLM 입력 의미를 유지한다. 상세 quote_snapshot 에서는 제외한다.
+    """
+    if "price_as_of" in screened:
+        if not screened.get("price_as_of"):
+            raise _Unavailable("현재가 관측 시각 없음")
+        return {
+            "price": _required(screened.get("price"), "현재가"),
+            "change_pct": _number(screened.get("pct_change")) if screened.get("change_pct_verified") else None,
+            "as_of": screened["price_as_of"],
+        }
     return {
         "price": _required(screened.get("price"), "현재가"),
         "change_pct": _number(screened.get("pct_change")),
@@ -329,6 +391,83 @@ def latest_quotes(
     with suppress(_Unavailable):
         stock["quote"] = _quote(*_screen_stock(screen, code, now))
     return {"stock": stock}
+
+
+
+def _snapshot_candidate(
+    price: Any, change_pct: Any, as_of: Any, source: str, time_basis: str, now: datetime,
+) -> dict[str, Any] | None:
+    """신뢰할 수 있는 시세 후보. 관측 시각이 없거나 미래·오래된 후보는 제외한다."""
+    value = _number(price)
+    if value is None or value <= 0 or not as_of:
+        return None
+    try:
+        at = _timestamp(as_of)
+    except _Unavailable:
+        return None
+    if at > now or elapsed_sessions(at.date(), now.date()) > 1:
+        return None
+    return {
+        "price": value, "changePct": _number(change_pct),
+        "asOf": at.isoformat(timespec="seconds"), "source": source, "timeBasis": time_basis,
+        "_at": at,
+    }
+
+
+def quote_snapshot(
+    code: str, now: datetime, *, data_dir: Path, documents: QuoteDocuments | None = None,
+) -> dict[str, Any]:
+    """상세 헤더의 단일 최신 시세. 실제 관측 시각이 가장 새로운 후보를 고른다.
+
+    배치 생성 시각만 있는 가격, 보유 가격, 선정 당시 가격은 후보가 아니다.
+    등락 근거를 확인할 수 없으면 changePct 는 None 이고, 시간외·NXT 는 미제공이다.
+    """
+    code, now = code.upper(), now.astimezone(KST)
+    snapshot, screen = documents or read_quote_documents(data_dir)
+    candidates: list[dict[str, Any]] = []
+
+    raw = _dict(_dict(snapshot.get("tickers")).get(code))
+    if raw.get("quoted_at"):
+        source = raw.get("quote_source")
+        confirmed = source in ("daily_close", "supplement_close")
+        candidate = _snapshot_candidate(
+            raw.get("current_price"), raw.get("change_pct"), raw.get("quoted_at"),
+            "confirmed_close" if confirmed else "live_quote",
+            "confirmed_close" if confirmed else "observed", now,
+        )
+        if candidate:
+            candidates.append(candidate)
+
+    for stock in _dicts(_dict(screen).get("stocks")) if screen else []:
+        if str(stock.get("code", "")).upper() != code:
+            continue
+        if stock.get("price_as_of"):
+            confirmed = stock.get("price_source") == "confirmed_close"
+            candidate = _snapshot_candidate(
+                stock.get("price"),
+                stock.get("pct_change") if stock.get("change_pct_verified") else None,
+                stock.get("price_as_of"),
+                "confirmed_close" if confirmed else "screen_quote",
+                "confirmed_close" if confirmed else "observed", now,
+            )
+            if candidate:
+                candidates.append(candidate)
+        break
+
+    # 같은 시각이면 live_quote 우선
+    priority = {"live_quote": 2, "screen_quote": 1, "confirmed_close": 0}
+    best = max(candidates, key=lambda c: (c["_at"], priority[c["source"]]), default=None)
+    session = _calendar(now)["session"]
+    if best is None:
+        return {
+            "price": None, "changePct": None, "asOf": None, "session": session,
+            "source": None, "timeBasis": None, "afterHours": None, "nxt": None,
+        }
+    return {
+        "price": best["price"], "changePct": best["changePct"], "asOf": best["asOf"],
+        "session": session, "source": best["source"], "timeBasis": best["timeBasis"],
+        "afterHours": None, "nxt": None,
+    }
 
 
 def _ten_minute_bars(minutes: pd.DataFrame) -> pd.DataFrame:
@@ -460,6 +599,31 @@ def _trading_value(stored: Mapping[str, Any], now: datetime) -> dict[str, Any]:
     raise _Unavailable("integration 응답에 단위가 있는 거래대금 없음")
 
 
+
+def _fundamentals(stored: Mapping[str, Any], now: datetime) -> dict[str, Any]:
+    """규칙 판정과 같은 parse_finance 산출의 원시 재무. 기준은 docs/llm-judgments.md.
+
+    PER·PBR·EPS·배당수익률은 integration 원천값, ROE·부채비율·당좌비율·영업이익률·유보율은
+    최근 연간 결산 기간 값이다. 시장 스냅샷의 별도 fundamentals 와 섞지 않는다.
+    """
+    integration, integration_at = _raw_item(stored, "integration", now)
+    annual, annual_at = _raw_item(stored, "finance_annual", now)
+    finance = parse_finance(integration, annual, None)
+    values = {
+        "per": finance.per, "pbr": finance.pbr, "eps": finance.eps, "roe": finance.roe,
+        "debt_ratio": finance.debtRatio, "quick_ratio": finance.quickRatio,
+        "op_margin": finance.opMargin, "reserve_ratio": finance.reserveRatio,
+        "dividend_yield": finance.dividendYield,
+    }
+    if all(value is None for value in values.values()) and not finance.latestYear:
+        raise _Unavailable("재무 값 없음")
+    return {
+        **{key: _number(value) for key, value in values.items()},
+        "latest_year": finance.latestYear,
+        "as_of": max(integration_at, annual_at),
+    }
+
+
 def _published_at(value: Any) -> datetime | None:
     """네이버 시각(KST). 뉴스는 YYYYMMDDHHMM, 공시는 ISO 형식이다."""
     text = str(value or "")
@@ -468,6 +632,9 @@ def _published_at(value: Any) -> datetime | None:
     except ValueError:
         return None
     return at.replace(tzinfo=KST) if at.tzinfo is None else at.astimezone(KST)
+
+
+published_at = _published_at  # 실시간 공시 정규화와 같은 시각 해석을 쓴다
 
 
 def _documents(rows: Any, now: datetime) -> tuple[list[dict[str, Any]], int]:
@@ -495,16 +662,48 @@ def _cached_documents(stored: Mapping[str, Any], item: str, now: datetime) -> tu
     return _documents(data, now)
 
 
+def cached_disclosures(
+    code: str, now: datetime, *, data_dir: Path,
+) -> tuple[list[dict[str, Any]], str]:
+    """저장 공시와 관측 상태(ok|empty|partial|unavailable).
+
+    시각을 모르는 공시를 빈 목록으로 바꾸지 않는다. 조회 실패와 공시 없음을 구분한다.
+    """
+    now = now.astimezone(KST)
+    stored = RawCache(data_dir / "judge_cache").load(code.upper())
+    try:
+        data, _ = _raw_item(stored, "disclosure", now)
+    except _Unavailable:
+        return [], "unavailable"
+    if not isinstance(data, list):
+        return [], "unavailable"
+    documents, undated = _documents(data, now)
+    titled = [row for row in _dicts(data) if row.get("title")]
+    if undated or len(titled) != len(_dicts(data)):
+        return documents, "partial"
+    return documents, "ok" if documents else "empty"
+
+
 def latest_observations(
     code: str, now: datetime, *, data_dir: Path, documents: QuoteDocuments | None = None,
 ) -> dict[str, Any]:
     """공개 조회에서는 봉·지표를 계산하지 않고 조기 만료에 필요한 입력만 읽는다."""
+    state, _ = latest_observations_with_status(code, now, data_dir=data_dir, documents=documents)
+    return state
+
+
+def latest_observations_with_status(
+    code: str, now: datetime, *, data_dir: Path, documents: QuoteDocuments | None = None,
+) -> tuple[dict[str, Any], str]:
+    """(조기 만료 비교용 상태, 공시 관측 상태)."""
     state = latest_quotes(code, now, data_dir=data_dir, documents=documents)
     stored = RawCache(data_dir / "judge_cache").load(code.upper())
-    for field, item in (("news", "news"), ("disclosures", "disclosure")):
-        with suppress(_Unavailable):
-            state["stock"][field], _ = _cached_documents(stored, item, now.astimezone(KST))
-    return state
+    with suppress(_Unavailable):
+        state["stock"]["news"], _ = _cached_documents(stored, "news", now.astimezone(KST))
+    disclosures, status = cached_disclosures(code, now, data_dir=data_dir)
+    if status != "unavailable":
+        state["stock"]["disclosures"] = disclosures
+    return state, status
 
 
 def build_state(
@@ -618,6 +817,7 @@ def build_state(
         missing.append({
             "field": "stock.candles.volume", "reason": f"분봉이 비어 거래량을 나눌 수 없는 10분봉 {unknown}개",
         })
+    put(stock, "stock", "fundamentals", lambda: _fundamentals(stored, now))
     put(stock, "stock", "flow", lambda: _flow(stored, now))
     put(stock, "stock", "trading_value", lambda: _trading_value(stored, now))
     put(stock, "stock", "news", lambda: documents("news", "news"))

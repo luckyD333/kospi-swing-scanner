@@ -48,7 +48,7 @@ export default function StockReport({ stock: s, labels, judgment }: {
       {judgment && <section aria-label="LLM 판정">
         <p><strong>LLM 판정 · {decisionLabels[judgment.decision]}</strong>{judgment.reason && ` — ${judgment.reason}`}</p>
         <p className={styles.meta}>
-          shadow 기록으로 주문과 매매 허용 여부에 반영하지 않습니다 · {s.base_date} 마감 계획 기준 ·{' '}
+          shadow 기록으로 주문과 매매 허용 여부에 반영하지 않습니다 · 입력 기준가·유효 기간·공시 반영 확인 불가 · {s.base_date} 마감 계획 기준 ·{' '}
           {formatKST(judgment.judged_at)} · {judgment.model} · {judgment.prompt_version}
         </p>
       </section>}
@@ -70,16 +70,16 @@ export default function StockReport({ stock: s, labels, judgment }: {
           </p>
         </div>
       </div>
-      <h3>충족 조건 {s.matched.length}개</h3>
+      <h3>충족 조건</h3>
       <ConditionTags ids={s.matched} labels={labels} />
-      <h3>확인 불가 조건 {s.unknown.length}개</h3>
+      <h3>확인 불가 조건</h3>
       <ConditionTags ids={s.unknown} labels={labels} />
       <p>누락 입력 · {s.missing_inputs.map(key => inputLabels[key] ?? key).join(', ') || '없음'}</p>
       <details className={styles.judges}>
-        <summary>규칙 판정 24명</summary>
+        <summary>규칙 판정</summary>
         {[{ title: '거장', members: masters }, { title: '전문가', members: experts }, { title: '판정단', members: judges }].map(({ title, members }) => (
           members.length > 0 && <section key={title} aria-label={title}>
-            <h4>{title} {members.length}명</h4>
+            <h4>{title}</h4>
             <div className={styles.grid}>
               {members.map(j => <article key={j.no}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowWrap: 'anywhere' }}>

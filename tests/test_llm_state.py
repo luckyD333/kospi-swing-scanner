@@ -90,7 +90,21 @@ def _raw() -> dict[str, Any]:
             {"title": "스냅샷 뒤 기사", "datetime": "202612281700"},
         ]}],
         "disclosure": [{"title": "자기주식취득결정", "datetime": "2026-12-24 16:00:00"}],
-        "integration": {"totalInfos": [{"code": "accumulatedTradingValue", "value": "12,345백만"}]},
+        "integration": {"totalInfos": [
+            {"code": "accumulatedTradingValue", "value": "12,345백만"},
+            {"code": "per", "value": "12.3"}, {"code": "pbr", "value": "1.1"},
+            {"code": "eps", "value": "800"}, {"code": "dividendYieldRatio", "value": "2.5"},
+        ]},
+        "finance_annual": {"financeInfo": {
+            "trTitleList": [{"key": "2025.12", "isConsensus": "N"}],
+            "rowList": [
+                {"title": title, "columns": {"2025.12": {"value": value}}}
+                for title, value in (
+                    ("ROE", "10.5"), ("부채비율", "45"), ("당좌비율", "130"),
+                    ("영업이익률", "9.5"), ("유보율", "350"),
+                )
+            ],
+        }},
     }
     return {item: {"fetched_at": SAVED, "data": data} for item, data in items.items()}
 
@@ -189,7 +203,7 @@ def test_empty_store_reports_everything_and_writes_nothing(tmp_path: Path) -> No
     assert set(_missing(state)) == (ALWAYS_MISSING - {"market.indices.KOSPI.open_high_low_volume"}) | {
         "market.indices.KOSPI", "market.macro.usd_krw", "market.macro.vix", "market.macro.vkospi",
         "market.breadth", "stock.quote", "stock.levels", "stock.ranks", "stock.range_52w", "stock.candles",
-        "stock.flow", "stock.trading_value", "stock.news", "stock.disclosures",
+        "stock.fundamentals", "stock.flow", "stock.trading_value", "stock.news", "stock.disclosures",
     }
     assert state["stock"] == {"code": CODE}
     assert state["market"] == {"indices": {}, "macro": {}}
@@ -355,7 +369,7 @@ def test_unavailable_items_add_no_keys(store: Path, tmp_path_factory: pytest.Tem
         assert [bar["close"] for bar in state["market"]["indices"]["KOSPI"]] == [4021, 4022, 4023, 4024, 4028]
         assert set(state["stock"]) == {
             "code", "name", "market", "quote", "levels", "ranks", "range_52w", "candles", "flow", "trading_value",
-            "news", "disclosures",
+            "news", "disclosures", "fundamentals",
         }
         assert state["stock"]["quote"] == {"price": 10000, "change_pct": 1.2, "as_of": SAVED}
         assert state["stock"]["candles"]["bars"][-1] == {

@@ -9,6 +9,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.dates import trading_sessions
+from core.engine.judge.definitions import CORE_CONDITION_IDS
 from core.paper_trading import LABELS, ONE, SIX, account_id
 from core.store import Store, StoreNotFoundError
 
@@ -62,6 +63,9 @@ _SCAN_CORES = {
 def screen_with_scan(raw: dict[str, Any]) -> dict[str, Any]:
     """스캔 당시의 선정 결과만 공개 스크리너에 합친다. 원본 판정과 매매 입력은 유지한다."""
     body = {**public_screen(raw), "status": "ok"}
+    # 구형 배치(필드 없음)도 같은 규칙으로 보강한다.
+    for algorithm in body["algorithms"]:
+        algorithm["isCore"] = algorithm.get("id") in CORE_CONDITION_IDS
     scan = read_doc("signals") or {}
     sessions = []
     day = scan.get("target_date")
@@ -106,7 +110,7 @@ def screen_with_scan(raw: dict[str, Any]) -> dict[str, Any]:
 
     for key, (code, desc) in _SCAN_CORES.items():
         body["algorithms"].append({
-            "id": code, "kind": "core", "name": LABELS[key], "desc": desc,
+            "id": code, "kind": "core", "name": LABELS[key], "desc": desc, "isCore": True,
             "tag": "핵심", "group": "핵심 조합", "exit": None,
             "evidence": f"{day} 전략 스캔에 선정된 종목을 봉 주기와 관계없이 한 번씩 집계합니다." if day else None,
             "computable": unknown < len(body["stocks"]), "matched_count": counts[code], "unknown_count": unknown,

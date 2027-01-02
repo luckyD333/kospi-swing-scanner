@@ -3,6 +3,8 @@ import type { LlmSummary } from './llm-judgment';
 export interface Algorithm {
   id: string;
   kind: 'core' | 'strategy' | 'condition';
+  // 필수 조건 여부. 서버가 정하며 구형 배치 응답에는 없을 수 있다.
+  isCore?: boolean;
   name: string;
   desc: string;
   tag: string;

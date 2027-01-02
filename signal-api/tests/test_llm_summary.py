@@ -38,13 +38,19 @@ async def test_summary_fields_and_order() -> None:
     assert await _summary(f"0046a0,999999,{CODE},0046A0") == [
         {"code": "0046A0", "status": "valid", "confidence": 70, "price_confidence": 55,
          "entry": 10000, "stop": 9600, "target": 10800, "price_source": "final",
-         "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T16:30:00+09:00"},
+         "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T16:30:00+09:00", "input_price": None, "input_as_of": None, "result_status": "valid", "has_data_error": False,
+         "expired": False, "delayed": False, "held": False, "held_at": None,
+         "disclosure_status": "unknown", "fundamentals_injected": False},
         {"code": "999999", "status": "pending", "confidence": None, "price_confidence": None,
          "entry": None, "stop": None, "target": None, "price_source": None,
-         "judged_at": None, "expires_at": None},
+         "judged_at": None, "expires_at": None, "input_price": None, "input_as_of": None, "result_status": "pending", "has_data_error": False,
+         "expired": False, "delayed": False, "held": False, "held_at": None,
+         "disclosure_status": "unknown", "fundamentals_injected": False},
         {"code": CODE, "status": "valid", "confidence": 70, "price_confidence": 55,
          "entry": 10000, "stop": 9600, "target": 10800, "price_source": "final",
-         "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T16:30:00+09:00"},
+         "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T16:30:00+09:00", "input_price": None, "input_as_of": None, "result_status": "valid", "has_data_error": False,
+         "expired": False, "delayed": False, "held": False, "held_at": None,
+         "disclosure_status": "unknown", "fundamentals_injected": False},
     ]
 
 
@@ -118,6 +124,9 @@ async def test_detail_separates_representative_from_strategies() -> None:
         "status": "valid", "confidence": 70, "price_confidence": 55, "reason": "거래량을 동반한 돌파",
         "prices": {"entry": 10000, "stop": 9600, "target": 10800, "chaseLimit": 10100},
         "price_source": "final", "judged_at": "2026-12-28T16:30:00+09:00", "expires_at": "2026-12-29T08:10:00+09:00",
+        "input_price": None, "input_as_of": None, "result_status": "valid", "has_data_error": False,
+         "expired": False, "delayed": False, "held": False, "held_at": None,
+         "disclosure_status": "unknown", "fundamentals_injected": False,
     }
     assert [(j["source"], j["strategy"]) for j in body["judgments"]] == [
         ("final", None), ("strategy", "strategy_one_d_v2"),

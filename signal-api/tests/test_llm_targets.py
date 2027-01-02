@@ -217,16 +217,16 @@ async def test_changed_input_news_and_disclosure_affect_only_that_stock(judged: 
     _edit(cache, lambda b: b.update(news=_news("공급계약 체결", "신규 수주")))
     assert await _reasons() == {CODE: ["new_news"]}
     _edit(cache, lambda b: b["disclosure"]["data"].append({"title": "유상증자 결정", "datetime": "2026-12-28 16:10:00"}))
-    assert await _reasons() == {CODE: ["new_news", "new_disclosure"]}
+    assert await _reasons() == {CODE: ["new_news", "new_disclosure", "disclosure_unreviewed"]}
     # 목록에서 밀려난 기사는 새 소식이 아니다
     _edit(cache, lambda b: b.update(news=_news(), disclosure={"fetched_at": SAVED, "data": []}))
-    # 조기 만료는 재판정 전까지 유지된다
-    assert await _reasons() == {CODE: ["expired"]}
+    # 조기 만료와 공시 보류는 재판정 전까지 유지된다(캐시에서 사라져도 해제되지 않는다)
+    assert await _reasons() == {CODE: ["expired", "disclosure_unreviewed"]}
 
     before = (await _targets("full"))[CODE]["input_hash"]
     _save_bars(judged, CODE, "2026-12-28", close=10050.0)
     target = (await _targets())[CODE]
-    assert target["reasons"] == ["input_changed", "expired"]
+    assert target["reasons"] == ["input_changed", "expired", "disclosure_unreviewed"]
     assert target["input_hash"] != before
 
 

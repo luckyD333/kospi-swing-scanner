@@ -8,7 +8,7 @@ import sqlite3
 import sys
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -28,19 +28,27 @@ from ..models.llm_judgment import (
     LlmJudgmentsFile,
     StoredLlmJudgment,
     StoredResult,
+    UnreviewedDisclosure,
 )
 from ..models.muse import KST
 from ..public_text import forbidden
 from ..services.llm_representative import (
     by_judged_at,
     detail_view,
+    disclosure_status,
+    final_value_view,
+    held as judgment_held,
     is_expired,
     is_representative,
+    judgment_meta,
+    judgment_meta_snake,
     judgment_values,
     representative,
+    representative_view,
     retained,
     shown_prices,
     summary_view,
+    validity_view,
 )
 from ..services.source_plans import source_plans
 from .muse_results import (
@@ -55,11 +63,21 @@ from .plan_judgments import _error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.dates import _xkrx_calendar
-from core.engine.llm_delta import comparable_state
+from core.engine.llm_delta import comparable_state, document_key, high_importance_disclosures, state_documents
 from core.engine.llm_judgment import validate_judgment
-from core.llm_state import QuoteDocuments, ensure_raw_state, latest_observations, read_quote_documents
+from core.judge_screen_file import load_judge_screen
+from core.llm_state import (
+    QuoteDocuments,
+    cached_disclosures,
+    ensure_raw_state,
+    fundamentals_injected,
+    latest_observations,
+    latest_observations_with_status,
+    quote_snapshot,
+    read_quote_documents,
+)
 from core.store import Store, StoreMalformedError, StoreNotFoundError
-from core.store.ticker_values import apply_judgment, expire_early, load_values
+from core.store.ticker_values import apply_judgment, expire_early, load_value_rows, load_values
 
 logger = logging.getLogger(__name__)
 MAX_SUMMARY_CODES = 500
@@ -112,8 +130,10 @@ def _latest_file(code: str) -> Path:
 def _save_latest(code: str, row: StoredLlmJudgment | None, version: tuple[int, ...]) -> StoredLlmJudgment | None:
     """대표 판정 색인을 쓰고 돌려준다. 색인은 이력에서 다시 만들 수 있으므로 쓰지 못해도 넘어간다."""
     if row is not None and row.judgment.state is not None:
+        # state 를 줄이기 전에 재무 반영 사실을 확정해 색인에 남긴다.
+        injected = row.fundamentals_injected or fundamentals_injected(row.judgment.state)
         slim = row.judgment.model_copy(update={"state": comparable_state(row.judgment.state)})
-        row = row.model_copy(update={"judgment": slim})
+        row = row.model_copy(update={"judgment": slim, "fundamentals_injected": injected})
     try:
         _doc_store().write(
             "llm_latest",
@@ -181,7 +201,7 @@ def _outcome(row: StoredLlmJudgment) -> dict[str, Any]:
     return {"passed": row.result.passed, "reject_reasons": row.result.reasons, "prices": shown_prices(row)}
 
 
-def _public(row: StoredLlmJudgment) -> dict[str, Any]:
+def _public(row: StoredLlmJudgment, now: datetime | None = None) -> dict[str, Any]:
     """공개 필드. 원문과 입력 상태는 넣지 않는다.
 
     표시 값을 저장하지 않던 이전 이력은 원문에서 복원한다. 통과 여부와 사유, 가격은 수신 시점의 결과를 유지한다.
@@ -206,6 +226,21 @@ def _public(row: StoredLlmJudgment) -> dict[str, Any]:
         "reason": None if forbidden(reason) else reason,
         "state_summary": None if forbidden(state_summary) else state_summary,
         "judged_at": judgment.judged_at,
+        **judgment_meta_snake(row, now or datetime.now(KST)),
+    }
+
+
+def _public_detail(row: StoredLlmJudgment, now: datetime) -> dict[str, Any]:
+    """상세 계약용 판정 원본(camelCase 메타데이터 포함)."""
+    public = _public(row, now)
+    return {
+        "source": public["source"], "strategy": public["strategy"],
+        "timeframe": public["timeframe"], "style": public["style"],
+        "passed": public["passed"], "rejectReasons": public["reject_reasons"],
+        "prices": public["prices"], "winProb": public["win_prob"],
+        "action": public["action"], "excludeCode": public["excludeCode"],
+        "reason": public["reason"], "stateSummary": public["state_summary"],
+        **judgment_meta(row, now),
     }
 
 
@@ -263,6 +298,60 @@ def _same_json(a: LlmJudgmentPayload, b: LlmJudgmentPayload) -> bool:
     return json.dumps(a.model_dump(), sort_keys=True) == json.dumps(b.model_dump(), sort_keys=True)
 
 
+
+def _unreviewed(row: StoredLlmJudgment) -> set[tuple[str, str]]:
+    return {document_key(item.title, item.published_at) for item in row.unreviewed_disclosures}
+
+
+def _with_unreviewed(
+    row: StoredLlmJudgment, documents: set[tuple[str, str]], held_at: str | None,
+) -> StoredLlmJudgment:
+    items = [
+        UnreviewedDisclosure(title=title, published_at=at)
+        for title, at in sorted(documents, key=lambda item: (item[1], item[0]))
+    ]
+    return row.model_copy(update={
+        "unreviewed_disclosures": items,
+        "held_at": held_at if items else None,
+    })
+
+
+def _current_high_disclosures(code: str, now: datetime) -> set[tuple[str, str]]:
+    """지금 확인 가능한 고중요 공시. 캐시가 없으면 빈 집합이며 기존 보류는 따로 승계한다."""
+    documents, status = cached_disclosures(code, now, data_dir=_screen_path().parent)
+    if status == "unavailable":
+        return set()
+    return high_importance_disclosures({
+        document_key(doc.get("title"), doc.get("published_at")) for doc in documents
+    })
+
+
+def _inherit_hold(
+    row: StoredLlmJudgment, previous: StoredLlmJudgment | None, now: datetime,
+) -> StoredLlmJudgment:
+    """새 대표 판정 확정 시점의 보류 승계.
+
+    기존 미검토 집합과 현재 확인 가능한 고중요 공시의 합집합에서 새 판정 입력에 실제로
+    포함된 공시만 뺀다. 입력 공시를 검증할 수 없으면 기존 보류를 그대로 유지한다.
+    """
+    before = _unreviewed(previous) if previous is not None else set()
+    held_at = previous.held_at if previous is not None else None
+    inputs = state_documents(row.judgment.state, "disclosures")
+    if inputs is None:
+        return _with_unreviewed(row, before, held_at or now.isoformat())
+    remaining = (before | _current_high_disclosures(row.judgment.code, now)) - inputs
+    return _with_unreviewed(row, remaining, held_at or now.isoformat())
+
+
+def _own_hold(row: StoredLlmJudgment, now: datetime) -> StoredLlmJudgment:
+    """대표가 아닌 판정도 자기 입력에 없는 현재 고중요 공시는 미검토로 남긴다."""
+    inputs = state_documents(row.judgment.state, "disclosures")
+    if inputs is None:
+        return row
+    remaining = _current_high_disclosures(row.judgment.code, now) - inputs
+    return _with_unreviewed(row, remaining, now.isoformat())
+
+
 def _store(payload: LlmJudgmentPayload, accepted: set[tuple[str, str]] | None = None) -> tuple[int, dict[str, Any]]:
     """판정 1건을 검증해 이력에 추가한다. (HTTP 상태, 본문). 단건과 일괄 전송이 함께 쓴다.
 
@@ -282,15 +371,27 @@ def _store(payload: LlmJudgmentPayload, accepted: set[tuple[str, str]] | None = 
         row = next((row for row in history if row.judgment.id == payload.id), None)
         duplicate = row is not None
         if row is None:
+            now = datetime.now(KST)
+            previous = representative(history)
             row = StoredLlmJudgment(
-                judgment=payload, result=_receive(payload), received_at=datetime.now(KST).isoformat(),
+                judgment=payload, result=_receive(payload), received_at=now.isoformat(),
+                fundamentals_injected=fundamentals_injected(payload.state),
             )
             history.append(row)
             if accepted is not None:
                 keep_ids = {payload.id, *(id_ for code, id_ in accepted if code == payload.code)}
-                history = retained(history, datetime.now(KST).date(), keep_ids)
+                history = retained(history, now.date(), keep_ids)
+            # 보류 해제는 새 판정이 대표로 확정되는 이 시점에만 판단한다.
+            if representative(history) is row:
+                row = _inherit_hold(row, previous, now)
+            else:
+                row = _own_hold(row, now)
+            history = [row if item.judgment.id == row.judgment.id else item for item in history]
             # 새로 대표가 된 판정만 최종 값이 된다. 다시 받은 판정은 여기 오지 않아 그 뒤의 수정을 되돌리지 않는다.
             values = judgment_values(row) if representative(history) is row else None
+            if values is not None and judgment_held(row):
+                # 미검토 공시가 남은 판정은 실행 가능한 최종 값으로 활성화하지 않는다.
+                values = replace(values, expires_at=min(values.expires_at, now))
             # SQLite INTEGER는 부호 있는 64비트 정수다.
             if values and any(price is not None and price >= 2**63 for price in values.prices):
                 return 422, {"error": "invalid_judgment"}
@@ -366,39 +467,99 @@ router.add_api_route(
 )
 
 
+def _apply_observation(
+    rows: list[StoredLlmJudgment], latest: dict[str, Any], now: datetime,
+) -> tuple[list[StoredLlmJudgment], set[str]]:
+    """관측 결과를 행에 적용한다. (갱신된 행, 이번에 조기 만료된 판정 id)
+
+    미검토 공시는 합집합으로만 늘어난다. 캐시에서 사라졌거나 조회에 실패해도 해제되지 않고,
+    이미 만료된 판정에도 새 고중요 공시가 추가된다.
+    """
+    latest_docs = state_documents(latest, "disclosures")
+    updated, newly_expired = [], set()
+    for row in rows:
+        documents = _unreviewed(row)
+        if latest_docs is not None:
+            judged_docs = state_documents(row.judgment.state, "disclosures")
+            if judged_docs is not None:
+                documents |= high_importance_disclosures(latest_docs - judged_docs)
+            else:
+                judged_at = datetime.fromisoformat(row.judgment.judged_at)
+                documents |= {
+                    item for item in high_importance_disclosures(latest_docs)
+                    if datetime.fromisoformat(item[1]) > judged_at
+                }
+        changed = _with_unreviewed(row, documents, row.held_at or now.isoformat())
+        if not is_expired(row, now) and is_expired(row, now, latest):
+            changed = changed.model_copy(update={"early_expired_at": now.isoformat()})
+            newly_expired.add(row.judgment.id)
+        updated.append(changed)
+    return updated, newly_expired
+
+
+def observe_expiry_detailed(
+    code: str, rows: list[StoredLlmJudgment], now: datetime, latest: dict[str, Any] | None = None,
+    documents: QuoteDocuments | None = None, observation_status: str | None = None,
+) -> tuple[list[StoredLlmJudgment], str]:
+    """조기 만료와 공시 보류를 관측해 저장한다. (갱신된 행, 공시 관측 상태)
+
+    색인의 캐시 객체는 바꾸지 않는다. 잠금 뒤에는 최신 이력을 다시 읽어 적용하므로
+    관측과 재판정 저장이 겹쳐도 공시가 유실되지 않는다.
+    """
+    if latest is None:
+        latest, status = latest_observations_with_status(
+            code, now, data_dir=_screen_path().parent, documents=documents,
+        )
+    else:
+        status = observation_status or (
+            "unavailable" if state_documents(latest, "disclosures") is None
+            else "ok" if state_documents(latest, "disclosures") else "empty"
+        )
+    observed, _ = _apply_observation(rows, latest, now)
+    if observed == rows:
+        return rows, status
+    try:
+        with _exclusive_write(_file(code).parent, "llm_judgments"):
+            history = _load(code)
+            updated, newly_expired = _apply_observation(history, latest, now)
+            if updated != history:
+                main = representative(updated)
+                # 최종 값이 이 판정에서 온 것일 때만 함께 만료된다(출처 연결로 확인).
+                early = (
+                    datetime.fromisoformat(main.judgment.judged_at)
+                    if main and main.judgment.id in newly_expired else None
+                )
+                main_id = main.judgment.id if early and main else None
+                save_history(
+                    code, updated,
+                    early and (lambda conn: expire_early(conn, code, early, now, judgment_id=main_id)),
+                )
+    except OSError as exc:
+        raise LlmJudgmentsMalformedError from exc
+    return observed, status
+
+
 def observe_expiry(
     code: str, rows: list[StoredLlmJudgment], now: datetime, latest: dict[str, Any] | None = None,
     documents: QuoteDocuments | None = None,
 ) -> list[StoredLlmJudgment]:
-    """처음 조기 만료를 확인했을 때만 이력을 잠그고 저장한다. 색인의 캐시 객체는 바꾸지 않는다."""
-    active = [row for row in rows if not is_expired(row, now)]
-    if not active:
-        return rows
-    if latest is None:
-        latest = latest_observations(code, now, data_dir=_screen_path().parent, documents=documents)
-    expired = {row.judgment.id for row in active if is_expired(row, now, latest)}
-    if not expired:
-        return rows
+    return observe_expiry_detailed(code, rows, now, latest, documents)[0]
 
-    def mark(row: StoredLlmJudgment) -> StoredLlmJudgment:
-        if row.judgment.id in expired and not row.early_expired_at:
-            return row.model_copy(update={"early_expired_at": now.isoformat()})
-        return row
 
-    # 잠금 대기 중 도착한 재판정과 원본 state를 보존한다. 요약 색인에는 비교용 state만 있다.
-    try:
-        with _exclusive_write(_file(code).parent, "llm_judgments"):
-            history = _load(code)
-            updated = [mark(row) for row in history]
-            if updated != history:
-                main = representative(updated)
-                # 최종 값이 이 판정에서 온 것일 때만 함께 만료된다
-                early = datetime.fromisoformat(main.judgment.judged_at) if main and main.judgment.id in expired else None
-                save_history(code, updated, early and (lambda conn: expire_early(conn, code, early, now)))
-    except OSError as exc:
-        raise LlmJudgmentsMalformedError from exc
-    return [mark(row) for row in rows]
-
+def observation_view(
+    row: StoredLlmJudgment | None, now: datetime, status: str,
+) -> dict[str, Any]:
+    """실시간·상세 응답의 공시 관측 결과."""
+    meta = judgment_meta(row, now) if row else None
+    return {
+        "status": status,
+        "observedAt": now.isoformat(timespec="seconds"),
+        "held": bool(meta and meta["held"]),
+        "heldAt": meta["heldAt"] if meta else None,
+        "expired": bool(meta and (meta["expired"] or meta["delayed"])),
+        "hasDataError": bool(meta and meta["hasDataError"]) or status in ("partial", "unavailable"),
+        "disclosureStatus": disclosure_status(row),
+    }
 
 def summaries(codes: list[str], now: datetime) -> tuple[list[dict[str, Any]], list[str]]:
     """(요청한 순서의 최종 값 요약, 읽지 못한 종목)."""
@@ -440,9 +601,22 @@ def get_llm_summary(codes: str = "") -> JSONResponse:
     return JSONResponse(content={"judgments": judgments, "unavailable": unavailable}, headers=_NO_CACHE)
 
 
+def _blocked(code: str) -> bool:
+    """기술 분석의 거래 차단 여부. 기술 판정이 없는 것은 차단이 아니다."""
+    screen = load_judge_screen(_screen_path(), api=True)
+    for stock in (screen or {}).get("stocks") or []:
+        if isinstance(stock, dict) and str(stock.get("code", "")).upper() == code:
+            plan = stock.get("plan")
+            return isinstance(plan, dict) and plan.get("trade_allowed") is False
+    return False
+
+
 @router.get("/llm-judgments/{ticker}")
-def get_llm_judgments(ticker: Ticker) -> JSONResponse:
-    """최종 값(representative)과 출처·전략·시간봉·매매 유형별 마지막 판정. 최종 추천이 먼저, 나머지는 최신순이다."""
+def get_llm_judgments(ticker: Ticker, view: str | None = None) -> JSONResponse:
+    """최종 값(representative)과 출처·전략·시간봉·매매 유형별 마지막 판정. 최종 추천이 먼저, 나머지는 최신순이다.
+
+    view=detail 이면 대표 판정 원본·최종 값·참고 가격을 분리한 상세 계약을 준다.
+    """
     code, now = ticker.upper(), datetime.now(KST)
     try:
         history = _load(code)
@@ -460,14 +634,40 @@ def get_llm_judgments(ticker: Ticker) -> JSONResponse:
         latest[key] = row
     rows = sorted(reversed(latest.values()), key=lambda row: row.judgment.source != "final")
     try:
-        observed = observe_expiry(code, [main, *rows] if main else rows, now)
-        values = load_values(_doc_store().db_path, [code]).get(code)
+        observed, observation_status = observe_expiry_detailed(
+            code, [main, *rows] if main else rows, now,
+        )
+        version, values = load_value_rows(_doc_store().db_path, [code]).get(code, (0, None))
     except (LlmJudgmentsMalformedError, OSError):
         return _error(503, "llm_judgments_malformed")
     if main:
         main, *rows = observed
     else:
         rows = observed
+    name = next((row.judgment.name for row in reversed(history) if row.judgment.name), None)
+    if view == "detail":
+        plan = source_plans().get(code)
+        snapshot = quote_snapshot(code, now, data_dir=_screen_path().parent)
+        return JSONResponse(content={
+            "status": "ok" if history or values else "empty",
+            "code": code,
+            "name": name,
+            "representativeJudgment": representative_view(main, now) if main else None,
+            "finalValue": final_value_view(main, version, values, now),
+            "referencePlan": (
+                {"prices": {**{k: plan[k] for k in ("entry", "stop", "target")}, "chaseLimit": None},
+                 "priceSource": plan["price_source"]}
+                if plan else None
+            ),
+            "judgments": [_public_detail(row, now) for row in rows],
+            "disclosureObservation": observation_view(main, now, observation_status),
+            "quoteSnapshot": snapshot,
+            "validity": validity_view(
+                main, values, now, blocked=_blocked(code),
+                observation_status=observation_status,
+                snapshot_valid=snapshot["price"] is not None,
+            ),
+        }, headers=_NO_CACHE)
     final = detail_view(main, values, now)
     status = "ok" if history or final else "empty"
     if (final is None or final["prices"] is None) and (plan := source_plans().get(code)):
@@ -480,7 +680,7 @@ def get_llm_judgments(ticker: Ticker) -> JSONResponse:
     return JSONResponse(content={
         "status": status,
         "code": code,
-        "name": next((row.judgment.name for row in reversed(history) if row.judgment.name), None),
+        "name": name,
         **({"representative": final} if final else {}),
-        "judgments": [_public(row) for row in rows],
+        "judgments": [_public(row, now) for row in rows],
     }, headers=_NO_CACHE)

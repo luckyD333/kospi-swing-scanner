@@ -34,6 +34,15 @@ class TickerValues:
     reason: str | None = None
     judged_at: datetime
     expires_at: datetime
+    # 가격을 실제로 제공한 주체(llm|muse|patch). 근거 없는 구형 저장본은 None(미확인)이다.
+    # price_judgment_id 는 내부 연결용이라 공개 응답에 넣지 않는다.
+    price_origin: str | None = None
+    price_judgment_id: str | None = None
+    price_as_of: datetime | None = None
+    value_origin: str | None = None
+    # 최종 값이 어느 대표 판정에서 파생됐는지(내부용). PATCH 로 가격 출처가 바뀌어도
+    # 조기 만료 연결은 유지하고, Muse 값과 판정 시각이 우연히 같아도 섞이지 않는다.
+    value_judgment_id: str | None = None
 
     @property
     def prices(self) -> tuple[int | None, ...]:
@@ -73,17 +82,28 @@ class VersionConflictError(Exception):
 
 
 _COLUMNS = tuple(field.name for field in fields(TickerValues))
+_PUBLIC_COLUMNS = ("passed", "confidence", "score", "entry", "stop", "target", "reason", "judged_at", "expires_at")
 _SELECT = f"SELECT code, version, {', '.join(_COLUMNS)} FROM ticker_values"
+
+
+def _select_existing(db_path: str | Path) -> str | None:
+    """구형 DB(출처 열 없음)도 읽을 수 있는 SELECT. 표가 없으면 None."""
+    rows = fetch_existing(db_path, "PRAGMA table_info(ticker_values)")
+    if not rows:
+        return None
+    existing = {row["name"] for row in rows}
+    columns = ", ".join(name if name in existing else f"NULL AS {name}" for name in _COLUMNS)
+    return f"SELECT code, version, {columns} FROM ticker_values"
 
 
 # -- 값 계산 --------------------------------------------------------------
 def view(version: int, values: TickerValues | None, now: datetime) -> dict[str, Any]:
     """조회용 표현. 탈락하거나 만료돼도 가격을 주고 passed, expired 로 구분한다. 값이 없던 종목은 버전 0이다."""
     if values is None:
-        return {"version": version, **dict.fromkeys(_COLUMNS), "expired": False, "prices_valid": False}
+        return {"version": version, **dict.fromkeys(_PUBLIC_COLUMNS), "expired": False, "prices_valid": False}
     return {
         "version": version,
-        **{name: getattr(values, name) for name in _COLUMNS},
+        **{name: getattr(values, name) for name in _PUBLIC_COLUMNS},
         "judged_at": values.judged_at.isoformat(),
         "expires_at": values.expires_at.isoformat(),
         "expired": values.expired(now),
@@ -105,9 +125,18 @@ def with_judgment(current: TickerValues | None, judgment: TickerValues) -> Ticke
         judgment,
         score=current.score if current else None,
         reason=judgment.reason and judgment.reason[:MAX_REASON],
+        value_origin=judgment.value_origin or "llm",
+        value_judgment_id=judgment.value_judgment_id,
     )
-    if current and None in result.prices and not current.expired(judgment.judged_at):
-        return replace(result, **dict(zip(PRICES, current.prices, strict=True)))
+    if None in result.prices:
+        if current and not current.expired(judgment.judged_at):
+            # 이전 가격을 승계하면 그 가격의 출처와 연결도 함께 승계한다.
+            return replace(
+                result, **dict(zip(PRICES, current.prices, strict=True)),
+                price_origin=current.price_origin, price_judgment_id=current.price_judgment_id,
+                price_as_of=current.price_as_of,
+            )
+        return replace(result, price_origin=None, price_judgment_id=None, price_as_of=None)
     return result
 
 
@@ -131,11 +160,17 @@ def with_recommendation(current: TickerValues | None, rec: Recommendation, now: 
     given = {name: value for name in ("passed", "confidence", "score")
              if (value := getattr(rec, name)) is not None}
     if current and (not prices or tuple(prices.values()) == current.prices):
-        return replace(current, **given)
+        # 가격을 바꾸지 않은 추천은 기존 가격 출처를 유지한다.
+        return replace(current, **given, value_origin="muse" if given else current.value_origin)
     fresh = {"judged_at": rec.judged_at, "expires_at": next_pre_open(rec.judged_at.astimezone(KST).date())}
+    origin = {
+        "price_origin": "muse" if prices else None, "price_judgment_id": None,
+        "price_as_of": rec.judged_at if prices else None, "value_origin": "muse",
+        "value_judgment_id": None,
+    }
     if current:
-        return replace(current, **given, **prices, **fresh, reason=None)
-    return TickerValues(**{"passed": True, **given}, **prices, **fresh)
+        return replace(current, **given, **prices, **fresh, **origin, reason=None)
+    return TickerValues(**{"passed": True, **given}, **prices, **fresh, **origin)
 
 
 def _check_change(name: str, value: Any, now: datetime) -> None:
@@ -164,12 +199,18 @@ def _with_changes(current: TickerValues | None, changes: Mapping[str, Any], now:
     for name, value in changes.items():
         _check_change(name, value, now)
     if current and not current.expired(now):
-        merged = replace(current, **changes)
+        merged = replace(current, **changes, value_origin="patch")
     elif "passed" in changes:
         expires_at = next_pre_open(now.astimezone(KST).date())
-        merged = TickerValues(**{"judged_at": now, "expires_at": expires_at, **changes})
+        merged = TickerValues(**{"judged_at": now, "expires_at": expires_at, "value_origin": "patch", **changes})
     else:
         raise InvalidValuesError("값이 없거나 만료된 종목에는 passed 가 필요합니다")
+    if set(changes) & set(PRICES):
+        # 가격 요소를 보낸 PATCH 가 가격을 확정한다. 같은 값이어도 이전 판정에 귀속하지 않는다.
+        merged = replace(
+            merged, price_origin="patch" if None not in merged.prices else None,
+            price_judgment_id=None, price_as_of=now if None not in merged.prices else None,
+        )
     if not _ascending(merged.prices):
         raise InvalidValuesError("가격은 손절가, 진입가, 목표가 순으로 커져야 합니다")
     return merged
@@ -180,6 +221,8 @@ def _from_row(row: sqlite3.Row) -> tuple[int, TickerValues]:
     values = {name: row[name] for name in _COLUMNS}
     for name in ("judged_at", "expires_at"):
         values[name] = datetime.fromisoformat(values[name])
+    if values["price_as_of"]:
+        values["price_as_of"] = datetime.fromisoformat(values["price_as_of"])
     return row["version"], TickerValues(**{**values, "passed": bool(values["passed"])})
 
 
@@ -205,32 +248,39 @@ def _save(
     return version
 
 
+def _rows(db_path: str | Path, codes: Iterable[str] | None) -> list[sqlite3.Row]:
+    select = _select_existing(db_path)
+    if select is None:
+        return []
+    if codes is None:
+        return fetch_existing(db_path, f"{select} ORDER BY code")
+    return fetch_existing(
+        db_path, f"{select} WHERE code IN (SELECT value FROM json_each(?))",
+        (json.dumps([code.upper() for code in codes]),),
+    )
+
+
 def read_values(
     db_path: str | Path, now: datetime, codes: Iterable[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """종목별 조회용 표현. codes 를 주면 값이 없는 종목도 버전 0으로 넣고, 안 주면 저장된 종목 전부를 준다."""
     if codes is None:
-        rows = fetch_existing(db_path, f"{_SELECT} ORDER BY code")
-        return {row["code"]: view(*_from_row(row), now) for row in rows}
+        return {row["code"]: view(*_from_row(row), now) for row in _rows(db_path, None)}
     codes = list(codes)
-    rows = fetch_existing(
-        db_path, f"{_SELECT} WHERE code IN (SELECT value FROM json_each(?))",
-        (json.dumps([code.upper() for code in codes]),),
-    )
-    found = {row["code"]: _from_row(row) for row in rows}
+    found = {row["code"]: _from_row(row) for row in _rows(db_path, codes)}
     return {code: view(*found.get(code.upper(), (0, None)), now) for code in codes}
 
 
 def load_values(db_path: str | Path, codes: Iterable[str] | None = None) -> dict[str, TickerValues]:
     """저장된 값 그대로(만료된 가격 포함). 키는 대문자 코드이고 값이 없는 종목은 넣지 않는다."""
-    if codes is None:
-        rows = fetch_existing(db_path, _SELECT)
-    else:
-        rows = fetch_existing(
-            db_path, f"{_SELECT} WHERE code IN (SELECT value FROM json_each(?))",
-            (json.dumps([code.upper() for code in codes]),),
-        )
-    return {row["code"]: _from_row(row)[1] for row in rows}
+    return {row["code"]: _from_row(row)[1] for row in _rows(db_path, codes)}
+
+
+def load_value_rows(
+    db_path: str | Path, codes: Iterable[str] | None = None,
+) -> dict[str, tuple[int, TickerValues]]:
+    """(버전, 저장된 값). 상세 응답이 최종 값과 버전을 함께 줄 때 쓴다."""
+    return {row["code"]: _from_row(row) for row in _rows(db_path, codes)}
 
 
 def read_value(db_path: str | Path, code: str, now: datetime) -> dict[str, Any]:
@@ -269,12 +319,29 @@ def apply_recommendation(conn: sqlite3.Connection, code: str, rec: Recommendatio
         _save(conn, code, version, current, with_recommendation(current, rec, now))
 
 
-def expire_early(conn: sqlite3.Connection, code: str, judged_at: datetime, expired_at: datetime) -> None:
-    """최종 값이 그 판정에서 온 것일 때(판정 시각이 같을 때)만 만료 시각을 expired_at 으로 앞당긴다."""
+def expire_early(
+    conn: sqlite3.Connection, code: str, judged_at: datetime, expired_at: datetime,
+    judgment_id: str | None = None,
+) -> None:
+    """최종 값이 그 판정에서 온 것일 때만 만료 시각을 expired_at 으로 앞당긴다.
+
+    가격 출처 연결(price_judgment_id)이 있으면 그 연결로 확인하고, 판정 시각이 우연히 같다는
+    이유로 다른 출처의 최종 값을 만료시키지 않는다. 연결이 없는 구형 저장본만 판정 시각으로 본다.
+    """
     code = code.upper()
     with write_transaction(conn):
         version, current = _load(conn, code)
-        if current and current.judged_at == judged_at and expired_at < current.expires_at:
+        if not current or expired_at >= current.expires_at:
+            return
+        if current.value_judgment_id is not None:
+            linked = current.value_judgment_id == judgment_id
+        elif current.price_origin == "llm":
+            linked = current.price_judgment_id == judgment_id
+        elif current.price_origin == "muse" or current.value_origin == "muse":
+            linked = False  # 다른 출처의 값은 판정 시각이 같아도 만료시키지 않는다
+        else:  # 구형 저장본과 그 값을 PATCH 한 경우만 판정 시각으로 본다
+            linked = current.judged_at == judged_at
+        if linked:
             _save(conn, code, version, current, replace(current, expires_at=expired_at))
 
 

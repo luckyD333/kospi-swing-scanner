@@ -125,7 +125,12 @@ CREATE TABLE IF NOT EXISTS ticker_values (
     target INTEGER,
     reason TEXT,
     judged_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    price_origin TEXT,
+    price_judgment_id TEXT,
+    price_as_of TEXT,
+    value_origin TEXT,
+    value_judgment_id TEXT
 );
 CREATE TABLE IF NOT EXISTS ticker_analysis (
     code TEXT PRIMARY KEY,
@@ -153,8 +158,12 @@ CREATE TABLE IF NOT EXISTS ticker_list (
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
-    """테이블을 만든다. 반복 호출해도 안전하다."""
+    """테이블을 만든다. 반복 호출해도 안전하다. 기존 DB에는 nullable 열만 추가한다."""
     conn.executescript(_DDL)
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(ticker_values)")}
+    for column in ("price_origin", "price_judgment_id", "price_as_of", "value_origin", "value_judgment_id"):
+        if column not in existing:
+            conn.execute(f"ALTER TABLE ticker_values ADD COLUMN {column} TEXT")
     conn.execute(
         "INSERT INTO store_meta (key, value) VALUES ('schema_version', ?) "
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",

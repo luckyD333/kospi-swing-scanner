@@ -69,7 +69,6 @@ interface Group {
   title: string;
   conclusion?: string | null;
   present: boolean; // 안건으로 다뤘는지
-  total: number | null;
   extra?: Member[];
   members: Member[];
   role: '거장' | '전문가';
@@ -107,11 +106,11 @@ function meetingGroups({ code, group_conclusions: conclusions, expert1_votes: ex
   const groups: Group[] = [
     {
       role: '거장', turns: [],
-      conclusion: conclusions?.masters, title: '거장 판정', total: masterStyles.length * 4, members: masterMembers,
+      conclusion: conclusions?.masters, title: '거장 판정', members: masterMembers,
       present: masterStyles.length > 0 || !!conclusions?.masters,
     },
     {
-      role: '전문가', turns: [], total: null, extra, members: expertMembers,
+      role: '전문가', turns: [], extra, members: expertMembers,
       conclusion: conclusions?.expert, title: '전문가 회의',
       present: onAgenda(experts, expertMembers.length + extra.length > 0 || !!conclusions?.expert),
     },
@@ -134,15 +133,13 @@ function meetingGroups({ code, group_conclusions: conclusions, expert1_votes: ex
   };
 }
 
-function GroupSection({ conclusion, role, title, total, members, extra = [], turns, pick }: Group & { pick: MusePick }) {
-  const partialExperts = total == null && members.length > 0 && members.length < 6;
+function GroupSection({ conclusion, role, title, members, extra = [], turns, pick }: Group & { pick: MusePick }) {
+  // 명단이 일부만 공개된 경우에도 인원수는 표시하지 않는다.
+  const partial = members.length > 0 && members.length < 6;
   return (
     <section>
       <h3 className={styles.divider}>{title}
-        {members.length > 0 && total != null && members.length < total &&
-          <span style={caption}>일부 명단 {members.length}/{total}명 기준</span>}
-        {partialExperts &&
-          <span style={caption}>일부 명단 {members.length}명 기준</span>}
+        {partial && <span style={caption}>일부 명단 기준</span>}
       </h3>
       {!members.length && <div style={caption}>명단 미제공</div>}
       {members.length + extra.length > 0 && <ul style={{ listStyle: 'none' }}>

@@ -59,8 +59,7 @@ function Scanner({ data, search, judgments, children, ...results }: {
       <button key={a.id} title={criteria(a)} aria-pressed={ids.includes(a.id)}
         className={[page.button, !a.matched_count && styles.zero, !a.computable && styles.unavailable].filter(Boolean).join(' ')}
         onClick={() => toggle(a.id)}>
-        {labels.get(a.id)} <b>{a.matched_count}</b>
-        {!!a.unknown_count && <span className={styles.meta}> 확인 불가 {a.unknown_count}</span>}
+        {labels.get(a.id)}{a.isCore ? ' · 필수 조건' : ''}
         {!a.computable && ' · 데이터 없음'}
       </button>
     );
@@ -70,7 +69,7 @@ function Scanner({ data, search, judgments, children, ...results }: {
     <>
       {universe.partial && <p role="alert">순위 일부를 불러오지 못해 종목 구성이 달라질 수 있습니다.</p>}
       {!!failed.length && <details className={styles.warn}>
-        <summary>판정 실패 {failed.length}종목 제외</summary>
+        <summary>판정 실패 종목 제외</summary>
         {failed.map(f => <p key={f.code}>{f.name} ({f.code}) · {f.reason}</p>)}
       </details>}
       <section aria-label="조건" className={styles.row}>
@@ -79,14 +78,14 @@ function Scanner({ data, search, judgments, children, ...results }: {
             aria-pressed={preset === key} onClick={() => update({ ...selection, preset: preset === key ? undefined : key })}>
             {presets[key]}
           </button>)}
-        <p><strong>핵심 조합 {cores.length}개</strong></p>
+        <p><strong>핵심 조합</strong></p>
         {cores.map(option)}
         <p className={styles.meta}>{defaultListNotice}</p>
         <div className={styles.tabs}>
           {groups.map(({ kind, label, hint }) =>
             <button key={kind} aria-pressed={group === kind} aria-expanded={group === kind}
               onClick={() => setGroup(group === kind ? undefined : kind)}>
-              {label} {algorithms.filter(a => a.kind === kind).length} · {hint}
+              {label} · {hint}
             </button>)}
         </div>
         {group && <div className={styles.row}>

@@ -174,7 +174,7 @@ def test_minute_close_change_pct_when_today_row_absent():
 
 
 def test_no_minute_close_keeps_legacy_daily_change_pct():
-    """분봉 데이터 없을 때는 기존 일봉 기반 change_pct/volume 동작 유지."""
+    """분봉이 없으면 실측 종가 두 개로 등락을 계산한다(보강 목록의 값에 의존하지 않는다)."""
     snapshot = build_market_snapshot(
         universe=MOCK_UNIVERSE,
         ohlcv_latest=MOCK_OHLCV,
@@ -182,7 +182,7 @@ def test_no_minute_close_keeps_legacy_daily_change_pct():
     )
     snap = snapshot.tickers["001390"]
     assert snap.current_price == 7120
-    assert snap.change_pct == 0.71      # MOCK 의 마지막 change_pct
+    assert snap.change_pct == 0.99      # 7050 -> 7120 실측 종가 기준
     assert snap.volume == 2847000        # MOCK 의 마지막 volume
 
 

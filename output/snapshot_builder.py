@@ -1,7 +1,7 @@
 # output/snapshot_builder.py
 from __future__ import annotations
 import logging
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from output.models import (
@@ -14,6 +14,32 @@ logger = logging.getLogger(__name__)
 
 KST = ZoneInfo("Asia/Seoul")
 _LOOKBACK = 252  # 52주 = 약 252 거래일
+
+
+_MARKET_CLOSE = time(15, 30)
+
+
+def _close_at(day: str | None) -> str | None:
+    """확정 일봉의 기준 시각. 거래일을 모르면 시각을 만들지 않는다."""
+    try:
+        date = datetime.strptime(str(day), "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    return datetime.combine(date, _MARKET_CLOSE, KST).isoformat()
+
+
+def _observed_at(value: object) -> str | None:
+    """분봉 시각. 시간대가 없으면 KST 로 본다(parquet index 는 KST 벽시계다)."""
+    try:
+        at = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return (at.replace(tzinfo=KST) if at.tzinfo is None else at.astimezone(KST)).isoformat()
+
+
+def _change(price: float, prev_close: float | None) -> float | None:
+    """전일 종가 근거가 있을 때만 등락률. 실제 보합은 0.0, 미확인은 None 이다."""
+    return round((price - prev_close) / prev_close * 100, 2) if prev_close else None
 
 
 def build_market_snapshot(
@@ -56,11 +82,9 @@ def build_market_snapshot(
                 prev_close = float(closes[-2])
             elif not today_row_present and len(closes) >= 1:
                 prev_close = float(closes[-1])
-            last_chg = (
-                (current_price - prev_close) / prev_close * 100
-                if prev_close
-                else 0.0
-            )
+            last_chg = _change(current_price, prev_close)
+            quoted_at = _observed_at(ohlcv.get("minute_close_at"))
+            quote_source = "minute" if quoted_at else None
             # 분봉 누적 거래량 우선 (1D row 의 stale volume 회피)
             minute_volume = ohlcv.get("minute_volume_today")
             volume = int(minute_volume) if minute_volume is not None else (
@@ -69,12 +93,16 @@ def build_market_snapshot(
         else:
             current_price = int(closes[-1]) if closes else 0
             volume = int(vols[-1]) if vols else 0
-            change_list = ohlcv.get("change_pct", [0])
-            last_chg = (
-                float(change_list[-1])
-                if isinstance(change_list, list)
-                else float(change_list)
+            # 등락은 실측 종가 두 개로만 계산한다. 보강 목록의 합성 0 은 쓰지 않는다.
+            last_chg = _change(current_price, float(closes[-2])) if len(closes) >= 2 else None
+            last_date = ohlcv.get("last_date")
+            today_kst = datetime.now(KST)
+            # 오늘 장중 일봉 row 는 확정 종가가 아니고 관측 시각도 알 수 없다.
+            confirmed = last_date is not None and (
+                last_date < today_kst.strftime("%Y-%m-%d") or today_kst.time() >= _MARKET_CLOSE
             )
+            quoted_at = _close_at(last_date) if confirmed else None
+            quote_source = "daily_close" if quoted_at else None
 
         high_52w = int(max(highs_52w)) if highs_52w else None
         low_52w  = int(min(lows_52w))  if lows_52w  else None
@@ -86,7 +114,9 @@ def build_market_snapshot(
             ticker=ticker,
             name=meta.get("name", ""),
             current_price=current_price,
-            change_pct=round(last_chg, 2),
+            change_pct=last_chg,
+            quoted_at=quoted_at,
+            quote_source=quote_source,
             volume=volume,
             market_cap_krw=market_cap_krw,
             fundamentals=Fundamentals(
@@ -118,11 +148,16 @@ def build_market_snapshot(
                     continue
                 last_close = int(df["close"].iloc[-1])
                 last_vol = int(df["volume"].iloc[-1]) if "volume" in df.columns else 0
+                closes = df["close"].tolist()
+                last_day = df.index[-1].strftime("%Y-%m-%d") if hasattr(df.index[-1], "strftime") else None
+                quoted_at = _close_at(last_day)
                 tickers[st] = TickerSnapshot(
                     ticker=st,
                     name="",
                     current_price=last_close,
-                    change_pct=0.0,
+                    change_pct=_change(last_close, float(closes[-2])) if len(closes) >= 2 else None,
+                    quoted_at=quoted_at,
+                    quote_source="supplement_close" if quoted_at else None,
                     volume=last_vol,
                     fundamentals=Fundamentals(),
                     flow=Flow(),

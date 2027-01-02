@@ -3,14 +3,14 @@ import { CORE_NAMES, expandTerms } from './labels';
 import type { Algorithm } from '@/types/judge-screen';
 
 export const presets = {
-  score: '점수 60점 이상',
-  masters: '거장 판정 12명 매수 우세',
-  votes24: '규칙 판정 24명 매수 우세',
+  score: '기술 점수 60점 이상',
+  masters: '거장 판정 매수 우세',
+  votes24: '규칙 판정 매수 우세',
 };
 
 const qualifiedNames = ['R1', 'R5', 'R3', 'R4'].map(id => CORE_NAMES[id]).join(' · ');
 export const defaultListNotice =
-  `기본 목록은 핵심 조합(${qualifiedNames}) 중 하나를 충족하거나 점수 60 이상인 종목만 표시합니다. ` +
+  `기본 목록은 핵심 조합(${qualifiedNames}) 중 하나를 충족하거나 기술 점수 60 이상인 종목만 표시합니다. ` +
   'AI 최종 10 선정 여부는 기준에 포함하지 않습니다. 조건을 선택하면 전체 종목에서 검색합니다.';
 
 // 화면에는 코드 대신 이 이름을 쓴다. 정확한 기준은 API의 name과 desc로 보여 준다.

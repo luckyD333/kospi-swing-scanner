@@ -825,7 +825,8 @@ def _extract_ohlcv_latest(cache_root: str, tickers_meta: dict) -> dict[str, dict
         if df.empty:
             continue
         df = df.tail(252)  # 52주 = 약 252 거래일
-        change_pct = df["close"].pct_change().fillna(0).mul(100).tolist()
+        # 첫 봉은 전일 종가가 없어 등락을 알 수 없다. 합성 0 으로 채우지 않는다.
+        change_pct = [None if v != v else v for v in df["close"].pct_change().mul(100).tolist()]
         # last_date: snapshot_builder 가 분봉 close 사용 시 prev_close 가 closes[-2]
         # (오늘 row 존재) 인지 closes[-1] (오늘 row 없음) 인지 판단하는 키.
         last_date = df.index[-1].strftime("%Y-%m-%d") if len(df.index) else None

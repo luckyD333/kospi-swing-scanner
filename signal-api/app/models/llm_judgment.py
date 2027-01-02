@@ -119,12 +119,24 @@ class StoredResult(_StrictModel):
     reason: str | None = None
 
 
+class UnreviewedDisclosure(_StrictModel):
+    """아직 새 대표 판정에 반영되지 않은 고중요 공시. 전체 집합을 저장한다."""
+
+    title: str
+    published_at: IsoDateTimeStr
+
+
 class StoredLlmJudgment(_StrictModel):
     judgment: LlmJudgmentPayload
     result: StoredResult
     received_at: IsoDateTimeStr
     # 수신 원문과 검증 결과는 유지한다. 기존 이력에는 이 필드가 없다.
     early_expired_at: IsoDateTimeStr | None = None
+    # 공시 보류. 구형 이력은 빈 집합·미보류로 읽는다.
+    held_at: IsoDateTimeStr | None = None
+    unreviewed_disclosures: list[UnreviewedDisclosure] = Field(default_factory=list)
+    # 수신 시 검증된 state 에서 확정한다. 대표 색인(state 축소본)에도 남는다.
+    fundamentals_injected: bool = False
 
 
 class LlmJudgmentsFile(_StrictModel):

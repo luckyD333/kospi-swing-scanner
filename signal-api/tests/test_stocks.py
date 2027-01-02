@@ -553,7 +553,7 @@ def test_panel_analysis(monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.post(path, headers=headers, json={**payload, "experts": people[:12]}).status_code == 422
     assert client.post(path, headers=headers, json={**payload, "experts": people[:11]}).status_code == 422
     assert client.post(path, headers=headers, json={**payload, "generated_at": "2025-01-01T00:00:00Z"}).status_code == 409
-    assert client.get(path).json() == payload
+    assert client.get(path).json() == {**payload, "fundamentalsInjected": False}
     evidence = {"kind": "disclosure", "published_at": "2026-01-01T09:00:00+09:00", "source": "DART",
                 "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260101000001",
                 "title": "공급계약", "section": "계약 조건", "clause": "해지 가능", "impact": "매출 변동"}

@@ -5,6 +5,7 @@ import Results from '@/app/screen/Results';
 import CatalogClient from '@/components/CatalogClient';
 import JudgeList from '@/components/JudgeList';
 import LlmPlan from '@/components/LlmPlan';
+import { computeValidity } from '@/lib/detail-view';
 import { adaptSignal } from '@/lib/adapt';
 import { isHidden, signalTickers } from '@/lib/catalog';
 import { readHomeCandidates } from '@/lib/home-candidates';
@@ -101,11 +102,22 @@ it('목표가에 도달한 전략만 제외하고 AI 분석 출처는 홈에 유
   }
 });
 
-it.each(['expired', 'delayed'] as const)('%s 판정은 재판정 대기로 안내하고 지난 유효 기한을 숨긴다', status => {
-  const html = renderToStaticMarkup(<LlmPlan judgment={{
-    status, confidence: 70, price_confidence: 55, reason: '수급 개선', prices: null, price_source: null,
-    judged_at: generated_at, expires_at: '2026-12-31T15:30:00+09:00',
-  }} />);
-  expect(html).toContain('재판정 대기');
-  expect(html).not.toMatch(/유효 기한/);
+it.each(['expired', 'delayed'] as const)('%s 판정은 만료로 표시하고 실행형 계획을 닫는다', status => {
+  const representative = {
+    source: 'universe' as const, timeframe: '1d', style: 'swing' as const, passed: true,
+    rejectReasons: [], confidence: 70, priceConfidence: 55, reason: '수급 개선',
+    stateSummary: null, prices: null, inputPrice: 9900, inputAsOf: generated_at,
+    judgedAt: generated_at, expiresAt: '2026-12-31T15:30:00+09:00',
+    resultStatus: 'valid' as const, hasDataError: false,
+    expired: status === 'expired', delayed: status === 'delayed',
+    held: false, heldAt: null, unreviewedDisclosures: [],
+    disclosureStatus: 'reflected' as const, fundamentalsInjected: false,
+  };
+  const validity = computeValidity({
+    representative, now: Date.parse('2027-01-04T10:00:00+09:00'),
+  });
+  const html = renderToStaticMarkup(<LlmPlan representative={representative} validity={validity} />);
+  expect(html).toContain('유효 상태');
+  expect(html).toContain('만료');
+  expect(html).toContain('입력 기준가');
 });

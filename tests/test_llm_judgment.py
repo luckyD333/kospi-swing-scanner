@@ -781,13 +781,16 @@ def test_expiry_keeps_public_prices_and_the_received_result(
         "passed": True, "reject_reasons": [], "prices": prices,
         "win_prob": 55, "action": "enter_now", "excludeCode": None,
         "reason": PRICED_REASON, "state_summary": payload["state_summary"], "judged_at": JUDGED_AT,
+        "input_price": None, "input_as_of": None, "result_status": "valid", "has_data_error": False,
+        "expired": False, "delayed": False, "held": False, "held_at": None,
+        "disclosure_status": "unknown", "fundamentals_injected": False,
     }
 
     clock("2026-12-29T15:00:00+09:00")
     summary, main, expired = _views(call_api)
     assert (summary["status"], summary["confidence"], summary["entry"]) == ("expired", 70, 10000)
     assert (main["status"], main["prices"]["entry"]) == ("expired", 10000)
-    assert expired == row
+    assert expired == {**row, "expired": True}
     assert path.read_bytes() == saved
 
 

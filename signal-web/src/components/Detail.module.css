@@ -136,7 +136,7 @@
 
 .dashboard {
   display: grid;
-  grid-template-columns: 1.2fr .8fr 1.1fr 1fr;
+  grid-template-columns: 1fr 1.1fr 1fr;
   border: 1px solid var(--hairline);
   background: var(--hairline);
   gap: 1px;
@@ -160,15 +160,14 @@
   text-overflow: ellipsis;
 }
 .section [data-chart] { width: 100%; font: var(--ts-caption); font-variant-numeric: tabular-nums; }
-.distribution, .flowBars { display: grid; gap: 10px; }
+.flowBars { display: grid; gap: 10px; }
 .barRow { display: grid; grid-template-columns: 34px 1fr; align-items: center; gap: 8px; }
-.track, .rangeBar, .flowTrack {
+.rangeBar, .flowTrack {
   background: var(--hairline);
   display: flex;
   height: 8px;
   border-radius: var(--radius-sm);
 }
-.track { overflow: hidden; gap: 1px; }
 .legend { display: flex; flex-wrap: wrap; gap: 3px 8px; margin-top: 6px; color: var(--body); }
 .legend i {
   display: inline-block;

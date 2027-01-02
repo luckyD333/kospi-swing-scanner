@@ -3,21 +3,27 @@
 import { useEffect, useState } from 'react';
 import { formatKST, formatPrice } from '@/lib/judge';
 import type { Panel } from '@/lib/api';
+import type { DisclosureObservation } from '@/types/llm-judgment';
 import { type Flow, type FlowSummary, signed, unavailable } from '@/lib/detail-view';
 import { FlowBars } from './DetailCharts';
 import { DetailItem } from './DetailSection';
 import styles from './Detail.module.css';
 
 type Bar = { date: string; close: number; volume: number };
-type Document = { title: string; date: string; source: string; url: string | null; original: boolean; clauses: string[] };
+type Document = {
+  title: string; date: string; source: string; url: string | null; original: boolean;
+  clauses: string[]; importance?: string | null;
+};
 type Data = {
-  quote: { price: number; change: number | null; volume: number | null; time: string | null };
   chart: Bar[];
   flow: Flow[];
   disclosure: Document[];
   news: Document[];
 };
-export type Sections = { [K in keyof Data]?: { data: Data[K]; fetched_at: string } | null };
+// 공시 응답은 문서와 관측 결과(보류·만료·오류)를 함께 준다. 헤더 가격은 스냅샷만 쓰므로 quote 조회는 없다.
+export type Sections = { [K in keyof Data]?: {
+  data: Data[K]; fetched_at: string; observation?: DisclosureObservation;
+} | null };
 
 export function useAnalysis(ticker: string, refresh: number) {
   const [sections, setSections] = useState<Sections>({});
@@ -25,9 +31,17 @@ export function useAnalysis(ticker: string, refresh: number) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 18000);
     let active = true;
-    for (const key of ['quote', 'flow', 'chart', 'disclosure', 'news'] as const) {
+    for (const key of ['flow', 'chart', 'disclosure', 'news'] as const) {
       fetch(`${process.env.NEXT_PUBLIC_API_URL ?? ''}/api/stocks/${encodeURIComponent(ticker)}/analysis/${key}`, { signal: controller.signal })
-        .then(response => response.ok ? response.json() : null)
+        .then(async response => {
+          const body = await response.json().catch(() => null);
+          if (response.ok) return body;
+          // 공시 조회 실패도 관측 상태(unavailable)를 담고 오면 그대로 적용한다.
+          if (key === 'disclosure' && body?.observation) {
+            return { data: body.data ?? [], fetched_at: body.fetched_at, observation: body.observation };
+          }
+          return null;
+        })
         .catch(() => null)
         .then(result => {
           if (active) setSections(prev => ({ ...prev, [key]: result }));

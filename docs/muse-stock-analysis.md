@@ -15,6 +15,7 @@
 | agreement, disagreement | 공통 의견과 이견. 각각 최대 1,500자 |
 | masters, experts | 각각 정확히 12개. 항목마다 name(60자), verdict(30자), reason(1,500자) |
 | evidence | 선택. 분석에 사용한 공시와 뉴스의 근거를 합쳐 최대 20건 |
+| fundamentalsInjected | 선택. 실제 재무 입력을 사용한 경우에만 `true`. 생략하거나 구형 전송본이면 서버가 `false`로 정규화한다 |
 
 ### 원문 근거 한 건의 형식
 
@@ -41,4 +42,4 @@ kind는 `disclosure` 또는 `news`다. 뉴스는 section에 해당 문단이나 
 
 ## 결과 확인
 
-성공은 201이다. 종목별 최신 분석을 SQLite에 저장하며 같은 생성 시각을 재전송하면 교체한다. 오래된 분석은 409, 잘못된 필드나 미래 시각은 422다. 교체할 때 evidence도 함께 전송한다. 공개 `GET /api/stocks/{code}/analysis`는 저장한 분석 또는 null을 반환한다. 상세 화면은 null이면 대기 중으로 표시한다. 기존 주문과 정산에는 영향을 주지 않는다.
+성공은 201이며, GET의 `fundamentalsInjected`가 실제 주입 여부와 같은지 확인한다. 종목별 최신 분석을 SQLite에 저장하며 같은 생성 시각을 재전송하면 교체한다. 오래된 분석은 409, 잘못된 필드나 미래 시각은 422다. 교체할 때 evidence도 함께 전송한다. 공개 `GET /api/stocks/{code}/analysis`는 저장한 분석 또는 null을 반환한다. 상세 화면은 null이면 대기 중으로 표시한다. 기존 주문과 정산에는 영향을 주지 않는다.

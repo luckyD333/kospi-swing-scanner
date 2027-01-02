@@ -81,7 +81,7 @@ def _fetch_current_prices(tickers: list[str]) -> dict[str, dict]:
             quote = src.get_current_quote(ticker)
             if quote is None:
                 continue
-            result[ticker] = {**quote, "quoted_at": datetime.now(KST).isoformat()}
+            result[ticker] = {**quote, "quoted_at": datetime.now(KST).isoformat(), "quote_source": "live_quote"}
         except Exception as e:
             logger.warning(f"  {ticker} 현재가 수집 실패 (skip): {e}")
     return result

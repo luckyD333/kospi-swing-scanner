@@ -120,6 +120,15 @@ HTTP 200이어도 `results`를 항목별로 확인한다. `id`가 없는 항목�
 
 LLM은 다시 호출하지 않는다. `forbidden_public_text`는 걸린 문장만 고친다. 가격과 승률은 바꾸지 않는다.
 
+batch 성공 기준은 HTTP 200만이 아니다. `status`가 `ok`이고 `failed_count`가 0이며 모든 항목이
+`stored` 또는 `duplicate`일 때만 성공이다. 전부 `duplicate`인 요청만으로 신규 판정 반영을 선언하지 않는다.
+단건 전송은 201, panel 전송은 201(오래된 분석은 409)이다.
+
+`state`는 받은 그대로 보낸다. `stock.fundamentals`(schema 1.2)가 있으면 지우지 않으며, 재무를
+실제로 입력에 넣은 판정만 서버가 `fundamentals_injected`로 기록한다. 공시 보류 해제는 새 판정의
+`state.stock.disclosures`에 해당 공시가 실제로 포함될 때만 이뤄지므로, 재판정 때는 최신 상태를
+다시 받아 공시를 포함해야 한다.
+
 ### 6. 실측 기록
 
 실행마다 아래 값을 남긴다. 실행 주기, 병렬 수, 묶음 크기는 이 기록을 보고 정한다. 재지 않은 값은 추정하지 말고 비워 둔다.

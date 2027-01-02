@@ -71,7 +71,6 @@ export function StockRow({ stock: s, ids, expanded, toggle, ...shared }: Shared 
         <td>{s.stage_name}{s.stage_sub && ' · ' + s.stage_sub}<p>{s.verdict}</p></td>
         <td>
           {first ? labels.get(first) ?? first : '-'}
-          {s.matched.length > 1 && ` 외 ${s.matched.length - 1}개`}
         </td>
         <td>{s.masters.representative}</td>
         <td>{plan ? <>
@@ -138,14 +137,14 @@ export default function Results({
       {!stocks.length ? <p>{passUnknown ? 'AI 판정 통과 여부를 확인할 수 없습니다.'
         : listPassedOnly ? 'AI 판정을 통과한 종목이 없습니다.'
         : data.qualified_only ? '기본 목록 기준을 충족하는 종목이 없습니다.'
-        : `선택한 조건을 충족하는 종목이 없습니다. 확인 불가로 제외된 종목은 ${data.unknown_count}개입니다.`}</p> :
+        : '선택한 조건을 충족하는 종목이 없습니다. 확인 불가로 제외된 종목이 있을 수 있습니다.'}</p> :
         <>
           <p className={styles.hint}>옆으로 밀어 보기</p>
           <div ref={scrollRef} className={styles.scroll} data-at-end={atEnd} onScroll={syncAtEnd}>
             <table aria-label="기술 분석 결과">
               <thead><tr>
                 <th>종목 / 코드</th>{header('price', '현재가')}{header('pct_change', '등락률')}
-                {header('ai', '신뢰도')}{header('score', '점수')}<th>단계와 판정</th><th>충족 조건</th>
+                {header('ai', '신뢰도')}{header('score', '기술 점수')}<th>단계와 판정</th><th>충족 조건</th>
                 <th>거장 판정</th><th>계획 상태</th>
               </tr></thead>
               <tbody>

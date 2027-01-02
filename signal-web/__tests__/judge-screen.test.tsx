@@ -55,8 +55,8 @@ describe('기술 분석 화면', () => {
     const html = renderToStaticMarkup(<JudgeScreen query="view=list&qualified=true" now={Date.parse('2026-12-29T17:10:00+09:00')}
       data={{ ...screenList(), universe: { ...data.universe, partial: true },
         algorithms: [{ ...data.algorithms[0], matched_count: 3, unknown_count: 2 }] }} />);
-    expect(html).toContain('<b>3</b>');
-    expect(html).toContain('확인 불가 2');
+    expect(html).not.toContain('<b>3</b>');
+    expect(html).not.toContain('확인 불가 2');
     expect(html).toContain('오래된 데이터');
     expect(html).toContain('순위 일부');
     expect(html).not.toContain('시장 분석가');
@@ -65,7 +65,7 @@ describe('기술 분석 화면', () => {
   it('펼친 상세에는 개별 근거, 확인 불가와 누락 입력이 나온다', () => {
     const html = renderToStaticMarkup(<StockReport labels={new Map()} stock={{ ...stock, missing_inputs: ['news'],
       checklist: [{ label: '수급', ok: null }], judges: [{ ...stock.judges[0], reason: '근거 문장' }] }} />);
-    for (const value of ['시장 분석가', '근거 문장', '확인 불가</span> · 수급', '확인 불가 조건 5개', '뉴스', '조건 충족도 75']) {
+    for (const value of ['시장 분석가', '근거 문장', '확인 불가</span> · 수급', '확인 불가 조건', '뉴스', '조건 충족도 75']) {
       expect(html).toContain(value);
     }
   });
@@ -98,11 +98,12 @@ describe('공유 쿼리 화면', () => {
 
   it('선택이 없으면 조건 목록을 접고 결합 방식과 초기화를 숨긴다', () => {
     const html = screen('');
-    expect(html).toMatch(/점수 60점 이상.*거장 판정.*규칙 판정.*저점 급락 반전.*조건식 .*개별 조건/);
+    expect(html).toMatch(/기술 점수 60점 이상.*거장 판정 매수 우세.*규칙 판정 매수 우세.*저점 급락 반전.*조건식 .*개별 조건/);
+    expect(html).not.toMatch(/12명|24명/);
     expect(html).not.toContain('aria-expanded="true"');
     expect(html).not.toMatch(/모두 충족|하나 이상 충족|초기화/);
     expect(html).toContain('기본 목록은');
-    expect(html).toContain('점수 60 이상');
+    expect(html).toContain('기술 점수 60 이상');
     expect(html).toContain('AI 최종 10 선정 여부는 기준에 포함하지 않습니다');
     expect(html).toContain('조건을 선택하면 전체');
   });
@@ -112,9 +113,10 @@ describe('공유 쿼리 화면', () => {
     vi.mocked(useSearchParams).mockReturnValueOnce(new URLSearchParams('a=S6') as ReturnType<typeof useSearchParams>);
     const html = renderToStaticMarkup(<JudgeScreen now={0} query="view=list&qualified=true&a=S6"
       data={screenList([{ ...row, name: '가종목', matched: ['S6'] }], { algorithms: cores })} />);
-    expect(html).toContain('핵심 조합 7개');
+    expect(html).toContain('핵심 조합');
+    expect(html).not.toContain('핵심 조합 7개');
     expect(html).toContain('과매도 반등');
-    expect(html).toMatch(/aria-pressed="true"[^>]*>돌파 후 지지 확인 <b>/);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>돌파 후 지지 확인/);
     expect(html).toContain('추세 전환');
     expect(html.split('<tbody>')[1]).toContain('가종목');
     expect(html.split('<tbody>')[1]).not.toContain('나종목');
@@ -132,23 +134,24 @@ describe('공유 쿼리 화면', () => {
     const html = screen('a=R1,K17&mode=or&preset=score');
     expect(html).toMatch(/aria-pressed="true"[^>]*>개별 조건/);
     expect(html).toMatch(/aria-pressed="true"[^>]*>하나 이상 충족/);
-    expect(html).toMatch(/aria-pressed="true"[^>]*>점수 60점 이상/);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>기술 점수 60점 이상/);
     expect(html).toContain('라종목 (000004) · 일봉 없음');
   });
 
   it('핵심 조합을 선택하면 받은 종목과 근거, 청산 기준을 표시한다', () => {
     const html = screen('a=R1');
-    expect(html).toMatch(/aria-pressed="true"[^>]*>저점 급락 반전 <b>/);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>저점 급락 반전/);
     expect(html).toContain(data.algorithms[0].evidence!);
     expect(html).toContain(data.algorithms[0].exit!);
     expect(html.split('<tbody>')[1]).toContain('나종목');
     expect(html).toContain('결과 1종목');
   });
 
-  it('0건이면 서버가 센 확인 불가 종목 수를 표시한다', () => {
+  it('0건이면 확인 불가 제외 가능성을 개수 없이 표시한다', () => {
     const html = screen('a=K17,K25', [], 1);
     expect(html).toContain('결과 0종목');
-    expect(html).toContain('확인 불가로 제외된 종목은 1개');
+    expect(html).toContain('확인 불가로 제외된 종목이 있을 수 있습니다');
+    expect(html).not.toContain('종목은 1개');
     expect(html).not.toContain('<table');
   });
 
@@ -163,7 +166,7 @@ it.each([[], ['거래 정지']].map(exclusions => ({ exclusions })))('공시 누
   const html = renderToStaticMarkup(<StockReport labels={new Map([['K17', '수급 조건']])}
     stock={{ ...stock, exclusions, missing_inputs: ['disclosure'] }} />);
   expect(html).toContain((exclusions[0] ?? '확인된 사유 없음') + ' · 악재 공시 확인 불가');
-  expect(html).toContain('충족 조건 2개</h3>');
+  expect(html).toContain('충족 조건</h3>');
 });
 
 it('접힌 행은 거장 판정과 허용 여부만 보이고 응답에 가격과 투표 수가 섞여도 펼친 상세까지 숨긴다', () => {
@@ -180,12 +183,12 @@ it('접힌 행은 거장 판정과 허용 여부만 보이고 응답에 가격�
   expect(open).not.toMatch(/6\/24|중립 10|9,620원|9,130원|11,650원|손익비 4/);
 });
 
-it('첫 조건 하나와 나머지 개수만 보여 준다', () => {
+it('첫 조건 하나만 보여 주고 나머지 개수는 표시하지 않는다', () => {
   const labels = new Map(['K01', 'K02', 'K03', 'K04', 'K05'].map(id => [id, '이름' + id.slice(2)]));
   const html = renderToStaticMarkup(<table><tbody><StockRow {...shared} ids={['K05']} expanded={false} toggle={() => {}}
     labels={labels} stock={{ ...row, matched: [...labels.keys()], stage_sub: '1-A 하락' }} /></tbody></table>);
   expect(html.match(/이름\d/g)).toEqual(['이름5']);
-  expect(html).toContain('외 4개');
+  expect(html).not.toContain('외 4개');
   expect(html).toContain('1-A 하락');
   expect(html).not.toMatch(/K0\d/);
 });
@@ -286,5 +289,6 @@ it('규칙 판정 안내를 유지하며 확장 관점은 전문가에만 표시
   const judges = ['시장분석가', '뉴스 분석가', '여론 분석가', '리서치 매니저', '중립형', '트레이더', '기타']
     .map((name, i) => ({ ...stock.judges[0], no: i + 1, name }));
   const html = renderToStaticMarkup(<StockReport stock={{ ...stock, judges }} labels={new Map()} />);
-  expect(html).toMatch(/규칙 판정 24명[\s\S]*전문가 6명[\s\S]*시장분석가[\s\S]*트레이더[\s\S]*판정단 1명[\s\S]*기타/);
+  expect(html).toMatch(/규칙 판정[\s\S]*전문가[\s\S]*시장분석가[\s\S]*트레이더[\s\S]*판정단[\s\S]*기타/);
+  expect(html).not.toMatch(/24명|6명|1명/);
 });

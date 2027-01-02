@@ -1,7 +1,7 @@
 import type { Sections } from '@/components/DeepAnalysis';
 import type { MuseMarketResponse } from '@/types/muse-market';
 import type { JudgeScreenResponse, ScreenListResponse, ScreenStock } from '@/types/judge-screen';
-import type { LlmJudgmentsResponse, LlmSummaries, LlmSummary } from '@/types/llm-judgment';
+import type { LlmDetailResponse, LlmJudgmentsResponse, LlmSummaries, LlmSummary, StockDetailResponse } from '@/types/llm-judgment';
 import type { MusePreview, MuseResultsResponse } from '@/types/muse-results';
 import type { Signal, SignalsResponse } from '@/types/signal';
 import type { PerformanceResponse, PlanPerformanceResponse } from '@/types/performance';
@@ -58,6 +58,14 @@ export async function fetchLlmJudgments(ticker: string): Promise<LlmJudgmentsRes
   if (res.status === 404 || res.status === 422) return { status: 'empty', code: ticker, name: null, judgments: [] };
   if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
   return res.json() as Promise<LlmJudgmentsResponse>;
+}
+
+// 종목 상세 계약. 대표 판정 원본·최종 값·참고 가격·공시 관측·스냅샷을 분리해 받는다.
+export async function fetchLlmDetail(ticker: string): Promise<LlmDetailResponse> {
+  const path = `/api/llm-judgments/${encodeURIComponent(ticker)}?view=detail`;
+  const res = await fetch(API_BASE_URL + path, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
+  return res.json() as Promise<LlmDetailResponse>;
 }
 
 const SUMMARY_LIMIT = 500;
@@ -132,6 +140,16 @@ export async function fetchScreenStock(code: string, signal?: AbortSignal): Prom
   return judgment;
 }
 
+// 상세 조회용 종목 응답. 200이면 judgment가 없어도 정상(ETF·기술 판정 부재)이고,
+// 404는 공개 종목이 없는 것, 그 외 실패는 조회 실패로 구분한다.
+export async function fetchStockDetail(code: string): Promise<StockDetailResponse | null> {
+  const path = `/api/stocks/${encodeURIComponent(code)}?view=detail`;
+  const res = await fetch(API_BASE_URL + path, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
+  return res.json() as Promise<StockDetailResponse>;
+}
+
 export async function fetchMuseMarket(id?: string, signal?: AbortSignal, date?: string): Promise<MuseMarketResponse> {
   const query = id ? `?id=${encodeURIComponent(id)}` : date ? `?date=${encodeURIComponent(date)}` : '';
   const res = await fetch(`${API_BASE_URL}/api/muse-market${query}`, { cache: 'no-store', signal });
@@ -146,6 +164,8 @@ export async function fetchMuseMarket(id?: string, signal?: AbortSignal, date?: 
 type Opinion = { name: string; verdict: string; reason: string };
 export type Panel = {
   generated_at: string; summary: string; risks: string; agreement: string; disagreement: string;
+  // 실제 재무 입력을 사용한 경우에만 true. 구형 저장본은 서버가 false로 정규화한다.
+  fundamentalsInjected?: boolean;
   masters: Opinion[]; experts: Opinion[];
   evidence?: {
     kind: 'disclosure' | 'news'; title: string; url: string; published_at: string;

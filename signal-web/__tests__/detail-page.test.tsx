@@ -33,9 +33,10 @@ interface Options {
   expertVotes?: number | null;
   judged?: boolean;
   judgedHash?: string;
+  etf?: boolean;
 }
 
-function mockData({ signal, expired, second, staleScan, ai, score, candidate, fail = [], discussion, expertVotes = null, judged, judgedHash }: Options) {
+function mockData({ signal, expired, second, staleScan, ai, score, candidate, fail = [], discussion, expertVotes = null, judged, judgedHash, etf }: Options) {
   const additional = second ? [{ ticker: code, strategy: { ...strategy, id: 'strategy_two' },
     trade_plan: { ...trade_plan, entry: 3333 }, ranking: { rank: 2 } }] : [];
   const freshness = { bars_since_trigger: 3, price_drift_pct: 0, plan_expired: !!expired };
@@ -46,6 +47,20 @@ function mockData({ signal, expired, second, staleScan, ai, score, candidate, fa
     if (key.endsWith('/snapshot')) return Response.json({
       chart: { fetched_at: '2026-12-28T16:45:00+09:00', data: [{ date: '20261228', close: 33000, volume: 500 }] },
     });
+    if (key.startsWith('llm-judgments/')) return Response.json({
+      status: 'empty', code, name: null, representativeJudgment: null, finalValue: null,
+      referencePlan: null, judgments: [],
+      disclosureObservation: { status: 'empty', observedAt: null, held: false, heldAt: null, expired: false, hasDataError: false, disclosureStatus: 'unknown' },
+      quoteSnapshot: { price: null, changePct: null, asOf: null, session: 'regular', source: null, timeBasis: null, afterHours: null, nxt: null },
+      validity: { status: 'pending', resultStatus: 'pending', blocked: false, hasDataError: false, held: false, expired: false, delayed: false, representativeLinked: false, snapshotValid: false, planEnabled: false },
+    });
+    if (key.startsWith('stocks/')) {
+      if (!signal && !ai && score === undefined && !etf) return new Response(null, { status: 404 });
+      return Response.json({
+        code, name: '가나', judgment: null,
+        quoteSnapshot: { price: 12345, changePct: 0.5, asOf: '2026-12-28T16:40:00+09:00', session: 'after_close', source: 'confirmed_close', timeBasis: 'confirmed_close', afterHours: null, nxt: null },
+      });
+    }
     if (key.startsWith('signals/')) {
       return signal ? Response.json({
         ticker: code, name: '가나', live_quote: { current_price: 1100, change_pct: 0 }, fundamentals: { per: 9 },
@@ -94,7 +109,7 @@ it('중복 선정 종목은 출처별 이유를 각각 표시하고 응답에 �
   // 전략 선정 근거는 기술 분석 영역 안에 통합돼 있다.
   expect(host.querySelector('#source-screen #strategy-reason')!.textContent).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
   expect(host.querySelector('#source-ai')!.textContent).toMatch(/3위.*거래량을 동반한 돌파/);
-  expect(host.querySelector('#source-screen')!.textContent).toMatch(/75.*점수 60점 이상/);
+  expect(host.querySelector('#source-screen')!.textContent).toMatch(/75.*기술 점수 60점 이상/);
   expect(text).not.toMatch(/1,111|1,050|1,250|2,222|2,100|2,500|9,700|10,600|매매 파라미터/);
 });
 
@@ -107,13 +122,14 @@ it('전략 상세에도 선정 점수 미만의 기술 분석 분석을 표시�
   expect(report.querySelectorAll('[aria-label="판정단"] article')).toHaveLength(12);
   expect(report.textContent).not.toContain('회의 내용');
   expect(sources).toEqual(['전략 신호', '기술 분석']);
-  expect(text).toContain('점수 60점 미만');
-  expect(text).toContain('규칙 판정 24명');
+  expect(text).toContain('기술 점수 60점 미만');
+  expect(text).toContain('규칙 판정');
+  expect(text).not.toContain('24명');
 });
 
 it.each([
   ['AI 분석', { ai: true }, '거래량을 동반한 돌파'],
-  ['기술 분석', { score: 91 }, '점수 60점 이상'],
+  ['기술 분석', { score: 91 }, '기술 점수 60점 이상'],
 ] as const)('신호가 없어도 %s 데이터가 있으면 상세를 표시한다', async (label, options, reason) => {
   const { host, sources, text } = await render(options);
   expect(sources).toEqual([label]);
@@ -141,16 +157,18 @@ it('만료되거나 스캔이 지연된 전략 신호는 단독이어도 안내�
   expect(only.text).not.toContain("매매 파라미터");
 });
 
-it('숨긴 전략의 가격 대신 표시하는 출처의 가격을 쓰고 출처와 시각을 밝힌다', async () => {
-  for (const options of [{ expired: true }, { staleScan: true }]) {
+it('헤더 가격은 출처와 무관하게 단일 스냅샷에서만 온다', async () => {
+  for (const options of [{ expired: true }, { staleScan: true }, {}]) {
     const { text } = await render({ signal: true, ai: true, score: 75, ...options });
-    expect(text).toMatch(/2,000.*가격 기준: AI 분석 · 2026-12-28 14:30 KST/);
+    expect(text).toContain('12,345원');
+    expect(text).toContain('시간외 미제공');
+    expect(text).toContain('NXT 미제공');
+    expect(text).not.toContain('가격 기준');
+    // 선정 당시 가격과 신호 가격은 헤더 현재가가 아니다.
     expect(text).not.toContain('1,100');
   }
   const screenOnly = await render({ signal: true, expired: true, score: 75 });
-  expect(screenOnly.text).toContain('가격 기준: 기술 분석 · 2026-12-28 16:45 KST');
-  const valid = await render({ signal: true, ai: true });
-  expect(valid.text).toMatch(/1,100.*가격 기준: 전략 신호 · 16:40 KST/);
+  expect(screenOnly.text).toContain('12,345원');
 });
 
 it('전략 목록 조회에 실패하면 전략을 선정 출처로 보지 않고 AI 분석을 유지한다', async () => {
@@ -218,4 +236,12 @@ it('AI 분석만 있어도 낮은 점수의 기술 분석 분석을 붙이고 �
   expect(sources).toEqual(['AI 분석', '기술 분석']);
   expect(host.querySelector('#source-screen')!.textContent).toMatch(/40.*체크리스트/);
   expect(host.querySelector('#source-ai dialog')).toBeNull();
+});
+
+it('기술 판정이 없는 ETF도 상세 응답이 있으면 같은 항목으로 연다', async () => {
+  const { host, text } = await render({ etf: true });
+  expect(host.querySelector('h1')!.textContent).toBe('가나');
+  expect(text).toContain('12,345원');
+  expect(text).toContain('판정 유효 상태');
+  expect(host.querySelectorAll('[data-card]')).toHaveLength(4);
 });
