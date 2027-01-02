@@ -95,6 +95,7 @@ export type ScreenListStock = Pick<ScreenStock,
 
 export type ScreenList = Omit<ScreenData, 'stocks'> & {
   stocks: ScreenListStock[]; unknown_count: number; llm_available: boolean;
+  qualified_only?: boolean;
 };
 
 export type ScreenListResponse = ScreenList | Extract<JudgeScreenResponse, { status: 'empty' }>;

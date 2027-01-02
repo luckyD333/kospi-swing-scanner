@@ -137,7 +137,7 @@ it.each([
   expect(shown()).toEqual(names);
 });
 
-it('기술 분석은 서버가 준 순서와 판정을 그대로 표시하고, 통과한 종목이 있을 때만 통과 필터를 켤 수 있다', () => {
+it('기술 분석은 서버가 준 순서와 판정을 그대로 표시하고, 기본 목록에 통과 종목이 없어도 통과 필터를 켤 수 있다', () => {
   const results = (value: Partial<Record<string, LlmSummary>>) =>
     <Results data={screenList(stocks.map(s => listStock(s, value[s.code] ?? null)))} {...resultsProps} />;
   mount(results(llm));
@@ -146,7 +146,11 @@ it('기술 분석은 서버가 준 순서와 판정을 그대로 표시하고, �
   expect(host.textContent).toContain('10,100원');
   expect(host.textContent).toContain('손절 9,700원 목표 11,000원');
   expect(passedOnly().disabled).toBe(false);
+  // 기본 목록 밖의 통과 종목도 전체 검색으로 찾을 수 있어야 한다.
   flushSync(() => root!.render(results({ '000001': summary('000001', 'expired', 60) })));
+  expect(passedOnly().disabled).toBe(false);
+  flushSync(() => root!.render(
+    <Results data={screenList(stocks.map(s => listStock(s, null)), { llm_available: false })} {...resultsProps} />));
   expect(passedOnly().disabled).toBe(true);
 });
 

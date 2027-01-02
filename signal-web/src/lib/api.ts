@@ -121,7 +121,7 @@ async function fetchWithin5s<T>(path: string, signal?: AbortSignal): Promise<T> 
 
 // 스크리너 목록. 거르기와 정렬은 서버가 하고 query 는 lib/judge-screen.ts 의 listQuery 로 만든다.
 export function fetchScreenList(query: string, signal?: AbortSignal) {
-  return fetchWithin5s<ScreenListResponse>('/api/judge-screen?view=list' + (query && '&' + query), signal);
+  return fetchWithin5s<ScreenListResponse>(`/api/judge-screen?${query}`, signal);
 }
 
 // 스크리너에서 펼친 종목의 판정 전체

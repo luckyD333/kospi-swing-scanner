@@ -7,7 +7,8 @@ import PageHeader from '@/components/PageHeader';
 import page from '@/components/Page.module.css';
 import { formatKST, timestamp } from '@/lib/judge';
 import {
-  conditionName, defaultSort, isBatchStale, listQuery, parseSelection, presets, serializeSelection, type Selection, type Sort,
+  conditionName, defaultListNotice, defaultSort, isBatchStale, listQuery, parseSelection, presets,
+  serializeSelection, type Selection, type Sort,
 } from '@/lib/judge-screen';
 import { expandTerms } from '@/lib/labels';
 import type { Algorithm, ScreenList, ScreenListResponse } from '@/types/judge-screen';
@@ -80,9 +81,7 @@ function Scanner({ data, search, judgments, children, ...results }: {
           </button>)}
         <p><strong>핵심 조합 {cores.length}개</strong></p>
         {cores.map(option)}
-        <p className={styles.meta}>
-          점수·매수 우세 중 하나를 선택하면 해당 종목만 남습니다. 핵심 조합과 아래 조건은 여러 개 선택할 수 있습니다.
-        </p>
+        <p className={styles.meta}>{defaultListNotice}</p>
         <div className={styles.tabs}>
           {groups.map(({ kind, label, hint }) =>
             <button key={kind} aria-pressed={group === kind} aria-expanded={group === kind}
@@ -125,7 +124,7 @@ export default function JudgeScreen({ data, query, now, museAt, judgments }: {
   const search = useSearchParams().toString();
   const [sort, setSort] = useState(defaultSort);
   const [passedOnly, setPassedOnly] = useState(false);
-  const wanted = listQuery(parseSelection(search), sort, passedOnly);
+  const wanted = listQuery(search, sort, passedOnly);
   // 화면의 목록과 그 목록을 받은 쿼리. 새 목록을 받기 전까지 wanted 와 다를 수 있다.
   const [{ list, listedBy }, setShown] = useState({ list: data, listedBy: query });
   const [failed, setFailed] = useState(false);

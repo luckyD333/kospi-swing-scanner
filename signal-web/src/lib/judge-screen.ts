@@ -8,6 +8,11 @@ export const presets = {
   votes24: '규칙 판정 24명 매수 우세',
 };
 
+const qualifiedNames = ['R1', 'R5', 'R3', 'R4'].map(id => CORE_NAMES[id]).join(' · ');
+export const defaultListNotice =
+  `기본 목록은 핵심 조합(${qualifiedNames}) 중 하나를 충족하거나 점수 60 이상인 종목만 표시합니다. ` +
+  'AI 최종 10 선정 여부는 기준에 포함하지 않습니다. 조건을 선택하면 전체 종목에서 검색합니다.';
+
 // 화면에는 코드 대신 이 이름을 쓴다. 정확한 기준은 API의 name과 desc로 보여 준다.
 const conditionNames: Record<string, string> = {
   ...CORE_NAMES,
@@ -121,9 +126,13 @@ export type SortKey = 'score' | 'price' | 'pct_change' | 'ai';
 export interface Sort { key: SortKey; desc: boolean }
 export const defaultSort: Sort = { key: 'score', desc: true };
 
-// 목록 조회에 붙이는 쿼리. 서버의 기본값은 생략하므로 아무것도 고르지 않으면 빈 문자열이다.
-export function listQuery(selection: Selection, sort: Sort = defaultSort, passedOnly = false) {
-  const params = new URLSearchParams(serializeSelection(selection));
+// 서버가 조건 ID를 검증한 뒤 기본 목록 제한 여부를 결정한다.
+export function listQuery(search: string, sort: Sort = defaultSort, passedOnly = false) {
+  const params = new URLSearchParams({ view: 'list', qualified: 'true' });
+  const selection = parseSelection(search);
+  for (const [key, value] of new URLSearchParams(serializeSelection(selection))) {
+    params.set(key, value);
+  }
   if (sort.key !== defaultSort.key) params.set('sort', sort.key);
   if (!sort.desc) params.set('direction', 'asc');
   if (passedOnly) params.set('ai_pass', 'true');

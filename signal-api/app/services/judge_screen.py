@@ -10,6 +10,8 @@ from typing import Any
 
 PRESETS = ("score", "masters", "votes24")
 SORT_KEYS = ("score", "price", "pct_change", "ai")
+QUALIFIED_IDS = frozenset({"R1", "R5", "R3", "R4"})
+SCORE_THRESHOLD = 60
 _LIST_FIELDS = (
     "code", "name", "market", "price", "pct_change", "score", "verdict", "stage_name", "stage_sub",
     "matched", "base_date", "input_hash",
@@ -27,8 +29,16 @@ def list_row(stock: dict[str, Any], llm: dict[str, dict[str, Any]]) -> dict[str,
     }
 
 
+def is_qualified(stock: dict[str, Any]) -> bool:
+    # AI 최종 10 선정 여부와 확인 불가(unknown)는 기본 목록의 자격으로 세지 않는다.
+    score = stock.get("score")
+    return not QUALIFIED_IDS.isdisjoint(stock.get("matched") or []) or (
+        score is not None and score >= SCORE_THRESHOLD
+    )
+
+
 def evaluate(stock: dict[str, Any], ids: list[str], mode: str, preset: str | None) -> bool | None:
-    if preset == "score" and (stock.get("score") or 0) < 60:
+    if preset == "score" and (stock.get("score") or 0) < SCORE_THRESHOLD:
         return False
     if preset in ("masters", "votes24"):
         votes = stock.get(preset)
@@ -56,11 +66,13 @@ def filter_stocks(
     stocks: list[dict[str, Any]], *, ids: list[str] | None = None, mode: str = "and",
     preset: str | None = None, min_score: float | None = None,
     ai_pass: bool | None = None, llm: dict[str, dict[str, Any]] | None = None,
-    sort: str = "score", descending: bool = True,
+    sort: str = "score", descending: bool = True, qualified: bool = False,
 ) -> dict[str, Any]:
     llm = llm or {}
     results, unknown_count = [], 0
     for stock in stocks:
+        if qualified and not is_qualified(stock):
+            continue
         outcome = evaluate(stock, ids or [], mode, preset)
         if outcome is None:
             unknown_count += 1
@@ -90,6 +102,7 @@ def filter_stocks(
 
     return {
         "stocks": sorted(results, key=cmp_to_key(compare)),
+        "qualified_only": qualified,
         "unknown_count": unknown_count,
         "total": len(stocks),
         "filtered": len(results),

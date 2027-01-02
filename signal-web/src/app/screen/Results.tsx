@@ -4,7 +4,7 @@ import { formatChange, formatPrice } from '@/lib/judge';
 import { fetchScreenStock } from '@/lib/api';
 import type { Sort, SortKey } from '@/lib/judge-screen';
 import { marketLabel } from '@/lib/labels';
-import { isPassed, llmNotice } from '@/lib/llm-judgments';
+import { llmNotice } from '@/lib/llm-judgments';
 import { decisionLabels, judgmentFor } from '@/lib/plan-judgments';
 import { ts } from '@/lib/typography';
 import { LlmCell, PassedOnlyButton } from '@/components/LlmVerdict';
@@ -97,6 +97,7 @@ export default function Results({
   pending: boolean; listPassedOnly: boolean;
 }) {
   const { stocks } = data;
+  const passUnknown = listPassedOnly && !data.llm_available;
   const [open, setOpen] = useState<string | null>(null);
   const [atEnd, setAtEnd] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -123,17 +124,20 @@ export default function Results({
   return (
     <section>
       <h2 aria-live="polite" style={ts('title-md')}>
-        결과 {stocks.length}종목{pending && <span className={styles.meta}> · 새 목록을 받는 중</span>}
+        {passUnknown ? '결과 확인 불가' : `결과 ${stocks.length}종목`}
+        {pending && <span className={styles.meta}> · 새 목록을 받는 중</span>}
       </h2>
       {!data.llm_available && <p role="alert">AI 판정을 불러오지 못했습니다.</p>}
-      {(stocks.length > 0 || passedOnly || listPassedOnly) && <div className={page.toolbar}>
+      <div className={page.toolbar}>
         <span className={styles.meta}>{llmNotice}</span>
         <div className="filters">
           <PassedOnlyButton active={passedOnly} onChange={onPassedOnly}
-            available={listPassedOnly || stocks.some(s => isPassed(s.llm ?? undefined))} />
+            available={data.llm_available || passedOnly || listPassedOnly} />
         </div>
-      </div>}
-      {!stocks.length ? <p>{listPassedOnly ? 'AI 판정을 통과한 종목이 없습니다.'
+      </div>
+      {!stocks.length ? <p>{passUnknown ? 'AI 판정 통과 여부를 확인할 수 없습니다.'
+        : listPassedOnly ? 'AI 판정을 통과한 종목이 없습니다.'
+        : data.qualified_only ? '기본 목록 기준을 충족하는 종목이 없습니다.'
         : `선택한 조건을 충족하는 종목이 없습니다. 확인 불가로 제외된 종목은 ${data.unknown_count}개입니다.`}</p> :
         <>
           <p className={styles.hint}>옆으로 밀어 보기</p>
