@@ -47,17 +47,10 @@ export interface DetailProps {
   ticker: string;
   name: string;
   nameEn: string | null;
-  priceDisplay: string;
-  changeDisplay: string;
-  direction: 'up' | 'down' | 'flat';
   per: number | null;
   high52w: number | null;
   low52w: number | null;
   foreignRatioPct: number | null;
-  volumeDisplay: string;
-  marketCapDisplay: string | null;
-  currentPrice: number | null;
-  changePct: number | null;
   naverUrl: string | null;
   generatedAtDisplay: string;
   signalDate: string | null;
@@ -149,18 +142,7 @@ export function adaptDetailV2(raw: any): DetailProps {
   const name = raw.name || ticker;
   const nameEn = raw.name_en || null;
 
-  const lq = raw.live_quote;
-  const d = lq?._display;
-  const cp = lq?.current_price ?? null;
-  const ch = lq?.change_pct ?? null;
-
-  const rawPrice = d?.current_price
-    ?? (cp != null ? cp.toLocaleString('ko-KR') : '—');
-  const priceDisplay = rawPrice.replace(/^₩\s*/, '');
-  const changeDisplay = d?.change
-    ?? (ch != null ? `${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%` : '—');
-  const direction = d?.direction ?? 'flat';
-
+  // 상세 헤더 가격은 서버 스냅샷 객체에서만 온다. 이 adapter는 비가격 자료만 맡는다.
   // matches 배열 처리
   const matches: MatchProps[] = (raw.matches || []).map((m: any) => ({
     strategy: {
@@ -197,19 +179,10 @@ export function adaptDetailV2(raw: any): DetailProps {
     ticker,
     name,
     nameEn,
-    priceDisplay,
-    changeDisplay,
-    direction,
     per: raw.fundamentals?.per ?? null,
     high52w: raw.fundamentals?.high_52w ?? null,
     low52w: raw.fundamentals?.low_52w ?? null,
     foreignRatioPct: raw.flow?.foreign_ratio_pct ?? null,
-    volumeDisplay:
-      d?.volume ??
-      (lq?.volume != null ? lq.volume.toLocaleString('ko-KR') : '—'),
-    marketCapDisplay: d?.market_cap ?? null,
-    currentPrice: cp,
-    changePct: ch,
     naverUrl: raw.external_links?.naver_finance ?? null,
     generatedAtDisplay: raw.generated_at_display || '',
     signalDate: raw.signal_date ?? null,

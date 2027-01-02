@@ -34,6 +34,7 @@ from core.engine.judge import (
     ALL_SCREEN_DEFS,
     CONDITIONS50,
     CORE_COMBOS,
+    CORE_CONDITION_IDS,
     STRATEGIES,
     Computed,
     CoreComboDef,
@@ -87,13 +88,17 @@ def count_votes(judges: Iterable[Judge]) -> dict[str, int]:
     return votes
 
 
-def _pct_change(item: StockInput, comp: Computed) -> float | None:
-    """현재가의 전일 종가 대비 등락률(%). 현재가가 마지막 봉 뒤의 가격이면 그 봉이 곧 전일이다."""
+def _pct_change(item: StockInput, comp: Computed) -> tuple[float | None, bool]:
+    """(등락률(%), 가격과 같은 근거로 검증됐는지). 현재가가 마지막 봉 뒤의 가격이면 그 봉이 곧 전일이다.
+
+    현재가인데 전일 종가를 모르면 봉 기준 등락률을 현재가의 등락으로 검증할 수 없어 미검증으로 둔다.
+    """
     bars = comp.ctx.bars
     base = bars[-1].c if item.price_after_last_bar else bars[-2].c if len(bars) >= 2 else None
-    if item.current_price is None or not base:
-        return comp.metrics.pctChange
-    return (item.current_price / base - 1) * 100
+    if item.current_price is not None and base:
+        return (item.current_price / base - 1) * 100, True
+    pct = comp.metrics.pctChange
+    return pct, pct is not None and item.current_price is None
 
 
 def history_inputs(item: StockInput, comp: Computed) -> dict[str, Any]:
@@ -115,13 +120,16 @@ def build_stock(entry: UniverseEntry, item: StockInput, inputs: dict[str, Any] |
     if inputs is not None:
         inputs[entry.code] = history_inputs(item, comp)
     judges = build_judges(comp)
-    pct, plan, signal = _pct_change(item, comp), comp.plan, comp.signal
+    (pct, pct_verified), plan, signal = _pct_change(item, comp), comp.plan, comp.signal
     stock = {
         "code": entry.code,
         "name": item.name or entry.name,
         "market": item.market,
         "price": comp.metrics.close if item.current_price is None else item.current_price,
         "pct_change": None if pct is None else round(pct, 2),
+        "price_as_of": item.quote_as_of,
+        "price_source": item.quote_source,
+        "change_pct_verified": pct_verified,
         "volume_rank": entry.volume_rank,
         "market_cap_rank": entry.market_cap_rank,
         "score": comp.score.value,
@@ -169,6 +177,7 @@ def build_algorithms(stocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         {
             "id": d.id, "kind": _KINDS[d.id], "name": d.name, "desc": d.desc, "tag": d.tag, "group": d.group,
+            "isCore": d.id in CORE_CONDITION_IDS,
             "computable": d.computable,
             "evidence": d.evidence if isinstance(d, CoreComboDef) else None,
             "exit": d.exit if isinstance(d, CoreComboDef) else None,

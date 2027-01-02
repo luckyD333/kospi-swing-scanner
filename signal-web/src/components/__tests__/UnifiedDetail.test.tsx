@@ -20,6 +20,7 @@ function panel(): Panel {
     disagreement: '진입 시점 이견',
     masters: opinions([...Array(8).fill('매수'), ...Array(3).fill('중립'), '매도']),
     experts: opinions([...Array(6).fill('매수'), ...Array(4).fill('중립'), ...Array(2).fill('유보')]),
+    fundamentalsInjected: false,
   };
 }
 
@@ -42,7 +43,7 @@ function stock(code: string): ScreenStock {
 function screen(code: string): ScreenData {
   const algo = (id: string, name: string) => ({
     id, kind: 'condition' as const, name, desc: `${name} 설명`, tag: '', group: '추세',
-    computable: true, evidence: null, exit: null, matched_count: 1, unknown_count: 0,
+    computable: true, evidence: null, exit: null, matched_count: 1, unknown_count: 0, isCore: id === 'a1',
   });
   return {
     status: 'ok', schema_version: '1', generated_at: '2027-01-02T14:00:00+09:00',
@@ -74,14 +75,31 @@ const saved = {
 };
 
 const representative = {
-  status: 'valid' as const, confidence: 68, price_confidence: 62, reason: '추세 유효',
+  source: 'universe' as const, timeframe: '1d', style: 'swing' as const, passed: true,
+  rejectReasons: [], confidence: 68, priceConfidence: 62, reason: '추세 유효', stateSummary: '상태',
   prices: { entry: 9900, stop: 9400, target: 11200, chaseLimit: 10300 },
-  price_source: 'final' as const, judged_at: '2027-01-02T14:30:00+09:00', expires_at: '2027-01-05T15:30:00+09:00',
+  inputPrice: 9800, inputAsOf: '2027-01-02T14:20:00+09:00',
+  judgedAt: '2027-01-02T14:30:00+09:00', expiresAt: '2027-01-05T15:30:00+09:00',
+  resultStatus: 'valid' as const, hasDataError: false, expired: false, delayed: false,
+  held: false, heldAt: null, unreviewedDisclosures: [],
+  disclosureStatus: 'reflected' as const, fundamentalsInjected: false,
 };
+const finalValue = {
+  version: 1, passed: true, confidence: 68, score: null,
+  prices: { entry: 9900, stop: 9400, target: 11200, chaseLimit: 10300 },
+  priceOrigin: 'llm' as const, priceAsOf: '2027-01-02T14:30:00+09:00', valueOrigin: 'llm',
+  representativeLinked: true, reason: '추세 유효',
+  judgedAt: '2027-01-02T14:30:00+09:00', expiresAt: '2027-01-05T15:30:00+09:00',
+  expired: false, pricesValid: true,
+};
+const quoteSnapshot = (price: number) => ({
+  price, changePct: 1.2, asOf: '2027-01-02T14:59:00+09:00', session: 'regular' as const,
+  source: 'live_quote' as const, timeBasis: 'observed' as const, afterHours: null, nxt: null,
+});
 
 // ETF: panel 대기, 최종10 아님, 기술 분석 결과 없음, 전략 없음
 const etf: UnifiedDetailProps = {
-  currentPrice: 15230,
+  quoteSnapshot: quoteSnapshot(15230),
   ai: { panel: null, pick: null, pickReason: 'AI 최종 10에 선정되지 않음', llmJudgments: [], llmReason: 'LLM 전략별 판정 없음', now: NOW },
   technical: { stock: null, screen: null, stockReason: '현재 기술 분석 결과에 없음', matches: [], showStrategy: false, strategyReason: '현재 확인된 전략 신호 없음', now: NOW },
   sections: {}, saved,
@@ -89,14 +107,19 @@ const etf: UnifiedDetailProps = {
 
 // 일반 종목: 전략 신호 + 기술 분석 있음, panel 조회 실패, 최종10 아님
 const general: UnifiedDetailProps = {
-  currentPrice: 10000,
+  quoteSnapshot: quoteSnapshot(10000),
   ai: {
     panel: undefined, pick: null, pickReason: 'AI 최종 10에 선정되지 않음',
-    representative,
+    representative, finalValue,
     llmJudgments: [{
       source: 'strategy', strategy: 'breakout', timeframe: '1d', style: 'swing', passed: true,
-      reject_reasons: [], action: 'enter_now', excludeCode: null, reason: '돌파 확인',
-      state_summary: '추세 상승', judged_at: '2027-01-02T14:30:00+09:00',
+      rejectReasons: [], prices: null, winProb: 60, action: 'enter_now', excludeCode: null,
+      reason: '돌파 확인', stateSummary: '추세 상승',
+      inputPrice: 9800, inputAsOf: '2027-01-02T14:20:00+09:00',
+      judgedAt: '2027-01-02T14:30:00+09:00', expiresAt: '2027-01-05T15:30:00+09:00',
+      resultStatus: 'valid', hasDataError: false, expired: false, delayed: false,
+      held: false, heldAt: null, unreviewedDisclosures: [],
+      disclosureStatus: 'unknown', fundamentalsInjected: false,
     }],
     now: NOW,
   },
@@ -118,8 +141,8 @@ const general: UnifiedDetailProps = {
 
 // AI 최종 10: 전부 있음, 전략 신호 없음
 const final10: UnifiedDetailProps = {
-  currentPrice: 10000,
-  ai: { panel: panel(), pick: pick('089590'), pickGeneratedAt: '2027-01-02T14:30:00+09:00', representative, llmJudgments: general.ai.llmJudgments, now: NOW },
+  quoteSnapshot: quoteSnapshot(10000),
+  ai: { panel: panel(), pick: pick('089590'), pickGeneratedAt: '2027-01-02T14:30:00+09:00', representative, finalValue, llmJudgments: general.ai.llmJudgments, now: NOW },
   technical: { stock: stock('089590'), screen: screen('089590'), matches: [], showStrategy: false, strategyReason: '현재 확인된 전략 신호 없음', now: NOW },
   sections: {}, saved,
 };
@@ -136,15 +159,17 @@ describe('종목 상세 통합 영역', () => {
     const html = render(props);
     expect(attr(html, 'data-section')).toEqual(['summary', 'ai', 'technical', 'deep']);
     expect(headings(html, 'h2')).toEqual(['요약', 'AI 분석', '기술 분석', '심층 분석']);
-    expect(attr(html, 'data-card')).toEqual(['verdict-line', 'verdict-distribution', 'tech-score', 'price-range', 'flow-5d']);
+    expect(attr(html, 'data-card')).toEqual(['verdict-line', 'tech-score', 'price-range', 'flow-5d']);
     expect(attr(html, 'data-item')).toEqual([
       'panel', 'ai-plan', 'ai-pick', 'llm-judgments',
-      'tech-stats', 'score-gauge', 'condition-heatmap', 'condition-list', 'strategy-reason',
+      'tech-stats', 'condition-heatmap', 'condition-list', 'strategy-reason',
       'chart', 'flow', 'disclosure', 'news',
     ]);
-    for (const chart of ['verdict-distribution', 'score-gauge', 'price-range', 'flow-bars', 'condition-heatmap']) {
+    for (const chart of ['score-gauge', 'price-range', 'flow-bars', 'condition-heatmap']) {
       expect(attr(html, 'data-chart')).toContain(chart);
     }
+    expect(attr(html, 'data-chart')).not.toContain('verdict-distribution');
+    expect(attr(html, 'data-chart').filter(chart => chart === 'score-gauge')).toHaveLength(1);
   });
 
   it('세 fixture의 항목 집합과 순서가 동일하다', () => {
@@ -163,22 +188,21 @@ describe('종목 상세 통합 영역', () => {
     expect(html).toContain('AI 최종 10에 선정되지 않음');
     expect(html).toContain('현재 기술 분석 결과에 없음');
     expect(html).toContain('현재 확인된 전략 신호 없음');
-    // panel이 null이어도 분포 카드·차트 틀 유지
-    expect(attr(html, 'data-chart')).toContain('verdict-distribution');
-    expect(html).toContain('거장');
-    expect(html).toContain('전문가');
+    expect(html).toContain('거장·전문가 판정');
+    expect(html).not.toContain('verdict-distribution');
   });
 
-  it('panel 조회 실패도 분포 틀을 유지하고 이유를 구분한다', () => {
+  it('panel 조회 실패도 항목 틀을 유지하고 이유를 구분한다', () => {
     const html = render(general);
     expect(html).toContain('조회 실패');
-    expect(attr(html, 'data-chart')).toContain('verdict-distribution');
+    expect(html).not.toContain('verdict-distribution');
   });
 
-  it('최종10: 분포·게이지·가격 구간·수급 합계 수치가 나온다', () => {
+  it('최종10: 분포 없이 게이지·가격 구간·수급 합계 수치가 나온다', () => {
     const html = render(final10);
-    expect(html).toContain('매수 8');
-    expect(html).toContain('중립 3');
+    expect(html).not.toMatch(/매수 8|중립 3|판정 분포/);
+    expect(html).toContain('재무 미반영');
+    expect(html).toContain('입력 기준가');
     expect(html).toContain('72');
     expect(html).toContain('손절');
     expect(html).toContain('9,400');
@@ -201,10 +225,9 @@ describe('종목 상세 통합 영역', () => {
     expect(technical).toContain('돌파 전략');
     expect(technical).toContain('충족');
     expect(technical).toContain('주의');
-    // 조건 히트맵: 충족 2, 확인 불가 1, 미충족 1
-    expect(technical).toContain('충족 2');
-    expect(technical).toContain('확인 불가 1');
-    expect(technical).toContain('미충족 1');
+    // 조건 히트맵 범례에는 개수를 표시하지 않는다.
+    expect(technical).not.toMatch(/충족 2|확인 불가 1|미충족 1/);
+    expect(technical).toContain('필수 조건');
   });
 
   it.each(fixtures)('%s: 상세 텍스트는 전부 접혀 있다', (_label, props) => {

@@ -169,14 +169,18 @@ async def test_final_value_without_judgment_is_public_everywhere(root: Path) -> 
     assert await _summary() == {
         "code": CODE, "status": "valid", "confidence": 57, "price_confidence": None,
         "entry": 10050, "stop": 9500, "target": 11001, "price_source": "final",
-        "judged_at": LATER, "expires_at": NEXT_OPEN,
+        "judged_at": LATER, "expires_at": NEXT_OPEN, "input_price": None, "input_as_of": None, "result_status": "pending", "has_data_error": False,
+         "expired": False, "delayed": False, "held": False, "held_at": None,
+         "disclosure_status": "unknown", "fundamentals_injected": False,
     }
     body = (await get(f"llm-judgments/{CODE}")).json()
     assert (body["status"], body["judgments"]) == ("ok", [])
     assert body["representative"] == {
         "status": "valid", "confidence": 57, "price_confidence": None, "reason": None, "judged_at": LATER,
         "prices": {"entry": 10050, "stop": 9500, "target": 11001, "chaseLimit": 10050}, "price_source": "final",
-        "expires_at": NEXT_OPEN,
+        "expires_at": NEXT_OPEN, "input_price": None, "input_as_of": None, "result_status": "pending", "has_data_error": False,
+         "expired": False, "delayed": False, "held": False, "held_at": None,
+         "disclosure_status": "unknown", "fundamentals_injected": False,
     }
     passed = (await get("judge-screen?ai_pass=true")).json()["stocks"]
     assert [stock["code"] for stock in passed] == [CODE]

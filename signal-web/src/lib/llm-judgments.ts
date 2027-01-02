@@ -16,7 +16,8 @@ export const llmStatuses: Record<LlmStatus, { label: string; tone: string }> = {
 export const summaryFor = (summaries: LlmSummaries | null | undefined, code: string) =>
   summaries?.[code.toUpperCase()];
 
-export const isPassed = (summary?: LlmSummary) => summary?.status === 'valid';
+export const isPassed = (summary?: LlmSummary) =>
+  summary?.status === 'valid' && !summary.held && !summary.has_data_error;
 
 export const formatConfidence = (value: number | null | undefined) =>
   value == null ? '—' : `${Number(value.toFixed(1))}%`;
@@ -57,7 +58,7 @@ const REJECTS: Record<string, string> = {
   price_invalid: '가격 응답 형식 오류',
   price_win_prob_low: '가격 승률 50% 미만',
   price_order_invalid: '손절·진입·목표 순서 오류',
-  chase_limit_below_entry: '추격 한도가 진입가보다 낮음',
+  chase_limit_below_entry: '참고 구간 상단이 진입가보다 낮음',
   stop_cap_exceeded: '손절폭 한도 초과',
   rr_insufficient: '손익비 1.5 미만',
 };
@@ -67,10 +68,15 @@ export function llmSourceLabel({ source, strategy }: LlmJudgment) {
 }
 
 // 제외 코드가 있으면 '진입을 제외함'보다 구체적이므로 대신 보여 준다. 손절폭 초과 같은 다른 사유는 함께 남긴다.
-export function llmRejectLabel({ excludeCode, reject_reasons }: LlmJudgment) {
-  const labels = reject_reasons
+export function llmRejectLabel({ excludeCode, rejectReasons }: LlmJudgment) {
+  const labels = rejectReasons
     .filter(reason => !excludeCode || !['filter_skip', 'price_skip'].includes(reason))
     .map(reason => REJECTS[reason.split(':')[0]] ?? reason);
   if (excludeCode) labels.unshift(EXCLUDES[excludeCode] ?? excludeCode);
   return [...new Set(labels)].join(' · ');
 }
+
+// 최종 값 가격 출처. 대표 판정과 연결되지 않은 가격은 참고 정보로만 표시한다.
+export const priceOriginLabels: Record<string, string> = {
+  llm: '대표 판정', muse: 'AI 분석 전송', patch: '수동 수정', unknown: '출처 확인 불가',
+};

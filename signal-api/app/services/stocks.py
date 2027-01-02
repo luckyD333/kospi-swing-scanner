@@ -11,6 +11,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from core.store import Store, StoreNotFoundError, db_path
 from core.store.ticker_info import read_ticker_list
+from core.llm_state import quote_snapshot
 from core.store.ticker_values import read_values
 
 from ..models.muse import KST
@@ -112,7 +113,7 @@ def list_stocks(
     return {"generated_at": universe.generated_at, "total": len(items), "items": items}
 
 
-def stock_detail(code: str) -> dict[str, Any] | None:
+def stock_detail(code: str, view: str | None = None) -> dict[str, Any] | None:
     """목록에 있거나, 공개된 신호가 있거나, 최종 값이 있는 종목만 준다. 시세만 있는 종목은 보유 종목일 수 있다."""
     universe, values = _Universe(), _final_values([code])[code]
     row = universe.rows.get(code)
@@ -124,7 +125,7 @@ def stock_detail(code: str) -> dict[str, Any] | None:
         type_ = product and ("etf" if product == "ETF" else "stock")
         row = {"name": (signal or {}).get("name"), "type": type_}
     judged = universe.judged.get(code)
-    return {
+    detail = {
         **universe.item(code, row, values),
         "generated_at": universe.generated_at,
         "info": ticker_info(universe.tickers.get(code) or {}),
@@ -132,3 +133,7 @@ def stock_detail(code: str) -> dict[str, Any] | None:
             "generated_at": universe.generated_at or "", "algorithms": [], "stocks": [judged],
         })["stocks"][0],
     }
+    if view == "detail":
+        # 상세 헤더의 단일 시세. 목록용 price/pct_change 와 섞지 않는다.
+        detail["quoteSnapshot"] = quote_snapshot(code, datetime.now(KST), data_dir=data_dir())
+    return detail

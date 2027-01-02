@@ -88,8 +88,8 @@ def list_stocks(
 
 
 @router.get("/stocks/{code}")
-def get_stock(code: Code) -> JSONResponse:
-    detail = stocks.stock_detail(code.upper())
+def get_stock(code: Code, view: Literal["detail"] | None = None) -> JSONResponse:
+    detail = stocks.stock_detail(code.upper(), view)
     return error(404, "stock_not_found") if detail is None else _ok(detail)
 
 
@@ -132,7 +132,14 @@ def post_news(code: Code, payload: StockNewsBatch) -> JSONResponse:
 @router.get("/stocks/{code}/analysis")
 def get_analysis(code: Code) -> JSONResponse:
     rows = fetch_existing(stocks.values_db(), "SELECT payload_json FROM ticker_analysis WHERE code=?", (code.upper(),))
-    return _ok(json.loads(rows[0][0]) if rows else None)
+    if not rows:
+        return _ok(None)
+    payload = json.loads(rows[0][0])
+    if isinstance(payload, dict):
+        # 구형 저장본에는 플래그가 없다. 재무 미반영으로 정규화한다.
+        if not isinstance(payload.get("fundamentalsInjected"), bool):
+            payload["fundamentalsInjected"] = False
+    return _ok(payload)
 
 
 @router.post("/stocks/{code}/analysis")
@@ -166,7 +173,45 @@ def get_stock_snapshot(code: Code) -> JSONResponse:
 def get_analysis_section(
     code: Code, section: Literal["quote", "flow", "chart", "disclosure", "news"],
 ) -> JSONResponse:
+    if section == "disclosure":
+        return _disclosure_section(code.upper())
     result = deep_analysis.collect(code.upper(), section)
     if result is None:
         return error(503, "source_unavailable")
     return JSONResponse(content=result, headers={"Cache-Control": "public, max-age=60"})
+
+
+def _disclosure_section(code: str) -> JSONResponse:
+    """실시간 공시를 관측·저장한 뒤 문서와 보류 상태를 함께 준다. 공유 캐시를 쓰지 않는다."""
+    from .llm_judgments import (
+        LlmJudgmentsMalformedError,
+        load_representative,
+        observation_view,
+        observe_expiry_detailed,
+    )
+
+    now = datetime.now(KST)
+    result = deep_analysis.collect_disclosure(code)
+    try:
+        main = load_representative(code)
+    except LlmJudgmentsMalformedError:
+        return error(503, "llm_judgments_malformed")
+    if result is None:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "source_unavailable", "fetched_at": now.isoformat(timespec="seconds"),
+                "data": None, "observation": observation_view(main, now, "unavailable"),
+            },
+            headers=_NO_STORE,
+        )
+    documents, status = result.pop("_documents"), result.pop("_status")
+    latest = {"stock": {"disclosures": documents}}
+    try:
+        observed, status = observe_expiry_detailed(
+            code, [main] if main else [], now, latest=latest, observation_status=status,
+        )
+    except LlmJudgmentsMalformedError:
+        return error(503, "llm_judgments_malformed")
+    result["observation"] = observation_view(observed[0] if observed else None, now, status)
+    return JSONResponse(content=result, headers=_NO_STORE)

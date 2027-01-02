@@ -551,7 +551,7 @@ class Store:
                     if old is not None and prior and stamp <= prior:
                         times[section][code] = prior
                         if full and section == "tickers":
-                            for field in ("current_price", "change_pct", "quoted_at"):
+                            for field in ("current_price", "change_pct", "quoted_at", "quote_source"):
                                 if field in old:
                                     item[field] = old[field]
                         elif full:

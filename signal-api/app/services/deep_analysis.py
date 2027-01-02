@@ -13,8 +13,8 @@ from bs4 import BeautifulSoup
 
 from core.collector import create_judge_collector
 from core.judge_data.collect import RawCache
-from core.llm_state import daily_snapshot
-from core.judge_data.convert import num, parse_bars, parse_trend
+from core.llm_state import daily_snapshot, published_at as _published_at
+from core.judge_data.convert import disclosure_importance, num, parse_bars, parse_trend
 
 from ..models.muse import KST
 from ..public_text import forbidden
@@ -74,17 +74,48 @@ def _document(row: dict, news: bool, code: str, live: bool) -> dict:
         text = BeautifulSoup(str(row.get("body") or ""), "html.parser").get_text(" ", strip=True)
     lines = [s.strip() for s in re.split(r"\n+|(?<=다\.)\s+", text) if s.strip() and not forbidden(s)]
     clauses = [s for s in lines if _CLAUSE.search(s)]
-    return {"title": str(row["title"])[:200], "date": str(row.get("datetime") or ""),
-            "source": str(row.get("officeName") or row.get("author") or ""),
-            "url": url, "original": original, "clauses": [s[:240] for s in (clauses or lines)[:4]]}
+    document = {"title": str(row["title"])[:200], "date": str(row.get("datetime") or ""),
+                "source": str(row.get("officeName") or row.get("author") or ""),
+                "url": url, "original": original, "clauses": [s[:240] for s in (clauses or lines)[:4]]}
+    if not news:
+        document["importance"] = disclosure_importance(row.get("title"))
+    return document
+
+
+def _rows(raw: list) -> list[dict]:
+    return [r for group in raw if isinstance(group, dict)
+            for r in (group.get("items") or [group]) if isinstance(r, dict) and r.get("title")
+            and not forbidden(r["title"])]
 
 
 def _items(raw: list, section: str, code: str, live: bool) -> list:
-    rows = [r for group in raw if isinstance(group, dict)
-            for r in (group.get("items") or [group]) if isinstance(r, dict) and r.get("title")
-            and not forbidden(r["title"])][:5]
+    rows = _rows(raw)
+    if section == "disclosure":
+        # 관측은 전체 문서로 하고, 표시는 중요도·발행 시각 순으로 5건만 준다.
+        rows.sort(key=lambda r: (
+            disclosure_importance(r.get("title")) is not None,
+            _published_at(r.get("datetime")) or datetime.min.replace(tzinfo=KST),
+        ), reverse=True)
+    rows = rows[:5]
     read = partial(_document, news=section == "news", code=code, live=live)
     return list(_documents.map(read, rows)) if live else [read(r) for r in rows]
+
+
+def disclosure_documents(raw: list, now: datetime) -> tuple[list[dict], str]:
+    """실시간 공시 원본의 (날짜 확인된 문서, 관측 상태). 표시 제한 전에 전체를 본다."""
+    documents, undated = [], 0
+    for row in raw:
+        if not isinstance(row, dict) or not row.get("title"):
+            undated += 1
+            continue
+        at = _published_at(row.get("datetime"))
+        if at is None:
+            undated += 1
+        elif at <= now:
+            documents.append({"title": str(row["title"]), "published_at": at.isoformat(timespec="seconds")})
+    if undated:
+        return documents, "partial"
+    return documents, "ok" if documents else "empty"
 
 
 def _flow(raw: list) -> list:
@@ -138,3 +169,19 @@ def collect(code: str, section: str) -> dict | None:
             return None
         data = _items(raw, section, code, True)
     return {"fetched_at": now.isoformat(timespec="seconds"), "data": data}
+
+
+def collect_disclosure(code: str) -> dict | None:
+    """실시간 공시. 표시 문서와 함께 보류 관측에 쓸 전체 문서·관측 상태를 돌려준다."""
+    client = create_judge_collector(max_seconds=6)
+    now = datetime.now(KST)
+    raw = client.fetch_item("disclosure", code)
+    if not isinstance(raw, list):
+        return None
+    documents, status = disclosure_documents(raw, now)
+    return {
+        "fetched_at": now.isoformat(timespec="seconds"),
+        "data": _items(raw, "disclosure", code, True),
+        "_documents": documents,
+        "_status": status,
+    }

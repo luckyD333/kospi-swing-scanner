@@ -243,7 +243,7 @@ it('행을 펼치면 그 종목의 상세만 받고, 실패하면 안내한 뒤 
   expect(calls).toHaveLength(2);
   await calls[1].reply(Response.json({ judgment: screenData.stocks[0] }));
   expect(alerts()).toBe('');
-  for (const text of ['체크리스트', '지지 ', '저항 ', '규칙 판정 24명', screenData.stocks[0].judges[0].reason]) {
+  for (const text of ['체크리스트', '지지 ', '저항 ', '규칙 판정', screenData.stocks[0].judges[0].reason]) {
     expect(host.textContent).toContain(text);
   }
   // 같은 배치 결과로 새로 고침하면 다시 받지 않고, 새 배치 결과면 다시 받는다.
@@ -343,7 +343,7 @@ it('S1을 선택하면 기본 기준 미달 종목을 표시하고 기본 목록
 it('프리셋만 선택한 상태에서도 기본 목록 기준과 검색 범위를 표시한다', async () => {
   window.history.replaceState(null, '', '/screen?preset=score');
   await render(list('점수 충족 종목', { qualified_only: false }), 'view=list&qualified=true&preset=score');
-  expect(button('점수 60점 이상').getAttribute('aria-pressed')).toBe('true');
+  expect(button('기술 점수 60점 이상').getAttribute('aria-pressed')).toBe('true');
   expect(host.textContent).toContain(defaultListNotice);
 });
 

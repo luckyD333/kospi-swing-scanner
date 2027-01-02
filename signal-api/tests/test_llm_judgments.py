@@ -281,6 +281,8 @@ async def test_approved_responses_and_state_are_kept_privately(root: Path) -> No
     assert set(public) == {
         "source", "strategy", "timeframe", "style", "passed", "reject_reasons", "prices", "win_prob", "action",
         "excludeCode", "reason", "state_summary", "judged_at",
+        "input_price", "input_as_of", "result_status", "has_data_error", "expired", "delayed",
+        "held", "held_at", "disclosure_status", "fundamentals_injected",
     }
     assert (public["win_prob"], public["action"]) == (55, "enter_now")
     assert (public["reason"], public["state_summary"]) == ("가격 근거", body["state_summary"])

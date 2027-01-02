@@ -20,7 +20,11 @@ class TickerSnapshot(BaseModel):
     name: str
     name_en: Optional[str] = None
     current_price: int
-    change_pct: float
+    # 등락 근거를 확인할 수 없으면 None. 합성 0 을 실제 보합으로 제공하지 않는다.
+    change_pct: Optional[float] = None
+    # 가격의 실제 관측 시각(분봉 시각·확정 종가 기준 시각). 배치 생성 시각과 다르다.
+    quoted_at: Optional[str] = None
+    quote_source: Optional[str] = None  # minute | daily_close | supplement_close | live_quote
     volume: int
     market_cap_krw: Optional[int] = None
     fundamentals: Fundamentals
@@ -158,7 +162,11 @@ class LiveQuoteDisplay(BaseModel):
 
 class LiveQuote(BaseModel):
     current_price: int
-    change_pct: float
+    # 등락 근거를 확인할 수 없으면 None. 합성 0 을 실제 보합으로 제공하지 않는다.
+    change_pct: Optional[float] = None
+    # 가격의 실제 관측 시각(분봉 시각·확정 종가 기준 시각). 배치 생성 시각과 다르다.
+    quoted_at: Optional[str] = None
+    quote_source: Optional[str] = None  # minute | daily_close | supplement_close | live_quote
     volume: int
     market_cap_krw: Optional[int] = None
     display: Optional[LiveQuoteDisplay] = Field(alias="_display", default=None)

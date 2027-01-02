@@ -230,7 +230,7 @@ def test_collect_live_현재가_지수_매크로_종류별(monkeypatch):
     prices = collect_live._fetch_current_prices(["005930"])
     received = datetime.fromisoformat(prices["005930"].pop("quoted_at"))
     assert before <= received <= datetime.now(collect_live.KST)
-    assert prices == {"005930": {"current_price": 100, "change_pct": 1.0}}
+    assert prices == {"005930": {"current_price": 100, "change_pct": 1.0, "quote_source": "live_quote"}}
     indices = collect_live._fetch_market_indices("20261228")
     assert indices["kospi"]["value"] == 4000.0
     assert indices["usd_krw"]["value"] == 1450.0

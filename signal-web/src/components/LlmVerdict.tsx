@@ -1,15 +1,18 @@
 import { formatPrice } from '@/lib/judge';
 import { formatConfidence, llmStatuses, priceSourceLabel } from '@/lib/llm-judgments';
-import type { LlmStatus, LlmSummary } from '@/types/llm-judgment';
+import type { LlmSummary } from '@/types/llm-judgment';
 import type { Metric } from './CardShell';
 import styles from './Card.module.css';
 
 // 조회에 실패한 종목은 대기 중인지 알 수 없으므로 pending 과 구분한다.
-const statusOf = (status?: LlmStatus) =>
-  status ? llmStatuses[status] : { label: '판정 확인 불가', tone: 'var(--muted)' };
+const statusOf = (summary?: LlmSummary) =>
+  summary?.has_data_error ? { label: '데이터 오류', tone: 'var(--quality-bad)' }
+  : summary?.held ? { label: '신규 공시 미검토', tone: 'var(--quality-warn)' }
+  : summary?.status ? llmStatuses[summary.status]
+  : { label: '판정 확인 불가', tone: 'var(--muted)' };
 
-function LlmBadge({ status }: { status?: LlmStatus }) {
-  const { label, tone } = statusOf(status);
+function LlmBadge({ summary }: { summary?: LlmSummary }) {
+  const { label, tone } = statusOf(summary);
   return <span className={styles.badges}><span style={{ color: tone }}>{label}</span></span>;
 }
 
@@ -18,7 +21,7 @@ const priceConfidenceText = (summary?: LlmSummary) =>
 
 // 표의 한 칸. 열 제목이 신뢰도이므로 이름표를 반복하지 않는다. 가격은 판정 결과와 관계없이 적는다.
 export function LlmCell({ summary }: { summary?: LlmSummary }) {
-  const { label, tone } = statusOf(summary?.status);
+  const { label, tone } = statusOf(summary);
   const priceConfidence = priceConfidenceText(summary);
   const source = priceSourceLabel(summary?.price_source);
   return (
@@ -42,7 +45,7 @@ export function LlmCell({ summary }: { summary?: LlmSummary }) {
 // 홈 카드와 AI 추천이 함께 쓰는 신뢰도 항목. 판정이 통과가 아니어도 상태를 함께 보여 준다.
 export const confidenceMetric = (summary?: LlmSummary): Metric => ({
   label: '신뢰도', value: formatConfidence(summary?.confidence),
-  sub: <><LlmBadge status={summary?.status} />{priceConfidenceText(summary)}</>,
+  sub: <><LlmBadge summary={summary} />{priceConfidenceText(summary)}</>,
 });
 
 // 세 가격은 어느 화면에서나 같고, 탈락하거나 만료된 종목도 신뢰도 항목의 상태와 함께 보여 준다.

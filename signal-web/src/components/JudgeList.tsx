@@ -37,7 +37,8 @@ function TechnicalLine({ pick }: { pick: MusePick }) {
   const { filter_passed: passed } = pick;
   return (
     <div className={styles.technical}>
-      <span style={ts('button')}>점수 {pick.score?.toFixed(1) ?? '—'} · 단계 {pick.stage || '—'}</span>
+      <span style={ts('button')}>AI 선정 점수 {pick.score?.toFixed(1) ?? '—'} · 단계 {pick.stage || '—'}</span>
+      <span style={muted}>AI 선정 과정 점수 · 서버 산식 미제공</span>
       {passed != null && <span style={muted}>필터 {passed ? '통과' : '미통과'}</span>}
       {pick.core_matches?.map((match, i) => <span key={i} style={muted}>{coreMatchLabel(match)}</span>)}
     </div>

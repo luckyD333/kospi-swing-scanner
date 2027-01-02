@@ -92,6 +92,7 @@ scripts/build_judge.py ──→ data/sigbora.sqlite3 의 판정 문서 ──�
 | `name`, `desc`, `tag`, `group` | string | 표시용 이름, 설명, 태그, 묶음 |
 | `computable` | bool | `false`면 공개 데이터가 없어 모든 종목에서 확인 불가 |
 | `evidence`, `exit` | string \| null | 백테스트 근거와 청산 기준. `core`에만 있다 |
+| `isCore` | bool | 상세 필수 조건 여부. 핵심 조합 4종과 스캔 핵심 S1·S6·S7만 `true`이며, 구형 배치 응답도 서버가 같은 규칙으로 보강한다 |
 | `matched_count` | int | 충족한 종목 수 |
 | `unknown_count` | int | 확인 불가인 종목 수 |
 
@@ -104,6 +105,7 @@ scripts/build_judge.py ──→ data/sigbora.sqlite3 의 판정 문서 ──�
 | `code`, `name` | string | 종목 코드 6자리(영문 포함 가능), 종목명 |
 | `market` | string | `KOSPI` \| `KOSDAQ` |
 | `price` | number | 현재가. 장중이면 판정 기준 종가와 다르다 |
+| `price_as_of`, `price_source`, `change_pct_verified` | string \| null, string \| null, bool | 가격의 실제 관측 시각과 출처(`screen_quote`·`confirmed_close`), 등락률 검증 여부. 배치 생성 시각과 다르다 |
 | `pct_change` | number \| null | 전일 종가 대비 등락률(%), 소수 둘째 자리. 휴장일과 장 시작 전에는 마지막 거래일의 등락률 |
 | `volume_rank`, `market_cap_rank` | int | KOSPI·KOSDAQ 합산 순위 (1~500) |
 | `score` | int \| null | 타점 점수 0~100. 확인된 배점 대비 획득률 |

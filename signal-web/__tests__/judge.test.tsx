@@ -234,7 +234,8 @@ describe('AI 분석', () => {
     const [summary] = splitMeetings(renderVotes(fields));
     expect(summary).not.toContain('찬성 0표');
     expect(summary).not.toContain('뉴스 분석가');
-    expect(meeting(fields)[1]).toMatch(/일부 명단 1명 기준.*기존 · 보유.*트레이더 · 유보 · 전문가 집계 제외.*뉴스 분석가 · 매수 · 전문가 집계 제외/);
+    expect(meeting(fields)[1]).toMatch(/일부 명단 기준.*기존 · 보유.*트레이더 · 유보 · 전문가 집계 제외.*뉴스 분석가 · 매수 · 전문가 집계 제외/);
+    expect(meeting(fields)[1]).not.toMatch(/명단 \d/);
   });
 
   it('과거 확장 발언은 양쪽 대화에 전문가로 표시하고 안건이 없으면 회의를 숨긴다', () => {
@@ -342,7 +343,7 @@ describe('AI 분석', () => {
     const votes_detail = { expert1: [{ name: '김민준', stance: 'for' as const }] };
     const html = renderVotes({ votes_detail });
     expect(html).not.toContain('매수 15');
-    expect(html).toContain('>일부 명단 1명 기준<');
+    expect(html).toContain('>일부 명단 기준<');
     expect(html).toContain('전문가 회의');
   });
 
@@ -366,7 +367,8 @@ describe('AI 분석', () => {
     ] } });
     expect(html).not.toContain('장기거장');
     expect(html).toContain('중기거장');
-    expect(html).toContain('일부 명단 1/8명 기준');
+    expect(html).toContain('일부 명단 기준');
+    expect(html).not.toContain('1/8명');
   });
 
   it('SFA반도체 카드와 상세에서 거장 중복을 제거하고 원본 집계는 유지한다', () => {

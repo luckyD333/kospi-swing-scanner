@@ -2,15 +2,16 @@ import type { ReactNode } from 'react';
 import StockReport from '@/app/screen/StockReport';
 import type { MatchProps } from '@/lib/adapt';
 import type { Panel } from '@/lib/api';
-import { conditionLabels, conditionsFor, unavailable } from '@/lib/detail-view';
+import { type DetailValidity, conditionLabels, conditionsFor, unavailable } from '@/lib/detail-view';
 import { SCREEN_MIN_SCORE } from '@/lib/home-grid';
 import { formatKST, formatPrice, isStale, timestamp } from '@/lib/judge';
 import { isBatchStale } from '@/lib/judge-screen';
 import { componentLabel, componentValue, expandTerms, timeframeLabel } from '@/lib/labels';
 import { signalStatusBadge } from '@/lib/signal-colors';
-import { ConditionHeatmap, ScoreGauge, VerdictDistributionChart } from './DetailCharts';
+import { ConditionHeatmap } from './DetailCharts';
 import { DetailItem, StatGrid } from './DetailSection';
 import { PickReport } from './JudgeList';
+import JudgmentMeta from './JudgmentMeta';
 import { notice } from './judgeNotice';
 import type { UnifiedDetailProps } from './UnifiedDetail';
 import styles from './Detail.module.css';
@@ -26,7 +27,10 @@ function Updated({ at, stale, href, link }: { at: string; stale: boolean; href?:
 export function PanelSection({ panel, now }: { panel?: Panel | null; now: number }) {
   return <DetailItem item="panel" title="거장·전문가 판정" meta={panel &&
     <Updated at={panel.generated_at} stale={isStale(panel.generated_at, now)} />}>
-    <VerdictDistributionChart panel={panel} />
+    {panel ? <JudgmentMeta inputPrice={null} judgedAt={panel.generated_at}
+      validityLabel={isStale(panel.generated_at, now) ? '오래된 데이터' : '유효 기간 미제공'}
+      disclosureStatus="unknown" fundamentalsInjected={panel.fundamentalsInjected} />
+      : <p className={styles.meta}>{unavailable(panel === undefined ? '분석 조회 실패' : '분석 대기 중')}</p>}
     {panel && <div className={styles.body}>
       <details>
         <summary>종합 판정과 주요 쟁점</summary>
@@ -52,6 +56,8 @@ export function PickSection({ ai }: { ai: UnifiedDetailProps['ai'] }) {
     <Updated at={at} stale={isStale(at, now)} href="/judge" link="AI 분석 보기" />}>
     {pick ? <details>
       <summary>{pick.rank}위 · 선정 이유와 회의 내용</summary>
+      <JudgmentMeta inputPrice={pick.price} judgedAt={at}
+        validityLabel="유효 기간 미제공" disclosureStatus="unknown" />
       <PickReport pick={pick} discussion={discussion} />
       <p className={styles.meta}>{notice}</p>
     </details> : <p className={styles.meta}>{unavailable(pickReason || 'AI 최종 10에 선정되지 않음')}</p>}
@@ -93,7 +99,6 @@ function StrategyReason({ technical }: { technical: Technical }) {
   const { matches, showStrategy, generatedAtDisplay, signalDate, strategyReason } = technical;
   const hasMatches = showStrategy && matches.length > 0;
   const meta = hasMatches && [
-    matches.length > 1 && `${matches.length}개 전략 매칭`,
     generatedAtDisplay,
     signalDate && `신호 시각 ${signalDate.replace(/T00:00:00$/, '').replace('T', ' ').slice(0, 16)}`,
   ].filter(Boolean).join(' · ');
@@ -106,7 +111,7 @@ function StrategyReason({ technical }: { technical: Technical }) {
   </DetailItem>;
 }
 
-export function TechnicalSection({ technical }: { technical: Technical }) {
+export function TechnicalSection({ technical, validity }: { technical: Technical; validity?: DetailValidity }) {
   const { stock, screen, candidate, judgment, stockReason, now } = technical;
   const at = screen?.generated_at;
   const conditions = conditionsFor(stock, screen?.algorithms);
@@ -117,15 +122,16 @@ export function TechnicalSection({ technical }: { technical: Technical }) {
     <DetailItem item="tech-stats" title="기술 지표" meta={at &&
       <Updated at={at} stale={isBatchStale(timestamp(at), now)} href="/screen" link="기술 분석 보기" />}>
       <StatGrid items={[
-        { label: '점수', value: stock ? stock.score ?? unavailable('점수 미제공') : missing },
+        { label: '기술 점수', value: stock ? stock.score ?? unavailable('기술 점수 미제공') : missing },
         { label: '시그널 5단계', value: stock ? stock.stage + '/5 · ' + stock.stage_name : missing, sub: stock?.stage_sub },
         { label: '판정', value: stock ? stock.verdict || unavailable('판정 미제공') : missing },
       ]} />
       {stock && <details>
         <summary>선정 이유와 세부 지표</summary>
-        <p>{stock.score == null ? unavailable('점수 미제공') : stock.score >= SCREEN_MIN_SCORE
-          ? `선정 이유 · 점수 ${SCREEN_MIN_SCORE}점 이상`
-          : `점수 ${SCREEN_MIN_SCORE}점 미만으로 기술 분석 선정 기준에는 들지 않습니다`}</p>
+        <p>{stock.score == null ? unavailable('기술 점수 미제공') : stock.score >= SCREEN_MIN_SCORE
+          ? `선정 이유 · 기술 점수 ${SCREEN_MIN_SCORE}점 이상`
+          : `기술 점수 ${SCREEN_MIN_SCORE}점 미만으로 기술 분석 선정 기준에는 들지 않습니다`}</p>
+        <p className={styles.meta}>기술 점수 산식 · 기술 지표 16항목 획득 배점 ÷ 확인 배점 × 100, 확인 배점 70점 미만이면 산출 불가</p>
         {candidate && <p>
           후보 단계 · <span style={{ color: candidate.tone }}>{candidate.label}</span>
           {candidate.combination && ` · ${candidate.combination.name}`}
@@ -134,13 +140,14 @@ export function TechnicalSection({ technical }: { technical: Technical }) {
         <p>돌파 기준선 {stock.breakout_line == null ? unavailable('기준선 미제공') : formatPrice(stock.breakout_line)}</p>
         {metrics && <p>확정 종가 {metrics.close} · 이동평균 5일 {metrics.ma5 ?? '—'} / 20일 {metrics.ma20 ?? '—'} / 60일 {metrics.ma60 ?? '—'} · RSI {metrics.rsi?.toFixed(1) ?? '—'} · 거래량 {metrics.volRatio?.toFixed(2) ?? '—'}배</p>}
       </details>}
+      {stock && <JudgmentMeta inputPrice={stock.price} judgedAt={at}
+        validityLabel={stock.plan?.trade_allowed === false ? '차단'
+          : stock.plan?.trade_allowed ? '매매 허용' : validity?.label}
+        disclosureStatus={stock.missing_inputs.includes('disclosure') ? 'unknown' : 'reflected'} />}
       {stock && <details>
         <summary>종목 보고서</summary>
         <StockReport stock={stock} labels={new Map(conditions.map(c => [c.algorithm.id, c.name]))} judgment={judgment} />
       </details>}
-    </DetailItem>
-    <DetailItem item="score-gauge" title="기술 점수">
-      <ScoreGauge score={stock?.score} reason={stockReason} />
     </DetailItem>
     <DetailItem item="condition-heatmap" title="조건 충족 히트맵">
       <ConditionHeatmap conditions={conditions} reason={reason} />
@@ -148,7 +155,7 @@ export function TechnicalSection({ technical }: { technical: Technical }) {
     <DetailItem item="condition-list" title="조건 목록">
       <div className={styles.conditions}>
         {conditions.length ? conditions.map(({ algorithm: a, name, status, value }) =>
-          <ConditionRow key={a.id} id={'condition-' + a.id} name={name} status={status} value={value}>
+          <ConditionRow key={a.id} id={'condition-' + a.id} name={a.isCore ? `${name} · 필수 조건` : name} status={status} value={value}>
             <p>{a.desc || unavailable('조건 설명 미제공')}</p>
             {!value && <p className={styles.meta}>{unavailable('개별 조건 수치 미제공')}</p>}
             {a.evidence && <p>{a.evidence}</p>}

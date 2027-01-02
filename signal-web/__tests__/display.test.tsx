@@ -83,6 +83,11 @@ const match = {
   trade_plan: { rsi_14: 40 },
 };
 const props = { marketIndices: {}, generatedAtDisplay: '16:40 KST' };
+const snapshot = (price: number | null) => ({
+  price, changePct: 0.5, asOf: '2026-12-28T16:40:00+09:00', session: 'after_close' as const,
+  source: 'confirmed_close' as const, timeBasis: 'confirmed_close' as const,
+  afterHours: null, nxt: null,
+});
 
 const select = (label: string) => host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
 function choose(label: string, value: string) {
@@ -136,15 +141,15 @@ it('ETF 필터는 ETF 20개를 모두 표시하고 주식은 숨긴다', () => {
 
 it('현재가는 첫 HTML과 마운트 후 같고, 응답에 수식 가격이 섞여도 표시하지 않는다', () => {
   const priced = { ...match, trade_plan: { entry: 3835, stop: 3600, target_1: 4200, target_2: 4300, max_chase: 3880 } };
-  const detail = adaptDetailV2({ ticker: '000001', name: '테스트', matches: [priced], live_quote: { current_price: 3900 } });
-  const page = <DetailClient detail={detail} marketIndices={{}} />;
+  const detail = adaptDetailV2({ ticker: '000001', name: '테스트', matches: [priced], live_quote: { current_price: 7777 } });
+  const page = <DetailClient detail={detail} quoteSnapshot={snapshot(3900)} marketIndices={{}} />;
   expect(render(page)).toContain('3,900');
   const raf = vi.spyOn(window, 'requestAnimationFrame');
   mount(page);
   expect(host.textContent).toContain('← 목록으로');
   expect(host.textContent).toContain('3,900');
   expect(host.textContent).toContain('전략 선정 근거');
-  expect(host.textContent).not.toMatch(/3,835|3,600|4,200|4,300|3,880|매매 파라미터/);
+  expect(host.textContent).not.toMatch(/3,835|3,600|4,200|4,300|3,880|7,777|매매 파라미터/);
   expect(raf).not.toHaveBeenCalled();
 });
 
@@ -155,18 +160,22 @@ it('상세 화면은 전략 선정 근거만 유지한다', () => {
     potential_factors: [{ key: 'liquidity', ...factor }],
     matches: [{ ...match, opportunity_score: 68, opportunity_factors: [{ key: 'bull_reward', ...factor }] }],
   });
-  host.innerHTML = render(<DetailClient detail={detail} marketIndices={{}} />);
+  host.innerHTML = render(<DetailClient detail={detail} quoteSnapshot={snapshot(null)} marketIndices={{}} />);
   checkMenu(null);
   expect(host.textContent).toContain('전략 선정 근거');
   expect(host.textContent).not.toMatch(/점수 구성 요소|가중치 × 백분위|12배/);
   expect(host.textContent).not.toMatch(/Factor Breakdown|weights\.yml|percentile/);
 });
 
-it('거래량은 헤더에 표시하고 이전 참고 지표는 생략한다', () => {
-  const detail = (live_quote: object) => adaptDetailV2({ ticker: '000001', name: '테스트', live_quote });
-  host.innerHTML = render(<DetailClient detail={detail({ volume: 1234 })} marketIndices={{}} />);
-  expect(host.textContent).toContain('거래량 1,234');
-  host.innerHTML = render(<DetailClient detail={detail({})} marketIndices={{}} />);
+it('헤더는 스냅샷 가격과 시간외·NXT 미제공만 표시하고 이전 참고 지표는 생략한다', () => {
+  const detail = adaptDetailV2({ ticker: '000001', name: '테스트', live_quote: { volume: 1234 } });
+  host.innerHTML = render(<DetailClient detail={detail} quoteSnapshot={snapshot(3900)} marketIndices={{}} />);
+  expect(host.textContent).toContain('3,900원');
+  expect(host.textContent).toContain('시간외 미제공');
+  expect(host.textContent).toContain('NXT 미제공');
+  expect(host.textContent).not.toContain('거래량 1,234');
+  host.innerHTML = render(<DetailClient detail={detail} quoteSnapshot={snapshot(null)} marketIndices={{}} />);
+  expect(host.textContent).toContain('최신 시세 미제공');
   expect(host.textContent).not.toContain('주가 참고 지표');
 });
 
@@ -174,7 +183,7 @@ it('핵심 조합을 고른 뒤 점수 필터를 적용해도 조합을 유지�
   history.replaceState(null, '', '/screen?a=R1');
   try {
     mount(<JudgeScreen data={screenList()} query="view=list&qualified=true&a=R1" now={Date.now()} />);
-    const score = [...host.querySelectorAll('button')].find(b => b.textContent === '점수 60점 이상')!;
+    const score = [...host.querySelectorAll('button')].find(b => b.textContent === '기술 점수 60점 이상')!;
     score.click();
     expect(location.search).toBe('?a=R1&preset=score');
   } finally {
@@ -192,7 +201,8 @@ it('스크리너 행은 상세로 연결하고, 링크를 눌러도 행을 펼�
   expect(row.getAttribute('aria-expanded')).toBe('false');
   await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   expect(row.getAttribute('aria-expanded')).toBe('true');
-  expect(host.textContent).toContain('규칙 판정 24명');
+  expect(host.textContent).toContain('규칙 판정');
+  expect(host.textContent).not.toContain('24명');
   expect(host.textContent).not.toContain('매수 15');
   expect(host.textContent).toContain('판정단');
   expect(host.querySelector('[aria-label=거장]')).not.toBeNull();
@@ -266,19 +276,18 @@ it('전체 신호가 만료되면 후보 링크를, 필터 적용 후에는 초�
   expect(host.textContent).not.toContain('신호 1개 중 0개 표시');
 });
 
-it('상세는 5개 조회를 병렬로 시작하고 수급 실패와 무관하게 차트와 시세를 표시한다', async () => {
+it('상세는 quote 없이 4개 조회를 병렬로 시작하고 수급 실패와 무관하게 차트와 스냅샷을 표시한다', async () => {
   const fetcher = vi.fn(async (url: string) => {
     const key = url.split('/').at(-1);
     if (key === 'flow') return new Response(null, { status: 503 });
-    const data = key === 'quote' ? { price: 43210, change: -1.2, volume: 1100 }
-      : key === 'chart' ? [{ date: '20261228', close: 43000, volume: 1000 }] : [];
+    const data = key === 'chart' ? [{ date: '20261228', close: 43000, volume: 1000 }] : [];
     return Response.json({ data, fetched_at: '2026-12-28T16:45:00+09:00' });
   });
   vi.stubGlobal('fetch', fetcher);
   const detail = adaptDetailV2({ ticker: '000001', name: '테스트' });
   await act(async () => {
-    mount(<DetailClient detail={detail} marketIndices={{}} />);
-    expect(fetcher.mock.calls.map(([url]) => url.split('/').at(-1))).toEqual(['quote', 'flow', 'chart', 'disclosure', 'news']);
+    mount(<DetailClient detail={detail} quoteSnapshot={snapshot(43210)} marketIndices={{}} />);
+    expect(fetcher.mock.calls.map(([url]) => url.split('/').at(-1))).toEqual(['flow', 'chart', 'disclosure', 'news']);
   });
   expect(host.textContent).toContain('43,210원');
   expect(host.textContent).toContain('조회 실패');

@@ -150,4 +150,6 @@ CONDITIONS50: tuple[ScreenDef, ...] = (
 )
 
 ALL_SCREEN_DEFS: tuple[ScreenDef, ...] = (*CORE_COMBOS, *STRATEGIES, *CONDITIONS50)
+# 상세의 필수 조건(isCore). 핵심 조합 4종과 스캔 핵심 3종(S1·S6·S7)이며 선정 규칙(QUALIFIED_IDS)과 별개다.
+CORE_CONDITION_IDS: frozenset[str] = frozenset({"R1", "R5", "R3", "R4", "S1", "S6", "S7"})
 SCREEN_NAMES: dict[str, str] = {d.id: d.name for d in ALL_SCREEN_DEFS}

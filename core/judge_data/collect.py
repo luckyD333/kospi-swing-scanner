@@ -66,6 +66,9 @@ class StockInput:
     price_after_last_bar: bool
     extra: ExtraData
     missing: list[str]
+    # current_price 의 실제 관측 시각과 출처. 배치 생성 시각으로 대신하지 않는다.
+    quote_as_of: str | None = None
+    quote_source: str | None = None  # screen_quote | confirmed_close
 
 
 class RawCache:
@@ -213,6 +216,35 @@ def load_cached_bars(
     return bars
 
 
+
+def _quote_basis(
+    basic: dict[str, Any], quoted: float | None, price: float | None, last_bar: Bar,
+    intraday: bool, price_after: bool, status: Any, now: datetime,
+) -> tuple[str | None, str | None]:
+    """(가격 관측 시각, 출처). 확정 종가는 거래일 장 마감, 장중 현재가는 공급 응답의 거래 시각이 기준이다.
+
+    거래 시각이 없는 장중 현재가는 배치 관측 시각(now)으로 둔다. 장중 미확정 봉의 종가는
+    관측 시각을 알 수 없어 시각 없이 둔다(최신 시세 후보에서 제외된다).
+    """
+    close_at = datetime.combine(datetime.strptime(last_bar.date, "%Y%m%d"), MARKET_CLOSE, KST).isoformat()
+    if quoted is not None:
+        if status == "OPEN" or price_after:
+            traded = basic.get("localTradedAt")
+            try:
+                at = datetime.fromisoformat(str(traded))
+            except ValueError:
+                at = now
+            else:
+                at = at.replace(tzinfo=KST) if at.tzinfo is None else at.astimezone(KST)
+                if at > now:
+                    at = now
+            return at.isoformat(timespec="seconds"), "screen_quote"
+        return close_at, "confirmed_close"
+    if price is None:
+        return None, None
+    return (None, "screen_quote") if intraday else (close_at, "confirmed_close")
+
+
 def collect_stock(
     client: JudgeDataClient,
     cache: RawCache,
@@ -250,6 +282,8 @@ def collect_stock(
     missing = [item for item, data in raw.items() if data is None]
     if index is None:
         missing.append("index_bars")
+    price_after = intraday or _is_price_after(bars[-1], quoted, status, now)
+    quote_as_of, quote_source = _quote_basis(basic, quoted, price, bars[-1], intraday, price_after, status, now)
     return StockInput(
         name=name,
         market=market,
@@ -257,7 +291,9 @@ def collect_stock(
         bars=bars,
         bars_source=source,
         intraday_excluded=intraday,
-        price_after_last_bar=intraday or _is_price_after(bars[-1], quoted, status, now),
+        price_after_last_bar=price_after,
+        quote_as_of=quote_as_of,
+        quote_source=quote_source,
         extra=build_extra(code, name, raw, index, now),
         missing=missing,
     )

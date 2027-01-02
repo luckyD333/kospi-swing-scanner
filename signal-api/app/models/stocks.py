@@ -95,3 +95,5 @@ class PanelAnalysis(_StrictModel):
     masters: Annotated[list[Opinion], Field(min_length=12, max_length=12)]
     experts: Annotated[list[Opinion], Field(min_length=12, max_length=12)]
     evidence: Annotated[list[DocumentEvidence], Field(max_length=20)] = Field(default_factory=list)
+    # 실제 재무 입력을 사용한 경우에만 true. 구형 전송본은 false 로 읽는다.
+    fundamentalsInjected: bool = False

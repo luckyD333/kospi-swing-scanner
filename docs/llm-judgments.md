@@ -124,6 +124,7 @@ LLM이 낸 필터 판정과 가격 판정의 형식, 검증 규칙, 입력 상�
 | `stock.flow` | `data/judge_cache/<코드>.json`의 최근 5일 투자자별 순매수 수량. 단위는 주 |
 | `stock.trading_value` | 같은 파일의 integration 응답. 단위가 붙은 원문 문자열 |
 | `stock.news`, `stock.disclosures` | 같은 파일의 제목, 본문(있을 때), 게시 시각 |
+| `stock.fundamentals` | 같은 파일의 integration·연간 재무 응답에서 `parse_finance`로 산출한 원시 재무. [재무 산출 기준](#재무-산출-기준) 참고 |
 
 읽지 못한 항목은 상태에 넣지 않고 `missing`에 `{"field", "reason"}`으로 남긴다. 일부만 읽은 항목은 값과 사유가 함께 있다. 다음 항목은 저장하는 배치가 없어 항상 `missing`에 있다.
 
@@ -156,8 +157,26 @@ LLM이 낸 필터 판정과 가격 판정의 형식, 검증 규칙, 입력 상�
 
 기준 시각에 알 수 없던 봉은 넣지 않고 개수를 `missing`의 `stock.candles`에 남긴다. 기준 시각 뒤의 봉과, 진행 중이었지만 기준 시각 뒤에 저장한 봉이 여기에 해당한다. 기준 시각 전에 끝난 봉은 나중에 저장했어도 값이 같으므로 쓴다. 60개가 안 되면 그 사유도 남긴다. 지수 봉도 같은 규칙을 따른다.
 
+### 재무 산출 기준
+
+`schema_version` 1.2부터 `stock.fundamentals`에 원시 재무를 구조화해 넣는다. 규칙 판정과 같은
+`core/judge_data/convert.py`의 `parse_finance`를 쓰며, 시장 스냅샷의 별도 `fundamentals`와 섞지 않는다.
+성장률·연속 흑자 같은 서버 파생 판단은 넣지 않는다.
+
+| 항목 | 산출 근거 |
+|---|---|
+| `per`, `pbr`, `eps`, `dividend_yield` | integration 응답의 원천값 |
+| `roe`, `debt_ratio`, `quick_ratio`, `op_margin`, `reserve_ratio` | 연간 재무 표의 최근 결산 기간 값(컨센서스 열 제외) |
+| `latest_year` | 연간 재무 표의 최근 결산 기간 |
+| `as_of` | integration·연간 재무 캐시 중 늦은 수집 시각 |
+
+원본 응답이 없거나 오래됐거나 값이 전혀 없으면 키를 만들지 않고 `missing`에 `stock.fundamentals`를 남긴다.
+일부 값만 없으면 그 항목만 `null`이다. `input_hash`에는 재무 수치와 `latest_year`를 포함하고 `as_of`는
+제외한다. 재무가 없는 구형 입력의 해시는 그대로다. 수신한 판정의 `state`에 실제 재무 수치가 있으면
+서버가 `fundamentals_injected`를 확정해 저장하고, 대표 색인에도 남긴다.
+
 ### 금지 필드 검사
 
-상태의 키는 `ALLOWED_KEYS`에 있는 이름만 쓸 수 있다. `find_forbidden_fields(state)`는 목록에 없는 키의 경로를 모든 깊이에서 찾는다. `ensure_raw_state(state)`는 하나라도 있으면 `ForbiddenFieldError`를 낸다. ATR, 손절폭, 손익비, 전략 점수, 감성, 보유 정보는 허용 목록에 없다.
+상태의 키는 `ALLOWED_KEYS`에 있는 이름만 쓸 수 있다. 재무 키는 `stock.fundamentals` 아래 허용된 원시값 구조로만 쓸 수 있고, 다른 위치에 넣으면 거부한다. `find_forbidden_fields(state)`는 목록에 없는 키의 경로를 모든 깊이에서 찾는다. `ensure_raw_state(state)`는 하나라도 있으면 `ForbiddenFieldError`를 낸다. ATR, 손절폭, 손익비, 전략 점수, 감성, 보유 정보는 허용 목록에 없다.
 
 이 검사는 키만 본다. 뉴스와 공시 원문에 들어 있는 단어는 검사하지 않는다.

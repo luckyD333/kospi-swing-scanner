@@ -92,9 +92,12 @@ def _reasons(code: str, state: dict[str, Any], digest: str, judged: StoredLlmJud
     )
     # 변동이 사라진 뒤에도 다시 판정할 때까지 delta 목록에 남긴다.
     if {"price_move_2pct", "new_news", "new_disclosure"}.intersection(reasons):
-        observe_expiry(code, [judged], now, state)
+        judged, = observe_expiry(code, [judged], now, state)
     elif status_of(judged, now) in ("expired", "delayed"):
         reasons.append("expired")
+    if judged.unreviewed_disclosures:
+        # 캐시에서 공시가 사라져도 미검토 집합이 남아 있으면 재판정 대상이다.
+        reasons.append("disclosure_unreviewed")
     if result_status(judged) == "invalid":
         reasons.append("retry")
     return reasons
