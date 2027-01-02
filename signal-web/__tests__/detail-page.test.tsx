@@ -91,7 +91,8 @@ it('중복 선정 종목은 출처별 이유를 각각 표시하고 응답에 �
   const { host, text, sources } = await render({ signal: true, ai: true, score: 75 });
   expect(sources).toEqual(['전략 신호', 'AI 분석', '기술 분석']);
   expect(host.querySelector('#deep-analysis')!.textContent).toMatch(/저장본.*33,000원/);
-  expect(host.querySelector('#source-strategy')!.textContent).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
+  // 전략 선정 근거는 기술 분석 영역 안에 통합돼 있다.
+  expect(host.querySelector('#source-screen #strategy-reason')!.textContent).toMatch(/전략 선정 근거.*과매도 반등.*충족.*28/);
   expect(host.querySelector('#source-ai')!.textContent).toMatch(/3위.*거래량을 동반한 돌파/);
   expect(host.querySelector('#source-screen')!.textContent).toMatch(/75.*점수 60점 이상/);
   expect(text).not.toMatch(/1,111|1,050|1,250|2,222|2,100|2,500|9,700|10,600|매매 파라미터/);

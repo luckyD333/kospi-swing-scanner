@@ -1,24 +1,36 @@
 import type { ReactNode } from 'react';
 import styles from './Detail.module.css';
 
-// 종목 상세의 구역과 수치 표. 전략·AI 추천·스크리너 구역이 같은 외형을 쓴다.
-export default function DetailSection({ id, title, meta, children }: {
-  id?: string; title?: string; meta?: ReactNode; children: ReactNode;
+export const anchors = {
+  summary: '요약', 'source-ai': 'AI 분석', 'source-screen': '기술 분석', 'deep-analysis': '심층 분석',
+};
+
+export default function DetailSection({ id, section, children }: {
+  id: keyof typeof anchors; section: string; children: ReactNode;
 }) {
   return (
-    <section id={id} className={styles.section}>
-      {title && (
-        <header className={styles.head}>
-          <h2>{title}</h2>
-          {meta && <div>{meta}</div>}
-        </header>
-      )}
+    <section id={id} data-section={section} className={styles.section}>
+      <h2>{anchors[id]}</h2>
       {children}
     </section>
   );
 }
 
-export interface Stat {
+export function DetailItem({ item, id, title, meta, children }: {
+  item: string; id?: string; title: string; meta?: ReactNode; children: ReactNode;
+}) {
+  return (
+    <div data-item={item} id={id} className={styles.item}>
+      <header className={styles.head}>
+        <h3>{title}</h3>
+        {meta && <div className={styles.meta}>{meta}</div>}
+      </header>
+      {children}
+    </div>
+  );
+}
+
+interface Stat {
   label: string;
   value: ReactNode;
   tone?: string;

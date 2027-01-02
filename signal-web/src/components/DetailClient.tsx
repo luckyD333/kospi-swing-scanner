@@ -1,41 +1,37 @@
 'use client';
 
-import { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { Panel } from '@/lib/api';
-import type { DetailProps, MatchProps } from '@/lib/adapt';
+import type { DetailProps } from '@/lib/adapt';
 import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSnapshot, MarketPhaseSnapshot } from '@/types/signal';
-import { componentLabel, componentValue, timeframeLabel } from '@/lib/labels';
 import { tradingViewUrl } from '@/lib/external-links';
-import { signalStatusBadge } from '@/lib/signal-colors';
 import TopNav from './TopNav';
 import PriceDisplay from './PriceDisplay';
-import DeepAnalysis, { type Sections, useAnalysis } from './DeepAnalysis';
+import { type Sections, useAnalysis } from './DeepAnalysis';
 import { formatChange, formatKST, formatPrice } from '@/lib/judge';
 import { directionOf } from '@/lib/home-grid';
-import DetailSection from './DetailSection';
+import { anchors } from './DetailSection';
+import UnifiedDetail, { type UnifiedDetailProps } from './UnifiedDetail';
 import Footer from './Footer';
 import AboutOverlay from './LazyAboutOverlay';
 import styles from './Detail.module.css';
 
 export interface DetailSource {
-  id: string;
+  id: 'strategy-reason' | 'source-ai' | 'source-screen' | 'source-llm';
   label: string;
 }
 
 interface Props {
   detail: DetailProps;
   saved?: Sections;
-  evidence?: Panel['evidence'];
+  ai?: UnifiedDetailProps['ai'];
+  technical?: UnifiedDetailProps['technical'];
   // 종목을 선정한 출처. 배지를 누르면 해당 구역으로 이동한다.
   sources?: DetailSource[];
   notices?: string[];
   // 상단 가격의 출처와 시각
   priceSource?: string;
-  showStrategy?: boolean;
-  // AI 추천·스크리너·전략별 LLM 판정 구역
-  children?: ReactNode;
   marketIndices: Record<string, MarketIndex>;
   targetDateDisplay?: string;
   marketBreadth?: Record<string, BreadthScore> | null;
@@ -46,59 +42,21 @@ interface Props {
   marketPhase?: MarketPhaseSnapshot | null;
 }
 
-const anchors = {
-  'deep-analysis': '심층 분석', 'source-ai': 'AI 분석', 'source-screen': '기술 분석', 'source-strategy': '전략 선정 근거',
-};
-
-const C_GOOD = 'var(--quality-good)';
-const C_BAD = 'var(--quality-bad)';
-
-const COMPONENT_STATUS = {
-  ok: { label: '충족', tone: C_GOOD },
-  warn: { label: '주의', tone: C_BAD },
-  miss: { label: '미충족', tone: 'var(--muted)' },
-};
-
-function Match({ match }: { match: MatchProps }) {
-  const status = signalStatusBadge(match.signalStatus);
-  return (
-    <article className={styles.match}>
-      <header>
-        <h3>{match.strategy.label}</h3>
-        <span>{timeframeLabel(match.strategy.timeframe)}</span>
-        {status && <span style={{ color: status.color }}>{status.label}</span>}
-      </header>
-      <div className={styles.label}>신호 강도</div>
-      <div className={styles.value}>{match.signalStrength != null ? match.signalStrength.toFixed(1) : '—'} / 100</div>
-      {match.signalComponents.length > 0 && (
-        <div className={styles.components}>
-          <h4>진입 조건</h4>
-          {match.signalComponents.map(c => (
-            <div key={c.key}>
-              <span style={{ color: COMPONENT_STATUS[c.status].tone }}>{COMPONENT_STATUS[c.status].label}</span>
-              <span>{componentLabel(c.label)}</span>
-              <span>{c.value ? componentValue(c.value) : ''}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </article>
-  );
-}
-
 export default function DetailClient({
-  detail, saved, evidence, sources = [], notices = [], priceSource, showStrategy = true, children,
+  detail, saved, sources = [], notices = [], priceSource,
+  ai = { panel: null, pick: null, llmJudgments: [], now: Date.now() },
+  technical = { stock: null, screen: null, matches: detail.matches, showStrategy: !!detail.matches.length, now: ai.now },
   marketIndices, targetDateDisplay, marketBreadth, marketAxes, fearGreed, vKospi, marketPhase, scanFreshnessWarning,
 }: Props) {
   const router = useRouter();
-  const [active, setActive] = useState('deep-analysis');
+  const [active, setActive] = useState('summary');
   useEffect(() => {
     const sections = Object.keys(anchors)
       .map(id => document.getElementById(id)).filter((node): node is HTMLElement => !!node);
     const update = () => {
       const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
       const selected = atBottom ? sections.at(-1) : sections.filter(node => node.getBoundingClientRect().top <= 112).at(-1);
-      setActive(selected?.id ?? 'deep-analysis');
+      setActive(selected?.id ?? 'summary');
     };
     update();
     window.addEventListener('scroll', update, { passive: true });
@@ -116,15 +74,9 @@ export default function DetailClient({
     return () => clearInterval(id);
   }, []);
 
-  const { name, nameEn, ticker, matches, generatedAtDisplay, signalDate, naverUrl } = detail;
+  const { name, nameEn, ticker, naverUrl } = detail;
   const sections = useAnalysis(ticker, refresh);
   const live = sections.quote?.data;
-  const meta = showStrategy ? [
-    matches.length > 1 && `${matches.length}개 전략 매칭`,
-    matches[0] && `${matches[0].strategy.label} · ${timeframeLabel(matches[0].strategy.timeframe)}`,
-    generatedAtDisplay,
-    signalDate && `신호 시각 ${signalDate.replace(/T00:00:00$/, '').replace('T', ' ').slice(0, 16)}`,
-  ].filter(Boolean).join(' · ') : '';
   return (
     <div className="page-with-footer">
       <TopNav
@@ -186,15 +138,8 @@ export default function DetailClient({
           <a key={id} href={'#' + id} aria-current={active === id ? 'location' : undefined}>{label}</a>)}
       </nav>
       <main>
-      <DeepAnalysis saved={saved} sections={sections} evidence={evidence} />
-      {children}
-      <DetailSection id="source-strategy" title="전략 선정 근거">
-        {meta && <p className={styles.meta}>{meta}</p>}
-        {showStrategy && matches.length
-          ? matches.map((match, i) => <Match key={i} match={match} />)
-          : <p className={styles.note}>현재 확인된 전략 신호가 없습니다.</p>}
-      </DetailSection>
-
+        <UnifiedDetail ai={ai} technical={technical} sections={sections} saved={saved}
+          currentPrice={live?.price ?? detail.currentPrice} />
       </main>
       <Footer />
       <AboutOverlay open={aboutOpen} onClose={onCloseAbout} />
