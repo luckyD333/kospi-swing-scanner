@@ -173,7 +173,7 @@ it('거래량은 헤더에 표시하고 이전 참고 지표는 생략한다', (
 it('핵심 조합을 고른 뒤 점수 필터를 적용해도 조합을 유지한다', () => {
   history.replaceState(null, '', '/screen?a=R1');
   try {
-    mount(<JudgeScreen data={screenList()} query="a=R1" now={Date.now()} />);
+    mount(<JudgeScreen data={screenList()} query="view=list&qualified=true&a=R1" now={Date.now()} />);
     const score = [...host.querySelectorAll('button')].find(b => b.textContent === '점수 60점 이상')!;
     score.click();
     expect(location.search).toBe('?a=R1&preset=score');

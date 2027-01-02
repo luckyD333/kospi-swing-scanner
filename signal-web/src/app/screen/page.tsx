@@ -1,14 +1,14 @@
 import JudgeRefresh from '@/components/JudgeRefresh';
 import fetchMarketNav from '@/components/MarketNav';
 import { fetchMuseResults, fetchPlanJudgments, fetchScreenList } from '@/lib/api';
-import { listQuery, parseSelection } from '@/lib/judge-screen';
+import { listQuery } from '@/lib/judge-screen';
 import JudgeScreen from './JudgeScreen';
 
 export default async function ScreenPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const search = Object.entries(await searchParams).map(([key, value]) => [key, [value ?? ''].flat()[0]]);
-  const query = listQuery(parseSelection(new URLSearchParams(search).toString()));
+  const query = listQuery(new URLSearchParams(search).toString());
   const [data, nav, muse, judgments] = await Promise.all([
     fetchScreenList(query).catch(() => null),
     fetchMarketNav('/screen'),

@@ -31,9 +31,13 @@ describe('기술 분석 선택', () => {
   it('기본값을 뺀 조건과 정렬만 목록 조회에 붙인다', () => {
     const selection = parseSelection('?a=R1,,R1,X&mode=x&preset=bad');
     expect(selection).toEqual({ ids: ['R1', 'X'], mode: 'and', preset: undefined });
-    expect(listQuery(parseSelection(''))).toBe('');
-    const query = listQuery(parseSelection('a=R1,K17&mode=or&preset=score'), { key: 'ai', desc: false }, true);
+    // 기본 목록 제한은 서버가 유효 조건 유무로 판정하므로 항상 qualified=true 를 붙인다.
+    expect(listQuery('')).toBe('view=list&qualified=true');
+    expect(listQuery('a=INVALID')).toBe('view=list&qualified=true&a=INVALID');
+    expect(listQuery('', { key: 'pct_change', desc: true })).toBe('view=list&qualified=true&sort=pct_change');
+    const query = listQuery('a=R1,K17&mode=or&preset=score', { key: 'ai', desc: false }, true);
     expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
+      view: 'list', qualified: 'true',
       a: 'R1,K17', mode: 'or', preset: 'score', sort: 'ai', direction: 'asc', ai_pass: 'true',
     });
   });
@@ -41,14 +45,14 @@ describe('기술 분석 선택', () => {
 
 describe('기술 분석 화면', () => {
   it('배치 미실행과 API 오류를 구분한다', () => {
-    expect(renderToStaticMarkup(<JudgeScreen query="" now={0} data={{
+    expect(renderToStaticMarkup(<JudgeScreen query="view=list&qualified=true" now={0} data={{
       status: 'empty', universe: null, generated_at: null, stocks: [], algorithms: [], failed: [],
     }} />)).toContain('아직 배치');
-    expect(renderToStaticMarkup(<JudgeScreen query="" now={0} data={null} />)).toContain('불러오지 못했습니다');
+    expect(renderToStaticMarkup(<JudgeScreen query="view=list&qualified=true" now={0} data={null} />)).toContain('불러오지 못했습니다');
   });
 
   it('칩 배지와 신선도, 부분 수집 경고를 표시한다', () => {
-    const html = renderToStaticMarkup(<JudgeScreen query="" now={Date.parse('2026-12-29T17:10:00+09:00')}
+    const html = renderToStaticMarkup(<JudgeScreen query="view=list&qualified=true" now={Date.parse('2026-12-29T17:10:00+09:00')}
       data={{ ...screenList(), universe: { ...data.universe, partial: true },
         algorithms: [{ ...data.algorithms[0], matched_count: 3, unknown_count: 2 }] }} />);
     expect(html).toContain('<b>3</b>');
@@ -86,7 +90,7 @@ describe('공유 쿼리 화면', () => {
   // 거르기와 정렬은 서버가 하므로 받은 행을 그대로 그린다.
   function screen(query: string, stocks = [{ ...row, name: '나종목' }], unknown_count = 0) {
     vi.mocked(useSearchParams).mockReturnValueOnce(new URLSearchParams(query) as ReturnType<typeof useSearchParams>);
-    return renderToStaticMarkup(<JudgeScreen query={query} now={Date.parse(data.generated_at)} data={screenList(stocks, {
+    return renderToStaticMarkup(<JudgeScreen query={listQuery(query)} now={Date.parse(data.generated_at)} data={screenList(stocks, {
       algorithms: [...algorithms, { ...algorithms[1], id: 'K25' }], unknown_count,
       failed: [{ code: '000004', name: '라종목', reason: '일봉 없음' }],
     })} />);
@@ -97,12 +101,16 @@ describe('공유 쿼리 화면', () => {
     expect(html).toMatch(/점수 60점 이상.*거장 판정.*규칙 판정.*저점 급락 반전.*조건식 .*개별 조건/);
     expect(html).not.toContain('aria-expanded="true"');
     expect(html).not.toMatch(/모두 충족|하나 이상 충족|초기화/);
+    expect(html).toContain('기본 목록은');
+    expect(html).toContain('점수 60 이상');
+    expect(html).toContain('AI 최종 10 선정 여부는 기준에 포함하지 않습니다');
+    expect(html).toContain('조건을 선택하면 전체');
   });
 
   it('기존 전략을 핵심 조합으로 표시하고 선택한 전략의 종목만 남긴다', () => {
     const cores = ['R1', 'R5', 'R3', 'R4', 'S1', 'S6', 'S7'].map(id => ({ ...algorithms[0], id }));
     vi.mocked(useSearchParams).mockReturnValueOnce(new URLSearchParams('a=S6') as ReturnType<typeof useSearchParams>);
-    const html = renderToStaticMarkup(<JudgeScreen now={0} query="a=S6"
+    const html = renderToStaticMarkup(<JudgeScreen now={0} query="view=list&qualified=true&a=S6"
       data={screenList([{ ...row, name: '가종목', matched: ['S6'] }], { algorithms: cores })} />);
     expect(html).toContain('핵심 조합 7개');
     expect(html).toContain('과매도 반등');
@@ -199,9 +207,9 @@ describe('판정 문장 다듬기', () => {
 
 it('조건식과 거장·판정단의 갱신 시각을 각각 표시한다', () => {
   const now = Date.parse(data.generated_at);
-  const html = renderToStaticMarkup(<JudgeScreen query="" data={screenList()} now={now} museAt="2026-12-28T08:15:00Z" />);
+  const html = renderToStaticMarkup(<JudgeScreen query="view=list&qualified=true" data={screenList()} now={now} museAt="2026-12-28T08:15:00Z" />);
   expect(html).toMatch(/조건식 .*16:45.*갱신 · 거장·판정단 .*17:15.*갱신/);
-  expect(renderToStaticMarkup(<JudgeScreen query="" data={screenList()} now={now} />)).toContain('거장·판정단 아직 없음');
+  expect(renderToStaticMarkup(<JudgeScreen query="view=list&qualified=true" data={screenList()} now={now} />)).toContain('거장·판정단 아직 없음');
 });
 
 it('매매 허용 여부와 차단 사유를 표시하고 필드가 없는 이전 배치에는 아무 표시도 하지 않는다', () => {
@@ -257,11 +265,11 @@ describe('LLM shadow 판정', () => {
     expect(judgmentFor(response, { ...stock, input_hash: null })).toBeUndefined();
     expect(judgmentFor(response, { ...stock, input_hash: undefined })).toBeUndefined();
     const changed = screenList([{ ...row, input_hash: '1'.repeat(64) }]);
-    expect(renderToStaticMarkup(<JudgeScreen query="" data={changed} now={0} judgments={response} />)).not.toContain('LLM 축소');
+    expect(renderToStaticMarkup(<JudgeScreen query="view=list&qualified=true" data={changed} now={0} judgments={response} />)).not.toContain('LLM 축소');
   });
 
   it('기술 분석 목록까지 전달한다', () => {
-    const html = renderToStaticMarkup(<JudgeScreen query="" data={screenList()} now={0} judgments={response} />);
+    const html = renderToStaticMarkup(<JudgeScreen query="view=list&qualified=true" data={screenList()} now={0} judgments={response} />);
     expect(html).toContain('LLM 축소 · 주문 미반영');
   });
 });
