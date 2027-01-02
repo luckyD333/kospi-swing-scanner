@@ -1,0 +1,16 @@
+[Unit]
+Description=sigbora 종목별 LLM 판정 루프 (08:15 full, 09:10~15:40 30분마다 delta)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/hatch/workspace/stock-judge/sigbora
+ExecStart=/usr/bin/python3 /home/hatch/workspace/stock-judge/sigbora/loop.py
+Restart=no
+Environment=HOME=/home/hatch
+StandardOutput=append:/home/hatch/workspace/stock-judge/sigbora/service.log
+StandardError=append:/home/hatch/workspace/stock-judge/sigbora/service.log
+
+[Install]
+WantedBy=multi-user.target
