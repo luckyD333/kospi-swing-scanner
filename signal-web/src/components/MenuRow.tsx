@@ -10,8 +10,7 @@ const LINKS = [
 
 export default function MenuRow({ current }: { current?: string }) {
   return (
-    <div className="menu-bar">
-      <nav aria-label="추천 및 탐색" className="scroll-x-hidden">
+      <nav aria-label="추천 및 탐색" className="menu-links scroll-x-hidden">
         {LINKS.map(({ href, label }) => (
           <a key={href} href={href} aria-current={current === href ? 'page' : undefined} style={{
             ...ts('nav-link', current === href ? 'var(--ink)' : 'var(--link)'), textDecoration: 'none',
@@ -20,6 +19,5 @@ export default function MenuRow({ current }: { current?: string }) {
           }}>{label}</a>
         ))}
       </nav>
-    </div>
   );
 }

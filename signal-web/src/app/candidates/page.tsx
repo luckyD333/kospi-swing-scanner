@@ -2,7 +2,6 @@ import Link from 'next/link';
 import JudgeRefresh from '@/components/JudgeRefresh';
 import HomeCandidates, { HomeSummary } from '@/components/HomeCandidates';
 import { MarketNav } from '@/components/MarketNav';
-import MenuRow from '@/components/MenuRow';
 import PageHeader from '@/components/PageHeader';
 import styles from '@/components/Page.module.css';
 import { fetchJudgeScreen, fetchLlmSummaries, fetchSignals } from '@/lib/api';
@@ -24,8 +23,7 @@ export default async function CandidatesPage() {
   return (
     <>
       <JudgeRefresh />
-      <MenuRow current="/candidates" />
-      <MarketNav data={data} />
+      <MarketNav data={data} current="/candidates" />
       <main className={styles.page}>
         <PageHeader
           title="신호 대기"

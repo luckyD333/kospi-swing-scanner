@@ -30,6 +30,7 @@ interface Props {
   onSource: (value: SourceFilter) => void;
   onAssetGroup: (value: AssetGroup) => void;
   onSort: (value: SortKey) => void;
+  notice?: string;
   passedOnly: boolean;
   passedAvailable: boolean;
   onPassedOnly: (value: boolean) => void;
@@ -37,10 +38,11 @@ interface Props {
 
 export default function FilterBar({
   source, assetGroup, sortBy, availableSources, availableAssets, availableSorts, onSource, onAssetGroup, onSort,
-  passedOnly, passedAvailable, onPassedOnly,
+  notice, passedOnly, passedAvailable, onPassedOnly,
 }: Props) {
   return (
     <div className="catalog-filters">
+      {notice && <p className="catalog-notice">{notice}</p>}
       <div className="filters" role="group" aria-label="목록 필터">
         <Select<SourceFilter> label="출처" value={source} onChange={onSource} options={[
           { value: 'ALL', label: '전체 출처' },

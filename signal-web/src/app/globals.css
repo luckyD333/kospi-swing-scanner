@@ -29,7 +29,7 @@
   --warning:        #d4a017;  /* 문서 강조·변동성 경고·갱신 시각 */
   --tag:            #4c98b9;  /* 상품유형·전략 태그 */
 
-  /* 메뉴와 본문이 함께 쓰는 좌우 시작선 */
+  /* 헤더와 본문이 함께 쓰는 좌우 시작선 */
   --page-x:        clamp(20px, 4vw, 56px);
 
   /* radius — 인라인 실사용 값을 codify (sharp 카드 + 소량 라운딩 personality) */
@@ -130,23 +130,28 @@ strong, b { font-weight: 600; }
 }
 .ticker-card:hover { outline-color: var(--hairline-strong); }
 
-.menu-bar {
-  position: sticky;
-  top: 0;
-  z-index: 100;
-  background: var(--canvas);
+/* 첫 줄: SIG-BORA 옆 메뉴. 둘째 줄: 시황 정보(.topnav-market) */
+.menu-links {
   display: flex;
   align-items: center;
-  padding: 0 calc(var(--page-x) - 16px); /* 16px 은 메뉴 링크의 안쪽 여백 */
-  border-bottom: 1px solid var(--hairline);
+  margin-left: 16px;
+  min-width: 0;
+  overflow-x: auto;
 }
-.menu-bar nav { display: flex; max-width: 100%; }
-.menu-bar nav a { padding: 16px; }
-.catalog-filters { display: flex; padding: 0 var(--page-x); }
+.menu-links a { padding: 16px 12px; }
+/* 신뢰도 문구와 필터를 같은 줄에 둔다 */
+.catalog-filters {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 var(--page-x);
+}
+.catalog-notice { color: var(--muted); font: var(--ts-caption); }
 @media (max-width: 480px) {
-  .menu-bar nav { width: 100%; justify-content: space-between; }
-  .menu-bar nav a { padding: 16px 5px; }
+  .menu-links { margin-left: 8px; }
+  .menu-links a { padding: 16px 5px; }
   .catalog-filters { padding: 8px 0 0; }
+  .catalog-notice { padding: 0 8px; }
 }
 .menu-back {
   align-self: flex-start;
@@ -172,6 +177,8 @@ strong, b { font-weight: 600; }
 .filters button[aria-pressed=true] { border-color: var(--accent); background: #2997ff20; }
 .filters button:disabled { color: var(--muted-soft); cursor: default; }
 @media (max-width: 760px) {
+  .catalog-filters { flex-wrap: wrap; }
+  .catalog-notice { flex: 1 1 100%; }
   .filters { width: 100%; padding: 0 8px 8px; }
   .filters select { flex: 1; }
   .filters :is(select, button) { height: 40px; }
@@ -187,11 +194,16 @@ strong, b { font-weight: 600; }
   display: flex;
   align-items: center;
   height: 44px;
-  padding: 0 20px;
+  padding: 0 var(--page-x);
   background: var(--canvas);
   border-bottom: 1px solid var(--hairline);
   white-space: nowrap;
 }
+/* 메뉴가 있는 첫 줄만 고정하고 시황 줄은 스크롤로 지나간다 */
+.topnav-main { position: sticky; top: 0; z-index: 100; }
+.topnav-main .menu-links { flex: 1; }
+.topnav-market .topnav-strip { margin-left: 0; }
+.topnav-market .topnav-strip > :first-child { border-left: 0; padding-left: 0; }
 .topnav button {
   border: 0;
   background: none;

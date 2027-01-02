@@ -50,7 +50,10 @@ afterEach(() => {
 
 function checkMenu(active: string | null) {
   const menu = host.querySelector('nav[aria-label="추천 및 탐색"]')!;
-  expect(menu.closest('.menu-bar')?.nextElementSibling?.matches('.topnav')).toBe(true);
+  // 첫 줄은 SIG-BORA 옆 메뉴, 둘째 줄은 시황 정보다.
+  const mainRow = menu.closest('.topnav-main')!;
+  expect(mainRow.querySelector('a')?.textContent).toBe('SIG-BORA');
+  expect(mainRow.nextElementSibling?.matches('.topnav-market')).toBe(true);
   const links = [...menu.querySelectorAll('a')];
   expect(links.map(a => [a.textContent, a.getAttribute('href')])).toEqual([
     ['시황', '/market'], ['AI 분석', '/judge'], ['기술 분석', '/screen'],

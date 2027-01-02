@@ -6,6 +6,7 @@ import { ts } from '@/lib/typography';
 import FearGreedGauge from './FearGreedGauge';
 import MarketPhaseIndicator from './MarketPhaseIndicator';
 import VKospiIndicator from './VKospiIndicator';
+import MenuRow from './MenuRow';
 
 interface Props {
   marketIndices?: Record<string, MarketIndex>;
@@ -16,6 +17,7 @@ interface Props {
   marketAxes?: Record<string, AxesScore> | null;
   fearGreed?: FearGreedSnapshot | null;
   vKospi?: VKospiSnapshot | null;
+  current?: string;
   onHome?: () => void;
   onOpenAbout?: () => void;
 }
@@ -68,19 +70,24 @@ const VOL_BADGE: Record<string, { label: string; color: string } | undefined> = 
   CRISIS: { label: '이벤트 장세 — 갭 리스크 주의', color: 'var(--loss)' },
 };
 
-export default function TopNav({ marketIndices = {}, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, onHome, onOpenAbout }: Props) {
+export default function TopNav({ marketIndices = {}, targetDateDisplay, marketPhase, marketBreadth, marketAxes, fearGreed, vKospi, current, onHome, onOpenAbout }: Props) {
   const entries = Object.entries(marketIndices).filter(([key]) => key.toLowerCase() !== 'kr_treasury_3y');
   const volBadge = VOL_BADGE[marketAxes?.['1d']?.volatility_regime ?? ''];
 
   return (
-    <nav className="topnav">
-      <a href="/" onClick={onHome ? (event) => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        onHome();
-      } : undefined} style={{ ...ts('wordmark'), textDecoration: 'none', padding: '15px 0' }}>
-        SIG-BORA
-      </a>
+    <header className="site-header">
+      <div className="topnav topnav-main">
+        <a href="/" onClick={onHome ? (event) => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onHome();
+        } : undefined} style={{ ...ts('wordmark'), textDecoration: 'none', padding: '15px 0', flexShrink: 0 }}>
+          SIG-BORA
+        </a>
+        <MenuRow current={current} />
+        {onOpenAbout && <AboutBtn onOpen={onOpenAbout} />}
+      </div>
+      <div className="topnav topnav-market">
       <div className="topnav-strip">
         {fearGreed && <FearGreedGauge data={fearGreed} />}
         {marketPhase && <MarketPhaseIndicator data={marketPhase} />}
@@ -97,7 +104,7 @@ export default function TopNav({ marketIndices = {}, targetDateDisplay, marketPh
         ))}
         {vKospi && <VKospiIndicator data={vKospi} />}
       </div>
-      {onOpenAbout && <AboutBtn onOpen={onOpenAbout} />}
-    </nav>
+      </div>
+    </header>
   );
 }

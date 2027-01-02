@@ -1,5 +1,4 @@
 import { Fragment } from 'react';
-import MenuRow from '@/components/MenuRow';
 import fetchMarketNav from '@/components/MarketNav';
 import PageHeader from '@/components/PageHeader';
 import page from '@/components/Page.module.css';
@@ -92,7 +91,7 @@ export default async function MarketPage({ searchParams }: Props) {
   const { id, date } = await searchParams;
   const [data, nav] = await Promise.all([
     fetchMuseMarket(id, undefined, date || 'latest').catch(() => null),
-    fetchMarketNav(),
+    fetchMarketNav('/market'),
   ]);
   const day = date || data?.latest?.generated_at.slice(0, 10);
   const days = new Set(data?.history.map(row => row.generated_at.slice(0, 10)));
@@ -100,7 +99,6 @@ export default async function MarketPage({ searchParams }: Props) {
   const items = data?.briefings ?? (data?.latest && !date ? [data.latest] : []);
   const daily = data && !id && data.status !== 'empty';
   return <>
-    <MenuRow current="/market" />
     {nav}
     <Refresh />
     <main className={page.page + ' ' + styles.market}>

@@ -1,4 +1,3 @@
-import MenuRow from '@/components/MenuRow';
 import fetchMarketNav from '@/components/MarketNav';
 import { fetchPerformance, fetchPlanPerformance } from '@/lib/api';
 import Performance from './Performance';
@@ -8,11 +7,10 @@ export default async function PerformancePage() {
   const [data, plans, nav] = await Promise.all([
     fetchPerformance().catch(() => null),
     fetchPlanPerformance().catch(() => null),
-    fetchMarketNav(),
+    fetchMarketNav('/performance'),
   ]);
   return (
     <>
-      <MenuRow current="/performance" />
       {nav}
       <Performance data={data}><PlanLedger data={plans} /></Performance>
     </>

@@ -15,7 +15,6 @@ import { isPassed, llmNotice } from '@/lib/llm-judgments';
 import type { LlmSummaries } from '@/types/llm-judgment';
 import JudgeRefresh from './JudgeRefresh';
 import TopNav from './TopNav';
-import MenuRow from './MenuRow';
 import FilterBar, { type SourceFilter } from './FilterBar';
 import TickerCard from './TickerCard';
 import Footer from './Footer';
@@ -134,7 +133,6 @@ export default function CatalogClient({ signalsFailed, muse, screen, llm, cards,
   return (
     <div className="page-with-footer">
       <JudgeRefresh />
-      <MenuRow />
       <TopNav
         scanFreshnessWarning={scanFreshnessWarning}
         marketIndices={marketIndices}
@@ -158,6 +156,7 @@ export default function CatalogClient({ signalsFailed, muse, screen, llm, cards,
         onSource={setSource}
         onAssetGroup={setAssetGroup}
         onSort={setSortBy}
+        notice={visible.length > 0 ? llmNotice : undefined}
         passedOnly={passedOnly}
         passedAvailable={everything.some(c => isPassed(c.llm))}
         onPassedOnly={setPassedOnly}
@@ -204,7 +203,6 @@ export default function CatalogClient({ signalsFailed, muse, screen, llm, cards,
         </p>
       )}
 
-      {visible.length > 0 && <p className={styles.hidden}>{llmNotice}</p>}
       <div className="card-grid">
         {visible.map((card, i) => <TickerCard key={card.ticker} card={card} index={i} />)}
       </div>

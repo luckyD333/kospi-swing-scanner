@@ -9,7 +9,6 @@ import type { MarketIndex, BreadthScore, AxesScore, FearGreedSnapshot, VKospiSna
 import { componentLabel, componentValue, timeframeLabel } from '@/lib/labels';
 import { tradingViewUrl } from '@/lib/external-links';
 import { signalStatusBadge } from '@/lib/signal-colors';
-import MenuRow from '@/components/MenuRow';
 import TopNav from './TopNav';
 import PriceDisplay from './PriceDisplay';
 import DeepAnalysis, { type Sections, useAnalysis } from './DeepAnalysis';
@@ -128,7 +127,6 @@ export default function DetailClient({
   ].filter(Boolean).join(' · ') : '';
   return (
     <div className="page-with-footer">
-      <MenuRow />
       <TopNav
         marketIndices={marketIndices}
         scanFreshnessWarning={scanFreshnessWarning}

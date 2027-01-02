@@ -68,12 +68,12 @@ it('홈에 순위순 추천 10개와 60점 이상만 점수순으로 표시하�
 it('상단 지표, 필터, 신호, AI 분석, 기술 분석 카드 순서를 유지하고 후보 단계는 없다', async () => {
   mockData();
   const html = renderToStaticMarkup(await Page());
-  const order = ['class="topnav"', '>추천순<', 'class="ticker-card"', '>신호주식<', '>추천종목2<', '>고득점<', '<footer']
+  const order = ['class="topnav topnav-main"', 'class="topnav topnav-market"', 'class="catalog-notice"', '>추천순<', 'class="ticker-card"', '>신호주식<', '>추천종목2<', '>고득점<', '<footer']
     .map(text => html.indexOf(text));
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((a, b) => a - b));
   // 한 그리드로 합쳤으므로 필터 아래에 출처별 제목을 넣지 않는다.
-  expect(html.slice(order[1], order[6])).not.toContain('<h2');
+  expect(html.slice(order[3], order[8])).not.toContain('<h2');
   expect(html).not.toMatch(/전체 확정|단계별 관찰 후보|신호 임박|준비 후보|일반 관심 종목|핵심조합 충족/);
 });
 
